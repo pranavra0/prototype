@@ -14,7 +14,7 @@ export class Flames {
   });
   private skins = ['#ff7a2a', '#ffab3d', '#ffe08a'].map(color => new THREE.MeshBasicMaterial({ color }));
   draw(w: World, dt: number, where: (e: Entity) => THREE.Vector3) {
-    const on = w.with('stuff').filter(e => e.stuff.burning),
+    const on = [...w.burning()],
       ids = new Set(on.map(e => e.id)),
       me = at(w.me);
     for (const [id, s] of this.sets)

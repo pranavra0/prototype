@@ -242,6 +242,7 @@ function pretending(w: World, me: With<'mind'>, dt: number) {
       state: 'rising',
       from: b.q.clone(),
     });
+    w.changed();
     b.rb.setEnabledRotations(false, false, false, true);
     b.col.setFriction(0);
     m.seenAt = w.t;
@@ -266,6 +267,7 @@ function pretending(w: World, me: With<'mind'>, dt: number) {
     // lost interest: a crate again
     if (speed(me) > 0.3) return;
     delete me.walker;
+    w.changed();
     me.name = me.look = 'crate';
     me.stuff = stuff('crate');
     me.item = { kind: 'crate', in: null, slot: 0, thrown: null, last: null, owner: null };

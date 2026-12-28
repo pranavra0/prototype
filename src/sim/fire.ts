@@ -7,6 +7,7 @@ export function light(w: World, e: Entity) {
   const s = e.stuff;
   if (!s || s.burning || s.catches > 9 || s.wet > 0.35) return;
   s.burning = true;
+  w.changed();
   s.heat = Math.max(s.heat, s.catches);
   w.emit('lit', { who: e });
 }
@@ -15,6 +16,7 @@ export function putOut(w: World, e: Entity) {
   const s = e.stuff!;
   if (!s.burning) return;
   s.burning = false;
+  w.changed();
   s.heat = 0;
   if (e.tree) {
     w.burningTrees.delete(e.tree[0].tree!);
@@ -25,7 +27,7 @@ export function putOut(w: World, e: Entity) {
   w.emit('out', { who: e });
 }
 
-export const burning = (w: World) => w.with('stuff').filter(e => e.stuff.burning);
+export const burning = (w: World) => w.burning();
 
 /** Whoever laid it, or lit it. */
 export const firedBy = (f: Entity) => f.item?.last ?? f.stuff?.by ?? null;

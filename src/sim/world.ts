@@ -16,6 +16,9 @@ export interface Camp {
   by: Entity | null; // whose fire it is
 }
 
+const SQUARE = 4, // metres
+  square = (x: number, z: number) => (x & 0xffff) * 0x10000 + (z & 0xffff); // far apart may share one: near() checks
+
 export class World {
   t = 0;
   clock = 0.04; // share of the day gone. 0 is dawn
@@ -40,6 +43,8 @@ export class World {
   nextVisitor = 0;
   blackout = 0;
   private next = 1;
+  private lists = new Map<string, Entity[]>();
+  private squares = new Map<number, Entity[]>();
   constructor(
     public phys: RAPIER.World,
     public R: typeof RAPIER,
@@ -47,6 +52,8 @@ export class World {
   add(name: string, look: Look, parts: Partial<Entity>): Entity {
     const e: Entity = { id: this.next++, name, look, stuff: stuff(look), ...parts };
     this.entities.set(e.id, e);
+    this.changed();
+    if (e.body) this.place(e);
     return e;
   }
   /** Takes something out of whoever's hands or bed it is in. Where it goes next is up to the caller. */
@@ -72,13 +79,48 @@ export class World {
     if (e.cart?.by?.walker) e.cart.by.walker.towing = null;
     e.dead = true;
     this.entities.delete(e.id);
+    this.changed();
     if (e.body) this.phys.removeRigidBody(e.body.rb);
   }
+  /** Something came, went, or gained or lost a part: the lists below are out of date. */
+  changed() {
+    this.lists.clear();
+  }
+  private list(name: string, ok: (e: Entity) => boolean): readonly Entity[] {
+    let l = this.lists.get(name);
+    if (!l) this.lists.set(name, (l = [...this.entities.values()].filter(e => !e.asleep && ok(e))));
+    return l;
+  }
   /** Every awake entity with this part. */
-  with<K extends keyof Entity>(k: K): With<K>[] {
-    const out: With<K>[] = [];
-    for (const e of this.entities.values()) if (e[k] !== undefined && !e.asleep) out.push(e as With<K>);
-    return out;
+  with<K extends keyof Entity>(k: K) {
+    return this.list(k, e => e[k] !== undefined) as readonly With<K>[];
+  }
+  /** Everything on fire. */
+  burning() {
+    return this.list('burning!', e => !!e.stuff?.burning) as readonly With<'stuff'>[];
+  }
+  private place(e: Entity) {
+    const { x, z } = e.body!.pos,
+      key = square(Math.floor(x / SQUARE), Math.floor(z / SQUARE)),
+      l = this.squares.get(key);
+    if (l) l.push(e);
+    else this.squares.set(key, [e]);
+  }
+  /** Note where everything is. Once a step. */
+  survey() {
+    this.squares.clear();
+    for (const e of this.with('body')) this.place(e);
+  }
+  /** Everything with a body within r metres, oldest first. For small r: it is a lookup, not a search. */
+  near(p: P2, r: number) {
+    const out: Entity[] = [],
+      wide = r + 2, // things move a little between surveys
+      x1 = Math.floor((p.x + wide) / SQUARE),
+      z1 = Math.floor((p.z + wide) / SQUARE);
+    for (let x = Math.floor((p.x - wide) / SQUARE); x <= x1; x++)
+      for (let z = Math.floor((p.z - wide) / SQUARE); z <= z1; z++)
+        for (const e of this.squares.get(square(x, z)) ?? []) if (!e.dead && flat(e.body!.pos, p) < r) out.push(e);
+    return out.sort((a, b) => a.id - b.id);
   }
   emit<K extends keyof Events>(name: K, data: Events[K]) {
     for (const l of this.listeners) l(...([name, data] as EventArgs));

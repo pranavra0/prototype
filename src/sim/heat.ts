@@ -99,7 +99,7 @@ function soak(w: World, e: With<'stuff'>, h: number) {
   return !!e.dead;
 }
 /** Heat from every fire near enough, and what it does to this. */
-function warm(w: World, e: With<'stuff'>, fires: With<'stuff'>[], h: number) {
+function warm(w: World, e: With<'stuff'>, fires: readonly With<'stuff'>[], h: number) {
   const s = e.stuff;
   let got = 0;
   for (const f of fires) if (flat(at(f), at(e)) < 9) got += flux(f.stuff.size, gap(f, e));
@@ -123,7 +123,7 @@ function cook(w: World, e: With<'stuff'>, h: number) {
   w.emit('cooked', { item: e });
 }
 /** Trees are part of the ground until they catch. Then they are things like any other. */
-function warmTrees(w: World, f: Entity, fires: With<'stuff'>[], h: number) {
+function warmTrees(w: World, f: Entity, fires: readonly With<'stuff'>[], h: number) {
   const slow = Math.min(1, h / MATTER.tree.slow / fires.length ** 0.5); // each fire near it comes through here once
   for (const [key, tree] of treesNear(w, at(f), 7)) {
     if (w.burningTrees.has(key)) continue;

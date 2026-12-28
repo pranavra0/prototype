@@ -38,6 +38,7 @@ function read(w: World) {
       b.jolt.set(0, 0, 0);
     }
   }
+  w.survey();
 }
 
 /** Far things stand still until someone comes back. Near places fill up the first time. */
@@ -52,6 +53,7 @@ function wake(w: World) {
       away = d > (e.asleep ? 100 : 115) || !w.land.chunkAt(e.body.pos);
     if (away !== !!e.asleep) {
       e.asleep = away;
+      w.changed();
       e.body.rb.setEnabled(!away);
       e.body.jolt.set(0, 0, 0);
       for (const c of e.bed?.items ?? []) if (c) c.asleep = away;

@@ -278,9 +278,10 @@ function kick(w: World, e: With<'walker'>, vx: number, vz: number, v: number) {
   const b = e.body!,
     L = e.walker.lean,
     toe = { x: b.pos.x + vx * 0.1, z: b.pos.z + vz * 0.1 };
-  for (const o of w.with('item')) {
+  for (const o of w.near(toe, b.half.x + 1.6)) {
     const c = o.body!;
     if (
+      !o.item ||
       o.item.in ||
       o.walker ||
       c.mass >= 14 ||

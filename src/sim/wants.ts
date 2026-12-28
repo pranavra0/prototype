@@ -252,8 +252,8 @@ function stay(m: Mull, o: Order, value: number): boolean {
 function strangers(m: Mull) {
   const { w, me, here, temper, held } = m;
   if (temper.shy <= 0) return;
-  for (const o of w.with('walker')) {
-    if (o === me || o.mind || o.look === me.look || o.inside || o.item?.in || likes(me, o) > 0.3) continue;
+  for (const o of w.near(here, 1.6 + temper.shy * 2.4)) {
+    if (o === me || !o.walker || o.mind || o.look === me.look || o.inside || o.item?.in || likes(me, o) > 0.3) continue;
     if (o.agent?.boss && o.agent.boss === me.agent.boss) continue;
     if (o.walker.load.some(i => i.item && !i.walker) || flat(at(o), here) > 1.6 + temper.shy * 2.4) continue;
     goThere(

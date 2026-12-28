@@ -48,10 +48,8 @@ export function go(w: World, me: Entity, to: P2, hurry: number, near = 0.5, mind
       straight = Math.atan2(via.x - b.pos.x, via.z - b.pos.z),
       was = Math.atan2(m.x, m.z);
     const lying = w
-      .with('item')
-      .filter(
-        o => !o.item.in && !o.walker && o.body!.mass > 6 && flat(o.body!.pos, b.pos) < 2.5 && flat(o.body!.pos, to) > 1,
-      );
+      .near(b.pos, 2.5)
+      .filter(o => o.item && !o.item.in && !o.walker && o.body!.mass > 6 && flat(o.body!.pos, to) > 1);
     let best = straight,
       score = 1e9;
     if (speed(me) < 0.4) m.still += 0.23;
@@ -118,8 +116,8 @@ function wayRound(w: World, me: Entity, to: P2, d: number): P2 {
 function keepRight(w: World, me: Entity) {
   const i = me.walker!.want,
     p = me.body!.pos;
-  for (const o of w.with('walker')) {
-    if (o === me || o.inside) continue;
+  for (const o of w.near(p, 0.8 + me.body!.half.x + me.walker!.temper.care * 0.7)) {
+    if (o === me || !o.walker || o.inside) continue;
     const dx = o.body!.pos.x - p.x,
       dz = o.body!.pos.z - p.z,
       d = Math.hypot(dx, dz),

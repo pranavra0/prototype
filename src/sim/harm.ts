@@ -130,9 +130,10 @@ export function impacts(w: World) {
       w.emit('crash', { who: e, hard });
     }
     if (was > 3)
-      for (const o of w.with('walker'))
+      for (const o of w.near(b.pos, b.half.x + 2))
         if (
           o !== e &&
+          o.walker &&
           !o.inside &&
           !o.item?.in &&
           !(t && o === t.by && w.t - t.t < 0.4) &&

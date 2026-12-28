@@ -1,0 +1,244 @@
+// What each thing looks like. Every look needs a line here, or it will not compile.
+import { BURNT, COOKED } from './sim/matter';
+import { INK, part, WATER, type Model } from './blocks';
+import { burst, mat, THREE } from './engine';
+import { clamp, damp } from './math';
+import { creature } from './puppet';
+import type { Entity, Look } from './sim/parts';
+import { RULES } from './sim/rules';
+import type { World } from './sim/world';
+
+export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
+  person: creature,
+  guard: creature,
+  brute: creature,
+  goblin: creature,
+  mimic: creature,
+  wood: () => {
+    const root = new THREE.Group();
+    const m = part(root, '#8a6a48', [0, 0, 0], [0.9, 0.26, 0.26]);
+    return {
+      root,
+      tick(e) {
+        const s = e.stuff!,
+          k = 0.45 + 0.55 * clamp(s.left / s.lasts, 0, 1);
+        m.scale.set(0.9 * k ** 0.4, 0.26 * k, 0.26 * k);
+        m.material = mat(s.left < s.lasts * 0.97 ? (s.left < s.lasts * 0.6 ? '#2f2824' : '#5a4632') : '#8a6a48');
+      },
+    };
+  },
+  fuel: () => {
+    const root = new THREE.Group();
+    part(root, '#d9534a', [0, -0.03, 0], [0.4, 0.46, 0.26]);
+    part(root, INK, [0.08, 0.23, 0], [0.12, 0.08, 0.12]);
+    return { root };
+  },
+  food: () => {
+    const root = new THREE.Group();
+    const m = part(root, '#e3bd37', [0, 0, 0], [0.34, 0.24, 0.34]);
+    return {
+      root,
+      tick(e) {
+        const d = e.stuff!.done;
+        m.material = mat(d > BURNT ? '#2a2522' : d > COOKED ? '#a8622c' : '#e3bd37');
+      },
+    };
+  },
+  crate: () => {
+    const root = new THREE.Group();
+    part(root, '#c79a62', [0, 0, 0], [0.64, 0.64, 0.64]);
+    for (const y of [-0.31, 0.31]) part(root, '#a37b48', [0, y, 0], [0.68, 0.07, 0.68]);
+    return { root };
+  },
+  bucket: () => {
+    const root = new THREE.Group(),
+      r = 0.27;
+    part(root, '#a33d36', [0, -0.25, 0], [0.5, 0.05, 0.5]);
+    for (const s of [-1, 1]) {
+      part(root, '#d9534a', [s * r, 0, 0], [0.05, 0.54, 0.59]);
+      part(root, '#d9534a', [0, 0, s * r], [0.59, 0.54, 0.05]);
+    }
+    const water = part(root, WATER, [0, 0, 0], [0.5, 0.02, 0.5]);
+    return {
+      root,
+      tick(e) {
+        const f = e.liquid!.amount / e.liquid!.capacity;
+        water.visible = f > 0.01;
+        water.position.y = -0.22 + f * 0.46;
+      },
+    };
+  },
+  mop: () => {
+    const root = new THREE.Group(),
+      h = 0.62;
+    part(root, '#b98a55', [0, 0.08, 0], [0.055, h * 2 - 0.16, 0.055]);
+    part(root, INK, [0, -h + 0.2, 0], [0.34, 0.07, 0.12]);
+    const s = [-0.14, -0.07, 0, 0.07, 0.14].map(x => part(root, '#efe9da', [x, -h + 0.09, 0], [0.06, 0.18, 0.17]));
+    return {
+      root,
+      tick(e, _dt, w) {
+        const k = e.liquid!.amount / e.liquid!.capacity,
+          busy = e.item!.in?.walker?.acting?.id === 'absorb' ? 1 : 0;
+        s.forEach((m, i) => {
+          m.rotation.x = busy * Math.sin(w.t * 16 + i) * 0.5;
+          m.material = mat(k > 0.5 ? '#7fa7bd' : k > 0.1 ? '#b8c9cc' : '#efe9da');
+        });
+      },
+    };
+  },
+  cart: () => {
+    const root = new THREE.Group(),
+      c = '#7d8a99',
+      handle = new THREE.Group();
+    root.add(handle);
+    part(root, '#c3c8cd', [0, 0.12, 0], [1, 0.1, 1.9]);
+    for (const z of [-0.93, 0.93]) part(root, c, [0, 0.2, z], [1, 0.09, 0.05]);
+    const wheels = [-0.47, 0.47].flatMap(x => [-0.62, 0.62].map(z => part(root, INK, [x, -0.02, z], [0.09, 0.3, 0.3]))),
+      bar = part(handle, INK, [0, 0, 0.35], [0.05, 0.05, 0.7]),
+      grip = part(handle, INK, [0, 0, 0.7], [0.42, 0.06, 0.06]);
+    return {
+      root,
+      tick(e) {
+        for (const m of wheels) m.rotation.x = e.cart!.spin;
+        const end = Math.sign(e.cart!.hitch.z),
+          who = e.cart!.by?.body;
+        handle.position.set(0, 0.1, end * 0.95);
+        let long = 0.6,
+          up = -0.12;
+        if (who) {
+          const l = who.pos
+            .clone()
+            .sub(e.body!.pos)
+            .applyQuaternion(e.body!.q.clone().invert())
+            .sub(new THREE.Vector3(0, 0, end * 0.95));
+          handle.rotation.y = Math.atan2(l.x, l.z);
+          long = Math.max(0.2, Math.hypot(l.x, l.z) - 0.2);
+          up = 0.12;
+        } else handle.rotation.y = end < 0 ? Math.PI : 0;
+        bar.scale.z = long;
+        bar.position.set(0, (up * long) / 2, long / 2);
+        bar.rotation.x = -up;
+        grip.position.set(0, up * long, long);
+      },
+    };
+  },
+  zone: e => {
+    const root = new THREE.Group(),
+      s = e.zone!.half,
+      m = mat(e.name === 'Zone A' ? '#e3bd37' : '#58a04c').clone(),
+      fill = part(root, '#ffffff', [0, 0.004, 0], [s * 2, 0.008, s * 2]);
+    m.transparent = true;
+    fill.material = m;
+    fill.castShadow = false;
+    const edges = [
+      [0, -s, s * 2, 0.12],
+      [0, s, s * 2, 0.12],
+      [-s, 0, 0.12, s * 2],
+      [s, 0, 0.12, s * 2],
+    ].map(([x, z, a, b]) => {
+      const p = part(root, e.name === 'Zone A' ? '#e3bd37' : '#58a04c', [x, 0.01, z], [a, 0.012, b]);
+      p.castShadow = false;
+      return p;
+    });
+    return {
+      root,
+      tick(e, dt, w) {
+        m.opacity = damp(m.opacity, e.zone!.wanted ? 0.42 + Math.sin(w.t * 3) * 0.08 : 0.07, 5, dt);
+        for (const p of edges) p.scale.y = damp(p.scale.y, e.zone!.wanted ? 0.05 : 0.012, 5, dt);
+      },
+    };
+  },
+  trunk: e => {
+    const root = new THREE.Group(),
+      h = e.trunk!.h;
+    part(root, '#8a6a48', [0, 0, 0], [0.4, h, 0.4]);
+    part(root, '#7f9a72', [0, h / 2 + 0.6, 0], [2, 2.2, 2]);
+    return { root };
+  },
+  blaze: () => ({ root: new THREE.Group() }), // a standing tree on fire: the flames are drawn like any others
+  van: () => {
+    const root = new THREE.Group(),
+      box = new THREE.Group(),
+      c = '#e8e6df';
+    root.add(box);
+    part(box, c, [0, 0, 0], [2.1, 0.44, 4.2]);
+    part(box, c, [0, 0.42, 1.1], [2.1, 0.42, 1.9]);
+    part(box, c, [0, 1.62, 1.1], [2.1, 0.12, 1.9]); // the cab is open, so you can see who is driving
+    for (const x of [-0.98, 0.98]) {
+      for (const z of [0.22, 1.98]) part(box, c, [x, 1.1, z], [0.12, 1, 0.12]);
+      part(box, c, [x * 1.02, 0.42, -0.95], [0.1, 0.4, 2.2]);
+    }
+    const loose = [
+      part(box, INK, [0.7, 1.74, 0.6], [0.3, 0.12, 0.4]),
+      part(box, INK, [0, 0.05, -2.14], [0.6, 0.16, 0.05]),
+    ]; // two bits that rattle
+    let dip = 0,
+      dipV = 0,
+      jx = 0,
+      jz = 0;
+    const pads = [
+      [-0.8, 1.6],
+      [0.8, 1.6],
+      [-0.8, -1.6],
+      [0.8, -1.6],
+    ].map(([x, z]) => part(root, INK, [x, -0.3, z], [0.45, 0.2, 0.7]));
+    const lamps = [-0.75, 0.75].map(x => part(box, '#ffffff', [x, 0.05, 2.11], [0.3, 0.18, 0.04])),
+      beam = new THREE.SpotLight('#fff3d6', 0, 60, 0.55, 0.5, 1.2);
+    beam.position.set(0, 0.6, 2.2);
+    beam.target.position.set(0, -1.5, 14);
+    root.add(beam, beam.target);
+    void lamps;
+    return {
+      root,
+      tick(e, dt, w) {
+        const v = e.van!,
+          on = !!v.driver,
+          b = e.body!,
+          q = b.q.clone().invert(),
+          hit = b.jolt.clone().applyQuaternion(q),
+          shake = on ? 0.006 + Math.abs(v.throttle) * 0.01 + (v.bursting ? 0.03 : 0) : 0;
+        // A tired body on soft springs: squats before it heaves, rocks when knocked, and rattles all the time it runs.
+        dipV +=
+          ((v.bursting ? 0.1 : on ? Math.sin(w.t * 5) * 0.012 : 0) - dip) * 260 * dt -
+          dipV * 9 * dt +
+          clamp(hit.y, -4, 4) * 0.12;
+        dip = clamp(dip + dipV * dt, -0.2, 0.25);
+        jx = damp(jx, 0, 7, dt) + clamp(hit.x, -5, 5) * 0.012;
+        jz = damp(jz, 0, 7, dt) + clamp(hit.z, -5, 5) * 0.012;
+        box.position.y = dip + Math.sin(w.t * 53) * shake;
+        box.scale.y = 1 + dip * 0.5;
+        box.rotation.set(jz + Math.sin(w.t * 47) * shake * 0.4, 0, -jx + Math.sin(w.t * 41) * shake * 0.5);
+        loose.forEach((l, i) => {
+          l.rotation.z = Math.sin(w.t * (31 + i * 9)) * shake * 9;
+          l.position.y = (i ? 0.05 : 1.74) + Math.abs(Math.sin(w.t * 37 + i)) * shake * 1.6;
+        });
+        beam.intensity = damp(beam.intensity, on && dark(w) < 0.6 ? 160 : 0, 6, dt);
+        pads.forEach((p, i) => {
+          p.position.y = -0.3 + (on ? Math.sin(w.t * 40 + i * 2) * 0.015 : 0);
+          p.material = mat(v.bursting ? '#ffab3d' : INK);
+        });
+        if (on && Math.random() < dt * (v.bursting ? 90 : 14)) {
+          const x = Math.random() < 0.5 ? -0.8 : 0.8,
+            z = Math.random() < 0.5 ? -1.6 : 1.6,
+            q = new THREE.Vector3(x, -0.4, z).applyQuaternion(b.q).add(b.pos);
+          burst(
+            { x: q.x, y: v.bursting ? q.y : w.land.y(q.x, q.z) + 0.1, z: q.z },
+            1,
+            2.5,
+            v.bursting ? '#ffab3d' : '#9ea4aa',
+          );
+        }
+      },
+    };
+  },
+};
+
+/** 1 by day, down to 0.0 at night. */
+export function dark(w: World) {
+  const c = w.clock,
+    s = (a: number, b: number) => {
+      const k = clamp((c - a) / (b - a), 0, 1);
+      return k * k * (3 - 2 * k);
+    };
+  return c < 0.5 ? 0.35 + 0.65 * s(0, 0.05) : 1 - s(RULES.dusk, RULES.night + 0.03) + 0.35 * s(RULES.dawn - 0.03, 1);
+}

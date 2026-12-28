@@ -1,0 +1,143 @@
+// Water lying about. Each wet patch is an ordinary entity on a loose hex lattice. It runs downhill, puts out fires,
+// makes floors slippery and shorts out robots. It is only ever moved: in a bucket, in a mop, on the floor, or boiled off by a fire.
+import { Vector3 } from 'three';
+import type { P2, Entity, With } from './parts';
+import { type World, at } from './world';
+import { putOut } from './fire';
+
+const DX = 0.42,
+  DZ = 0.364;
+
+export const FULL = 0.16; // litres one patch holds before it runs into its neighbours
+
+type Patch = With<'wet' | 'at'>;
+
+export class Water {
+  private cells = new Map<string, Patch>();
+  private quiet = 0;
+  constructor(private w: World) {}
+  private index(p: P2): [number, number] {
+    const r = Math.round(p.z / DZ);
+    return [Math.round(p.x / DX - (r & 1) * 0.5), r];
+  }
+  private patch(q: number, r: number): Patch | null {
+    const key = q + ',' + r,
+      had = this.cells.get(key);
+    if (had) return had;
+    const x = (q + (r & 1) * 0.5) * DX,
+      z = r * DZ;
+    if (this.w.nav && this.w.nav.clearance({ x, z }) < 0.05) return null;
+    const e = this.w.add('wet floor', 'wet', {
+      at: new Vector3(x, this.w.land.y(x, z), z),
+      wet: { amount: 0, by: null },
+    }) as Patch;
+    this.cells.set(key, e);
+    return e;
+  }
+  add(p: P2, litres: number, by: Entity | null = null) {
+    let c = this.patch(...this.index(p));
+    for (let k = 1; !c && k < 40; k++)
+      c = this.patch(...this.index({ x: p.x + Math.cos(k * 2.4) * k * 0.08, z: p.z + Math.sin(k * 2.4) * k * 0.08 })); // against a wall: the nearest floor
+    if (c) {
+      c.wet.amount += litres;
+      if (by) c.wet.by = by;
+      this.quiet = 0;
+    }
+    return !!c;
+  }
+  get(p: P2) {
+    return this.cells.get(this.index(p).join());
+  }
+  /** 0 dry, 1 soaked. */
+  at(p: P2) {
+    const c = this.get(p);
+    return c ? Math.min(1, (c.wet.amount / FULL) * 1.6) : 0;
+  }
+  near(p: P2, r: number) {
+    const out: Patch[] = [];
+    for (const c of this.cells.values()) if (Math.hypot(c.at.x - p.x, c.at.z - p.z) < r) out.push(c);
+    return out;
+  }
+  total() {
+    let n = 0;
+    for (const c of this.cells.values()) n += c.wet.amount;
+    return n;
+  }
+  take(p: P2, r: number, litres: number) {
+    let got = 0;
+    for (const c of this.near(p, r).sort((a, b) => b.wet.amount - a.wet.amount)) {
+      let n = Math.min(c.wet.amount, litres - got);
+      if (c.wet.amount - n < 0.004) n = c.wet.amount;
+      c.wet.amount -= n;
+      got += n;
+      this.quiet = 0;
+      if (c.wet.amount <= 0) {
+        this.cells.delete(this.index(c.at).join());
+        this.w.remove(c);
+      }
+      if (got >= litres) break;
+    }
+    return got;
+  }
+  flow(dt: number) {
+    if ((this.quiet += dt) > 6) return; // nothing has moved for a while
+    for (const c of [...this.cells.values()]) {
+      const [q, r] = this.index(c.at),
+        s = r & 1,
+        over = c.wet.amount - FULL;
+      if (over < 0.003 && c.wet.amount < 0.05) continue;
+      if (over < 0.003 && this.w.land.plain) continue;
+      const around = [
+        [q - 1, r],
+        [q + 1, r],
+        [q - 1 + s, r - 1],
+        [q + s, r - 1],
+        [q - 1 + s, r + 1],
+        [q + s, r + 1],
+      ];
+      if (!this.w.land.plain) {
+        // downhill first, leaving the ground wet behind it
+        let low: [number, number] | null = null,
+          y = c.at.y - 0.04;
+        for (const [a, b] of around) {
+          const x = (a + (b & 1) * 0.5) * DX,
+            h = this.w.land.y(x, b * DZ);
+          if (h < y) {
+            y = h;
+            low = [a, b];
+          }
+        }
+        const n = low && this.patch(...low);
+        if (n) {
+          const m = (c.wet.amount - 0.045) * Math.min(1, dt * (2 + (c.at.y - n.at.y) * 25));
+          c.wet.amount -= m;
+          n.wet.amount += m;
+          n.wet.by ??= c.wet.by;
+          if (m > 0.0005) this.quiet = 0;
+          continue;
+        }
+      }
+      if (over < 0.003) continue;
+      const to = around.map(([a, b]) => this.patch(a, b)).filter((n): n is Patch => !!n && n.wet.amount < c.wet.amount);
+      for (const n of to) {
+        const m = Math.min(over / to.length, (c.wet.amount - n.wet.amount) / 7) * Math.min(1, dt * 14);
+        c.wet.amount -= m;
+        n.wet.amount += m;
+        n.wet.by ??= c.wet.by;
+        this.quiet = 0;
+      }
+    }
+  }
+}
+
+/** Water lands somewhere: whatever is there gets wet, and what was burning goes out. */
+export function splash(w: World, p: Vector3, litres: number, by: Entity | null, r = 0.7) {
+  w.water.add(p, litres, by);
+  for (const e of w.with('stuff')) {
+    const q = at(e),
+      d = Math.hypot(q.x - p.x, q.z - p.z);
+    if (d > r + (e.van ? 1.6 : e.tree ? 0.8 : 0.3) || (e.tree ? 0 : Math.abs(q.y - p.y)) > 2) continue;
+    e.stuff.wet = Math.min(1, e.stuff.wet + litres / (e.stuff.size + 0.3));
+    if (e.stuff.burning && e.stuff.wet > 0.45) putOut(w, e);
+  }
+}

@@ -1,0 +1,740 @@
+// Each rule by itself. node tests/rules.mjs, or a share of them: node tests/rules.mjs 0 4 (part 0 of 4)
+import { open } from './load.mjs';
+const L = await open(),
+  [part = 0, of = 1] = process.argv.slice(2).map(Number);
+let bad = 0,
+  block = 0;
+const mine = () => block++ % of === part;
+const ok = (name, pass, info = '') => {
+  if (!pass) bad++;
+  console.log(`${pass ? 'ok  ' : 'FAIL'} ${name}  ${info}`);
+};
+const f1 = n => n.toFixed(1),
+  want = (w, o) => () => Object.assign(w.me.walker.want, o);
+const put = (w, e, x, z) => {
+  const y = w.land.y(x, z) + e.body.half.y + (e.walker?.lift ?? 0.1);
+  e.body.rb.setTranslation({ x, y, z }, true);
+  e.body.rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  e.body.pos.set(x, y, z);
+  e.body.out.set(0, 0, 0);
+  e.body.vel.set(0, 0, 0);
+};
+const E = (w, look = L.facing(w.me)) => L.available(w, w.me, look, 'E')[0],
+  F = (w, look = L.facing(w.me)) => L.available(w, w.me, look, 'F')[0],
+  go1 = (w, o) => L.start(w, w.me, o.id, o.target);
+const flat = (seed = 1) => {
+  const s = L.world(seed, 'flatland');
+  put(s.w, s.w.van, 30, 30);
+  return s;
+};
+const loads = (w, n, kind = 'crate') => {
+  for (let i = 0; i < n; i++) L.take(w, w.me, L.thing(w, kind, { x: 1, z: 1 }));
+};
+// falls per 20 seconds of walking on one kind of ground
+const walkOn = (rough, grip, o, n = 0) => {
+  let falls = 0;
+  for (let seed = 1; seed <= 4; seed++) {
+    const s = flat(seed),
+      old = s.w.land.surface.bind(s.w.land);
+    s.w.land.surface = (x, z) => ({ ...old(x, z), rough, grip });
+    loads(s.w, n);
+    s.step(20 * 120, () => {
+      const a = s.w.t * 0.35;
+      Object.assign(s.me.walker.want, { x: Math.sin(a), z: Math.cos(a), hurry: 0, careful: false, ...o });
+      if (s.me.walker.state === 'up' && s.me.walker.load.length < n && s.me.walker.t < 0.02)
+        loads(s.w, n - s.me.walker.load.length);
+    });
+    falls += s.me.walker.falls;
+  }
+  return falls / 4;
+};
+
+if (mine()) {
+  const s = flat();
+  s.step(120);
+  const y = s.me.body.pos.y;
+  ok(
+    'someone standing stands still',
+    s.me.walker.state === 'up' && Math.abs(y - 0.68) < 0.04 && Math.hypot(s.me.body.pos.x, s.me.body.pos.z) < 0.02,
+    `y ${y.toFixed(3)}`,
+  );
+}
+if (mine()) {
+  const r = {
+    firmRun: walkOn(0, 0.95, { hurry: 1 }),
+    firmLoad: walkOn(0, 0.95, { hurry: 1 }, 3),
+    looseWalk: walkOn(1, 0.55, {}),
+    looseRun: walkOn(1, 0.55, { hurry: 1 }),
+    looseLoad: walkOn(1, 0.55, {}, 4),
+    careful: walkOn(1, 0.55, { careful: true }, 4),
+  };
+  ok('firm ground is safe, even running with a load', r.firmRun === 0 && r.firmLoad === 0, JSON.stringify(r));
+  ok('loose ground is fine at a walk', r.looseWalk === 0);
+  ok('and risky at a run', r.looseRun > 0.4 && r.looseRun < 7);
+  ok('a big load makes even walking on it risky', r.looseLoad > 0.4);
+  ok('being careful makes that safe', r.careful === 0);
+}
+if (mine()) {
+  // into the lean or away from it
+  const t = dir => {
+    const s = flat();
+    s.step(60);
+    s.me.walker.lean.x = 0.7;
+    s.step(30, want(s.w, { x: dir, z: 0 }));
+    return s.me.walker.lean.x;
+  };
+  ok(
+    'stepping into a lean catches it',
+    t(1) < t(0) && t(0) < t(-1),
+    [t(1), t(0), t(-1)].map(n => n.toFixed(2)).join(' < '),
+  );
+}
+if (mine()) {
+  const s = flat();
+  loads(s.w, 3);
+  s.step(60);
+  L.knock(s.me, { x: 1, z: 0 }, 1.6);
+  s.step(20);
+  ok('falling scatters the load', s.me.walker.load.length === 0 && s.me.walker.falls === 1);
+  s.step(360);
+  ok('and then you get up', s.me.walker.state === 'up');
+}
+if (mine()) {
+  // slopes
+  const climb = (deg, careful) => {
+    const s = flat(),
+      n = Math.tan((deg * Math.PI) / 180),
+      nn = 1 / Math.hypot(n, 1);
+    s.w.phys.gravity = { x: 0, y: -22, z: 0 };
+    s.w.land.surface = (x, z) => ({
+      y: Math.max(0, x) * n,
+      n: x > 0 ? s.me.body.pos.clone().set(-n * nn, nn, 0) : s.me.body.pos.clone().set(0, 1, 0),
+      grip: 0.8,
+      rough: 0,
+      kind: 0,
+    });
+    const a = (deg * Math.PI) / 360;
+    s.w.phys.createCollider(
+      s.w.R.ColliderDesc.cuboid(20, 1, 5)
+        .setTranslation(Math.cos(a * 2) * 20 + Math.sin(a * 2), Math.sin(a * 2) * 20 - Math.cos(a * 2), 0)
+        .setRotation({ x: 0, y: 0, z: Math.sin(a), w: Math.cos(a) }),
+    );
+    s.step(480, want(s.w, { x: 1, z: 0, careful }));
+    return s.me.body.pos.x;
+  };
+  const a = climb(20),
+    b = climb(43),
+    c = climb(43, true),
+    d = climb(60, true);
+  ok(
+    'gentle slopes can be walked, steep ones need care, cliffs cannot be climbed',
+    a > 5 && b < c && c > 1.5 && d < 1.5,
+    [a, b, c, d].map(f1).join(', '),
+  );
+}
+if (mine()) {
+  // the van
+  const s = flat(),
+    { w, me } = s,
+    v = w.van;
+  s.step(120);
+  {
+    const q = L.local(v, 1.6, 0, 1.3);
+    put(w, me, q.x, q.z);
+  }
+  s.step(30);
+  const parked = v.body.pos.y;
+  const o = E(w);
+  ok('you can get in', o?.id === 'enter', o?.label);
+  go1(w, o);
+  s.step(240);
+  const hover = v.body.pos.y;
+  ok(
+    'it lifts off the ground and stays there',
+    hover > parked + 0.5 && hover < 1.8,
+    `${parked.toFixed(2)} to ${hover.toFixed(2)}`,
+  );
+  let top = 0;
+  s.step(360, () => {
+    v.van.input.up = true;
+    top = Math.max(top, v.body.pos.y);
+  });
+  v.van.input.up = false;
+  ok(
+    'a burst goes up a shelf (5 m), not much more, and comes back down',
+    top - hover > 5 && top - hover < 8.5 && v.body.pos.y < 6,
+    f1(top - hover),
+  );
+  s.step(300);
+  const x0 = v.body.pos.clone();
+  let q = 0;
+  s.step(600, () => {
+    v.van.input.go = 1;
+    q = Math.max(q, L.speed(v));
+  });
+  ok('it moves faster than a runner', q > 8 && q < 18, `${f1(q)} m/s, ${f1(v.body.pos.distanceTo(x0))} m`);
+  v.van.fuel = 0;
+  s.step(600, () => {
+    v.van.input.go = 1;
+  });
+  ok('with no fuel it still crawls', L.speed(v) > 1.5 && L.speed(v) < 7, f1(L.speed(v)));
+  for (let i = 0; i < 6; i++) L.stow(v, L.crate(w, { x: 60, z: 60 }));
+  v.van.input.go = 0;
+  s.step(600, () => {
+    v.van.input.go = 0;
+  });
+  ok('a full load makes it sag', v.body.pos.y < hover - 0.05, `${hover.toFixed(2)} to ${v.body.pos.y.toFixed(2)}`);
+  v.body.rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  s.step(1);
+  v.body.out.set(12, 0, 0);
+  v.body.rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  s.step(1);
+  ok('a crash throws cargo off', v.bed.items.filter(Boolean).length < 6, `${v.bed.items.filter(Boolean).length} left`);
+  L.leave(w, me);
+  s.step(120);
+  ok('you can get out', !me.inside && me.walker.state === 'up' && me.body.pos.distanceTo(v.body.pos) < 5);
+}
+if (mine()) {
+  // fire and cold
+  const s = flat(),
+    { w, me } = s;
+  w.nextVisitor = 1e9;
+  w.clock = 0.7;
+  loads(w, 1, 'wood');
+  s.step(30);
+  ok('wood can be lit', F(w)?.id === 'light');
+  go1(w, F(w));
+  s.step(60);
+  ok('a campfire is just a log that is burning', L.burning(w).length === 1 && L.burning(w)[0].name === 'wood');
+  put(w, me, 0, -0.9);
+  me.walker.strength = 0.5;
+  s.step(600);
+  const a = me.walker.strength;
+  put(w, me, 20, 0);
+  s.step(600);
+  const b = me.walker.strength;
+  ok('fire warms you and the night does not', a > 0.55 && b < a, `${a.toFixed(2)}, ${b.toFixed(2)}`);
+  me.walker.strength = 0.001;
+  s.step(600);
+  ok(
+    'passing out ends in the morning by the van',
+    !w.night && w.days === 2 && L.flat(me.body.pos, w.van.body.pos) < 5 && me.walker.strength > 0.4,
+  );
+}
+if (mine()) {
+  // trees
+  const s = flat(),
+    { w, me } = s;
+  const c = w.land.chunkAt({ x: 1, z: 1 });
+  c.boxes.push(...L.tree(0, 0, 1, 4));
+  s.step(30);
+  for (let i = 0; i < 3; i++) {
+    L.shove(w, me, { x: 0, z: 1 });
+    s.step(70);
+  }
+  const falls = w.with('trunk').length;
+  s.step(600);
+  ok(
+    'three knocks fell a tree, and it breaks into logs',
+    falls === 1 && w.with('item').filter(i => i.item.kind === 'wood').length === 3,
+    `${falls}, ${w.with('item').length}`,
+  );
+}
+if (mine()) {
+  // guard: sneaking works, running does not
+  const go = o => {
+    const s = flat(3),
+      { w, me } = s;
+    const g = L.guard(w, { x: 0, z: 14 });
+    g.walker.yaw = Math.PI / 2;
+    g.mind.goal = { x: 25, z: 14 };
+    g.mind.until = 99;
+    w.nextVisitor = 1e9;
+    let seen = false;
+    w.listeners.push(n => {
+      if (n === 'alarmed') seen = true;
+    });
+    s.step(7 * 120, want(w, { x: 0, z: 1, ...o }));
+    return seen;
+  };
+  ok('a guard notices running behind it', go({ hurry: 1 }));
+  ok('and not creeping', !go({ careful: true }));
+  const s = flat(4),
+    { w, me } = s,
+    g = L.guard(w, { x: 0, z: 8 });
+  g.walker.yaw = Math.PI;
+  s.step(16 * 120);
+  ok(
+    'caught in the open, it comes and hits you',
+    me.walker.strength < 1 || me.walker.falls > 0,
+    `strength ${me.walker.strength.toFixed(2)}`,
+  );
+}
+if (mine()) {
+  // brute
+  const s = flat(5),
+    { w, me } = s,
+    b = L.brute(w, { x: 0, z: 14 }),
+    g = L.person(w, 'Other', { x: 0, z: 4 });
+  put(w, me, 6, -8);
+  s.step(60);
+  w.noise({ x: 0, z: 0 }, 30, null);
+  s.step(5 * 120);
+  ok(
+    'a brute charges a noise and flattens who is in between',
+    b.body.pos.z < 9 && g.walker.falls > 0,
+    `brute z ${f1(b.body.pos.z)}`,
+  );
+}
+if (mine()) {
+  // goblin
+  const go = fire => {
+    const s = flat(6),
+      { w, me } = s;
+    put(w, me, 0, -25);
+    const c = L.crate(w, { x: 0, z: 0 }),
+      g = L.goblin(w, { x: 12, z: 0 });
+    if (fire) {
+      const l = L.wood(w, { x: 0, z: 1.4 });
+      L.light(w, l);
+      l.stuff.left = 999;
+      c.stuff.catches = 99;
+    }
+    s.step(20 * 120);
+    return L.flat(c.body.pos, g.mind.home) < 4;
+  };
+  ok('goblins take things home', go(false));
+  ok('but not from beside a fire', !go(true));
+}
+if (mine()) {
+  // mimic
+  const s = flat(7),
+    { w, me } = s,
+    m = L.mimic(w, { x: 0, z: 1 });
+  s.step(60);
+  ok('a mimic is offered like any crate', E(w)?.label === 'take crate');
+  L.take(w, me, m);
+  s.step(60);
+  go1(w, F(w));
+  s.step(240);
+  ok(
+    'opening it wakes it, and it bites',
+    m.look === 'mimic' && me.walker.strength < 1,
+    `strength ${me.walker.strength.toFixed(2)}`,
+  );
+}
+if (mine()) {
+  // throwing
+  const s = flat(8),
+    { w, me } = s,
+    g = L.guard(w, { x: 0, z: 3 });
+  g.walker.yaw = 0;
+  loads(w, 1);
+  s.step(20);
+  L.shove(w, me, { x: 0, z: 1 });
+  s.step(120);
+  ok(
+    'a thrown crate knocks a robot over',
+    g.walker.falls > 0 && g.walker.strength < 1,
+    `strength ${g.walker.strength.toFixed(2)}`,
+  );
+}
+if (mine()) {
+  // the land is the same twice, and the ground under your feet is where physics says it is
+  const a = L.world(9, 'outside'),
+    b = L.world(9, 'outside');
+  let same = true,
+    off = 0;
+  for (let i = 0; i < 300; i++) {
+    const x = Math.sin(i) * 60,
+      z = Math.cos(i * 1.7) * 60,
+      y = a.w.land.y(x, z);
+    same &&= y === b.w.land.y(x, z);
+  }
+  a.step(1);
+  for (let i = 0; i < 300; i++) {
+    const x = Math.sin(i) * 40,
+      z = Math.cos(i * 1.7) * 40,
+      h = a.w.phys.castRay(
+        new a.w.R.Ray({ x, y: 200, z }, { x: 0, y: -1, z: 0 }),
+        400,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        c => c.shapeType() === a.w.R.ShapeType.TriMesh,
+      );
+    off = Math.max(off, Math.abs(200 - h.timeOfImpact - a.w.land.y(x, z)));
+  }
+  ok('land is repeatable and matches its surface', same && off < 0.01, `off by ${off.toFixed(4)}`);
+}
+// ---------- combinations: nothing below has a rule of its own ----------
+const fire = (w, x, z, kind = 'wood') => {
+    const l = L.thing(w, kind, { x, z });
+    L.light(w, l);
+    return l;
+  },
+  names = w =>
+    L.burning(w)
+      .map(e => e.name)
+      .join();
+if (mine()) {
+  // spread
+  const s = flat(11),
+    { w, me } = s;
+  put(w, me, 0, -20);
+  fire(w, 0, 0);
+  const a = L.wood(w, { x: 0.6, z: 0 }),
+    b = L.crate(w, { x: 1.4, z: 0 }),
+    c = L.wood(w, { x: 9, z: 0 }),
+    f = L.food(w, { x: -0.7, z: 0 });
+  s.step(12 * 120);
+  ok(
+    'fire passes from thing to thing, but not across a gap',
+    a.stuff.burning && (b.dead || b.stuff.burning) && !c.stuff.burning,
+    names(w),
+  );
+  ok('food left by it cooks', f.name === 'cooked food', f.name);
+  s.step(25 * 120);
+  ok('and then burns', f.name === 'burnt food');
+}
+if (mine()) {
+  // a log out of the fire
+  const s = flat(12),
+    { w, me } = s,
+    l = fire(w, 0, 1);
+  s.step(30);
+  const o = E(w);
+  ok('you can take a log out of a fire', o?.target === l);
+  go1(w, o);
+  s.step(8 * 120);
+  ok(
+    'and hold it out without burning',
+    l.stuff.burning && !me.stuff.burning,
+    `heat ${me.stuff.heat.toFixed(2)} of ${me.stuff.catches}`,
+  );
+  const c = L.crate(w, { x: 0, z: 5 });
+  L.shove(w, me, { x: 0, z: 1 });
+  s.step(60);
+  put(w, l, 0, 4.4);
+  s.step(10 * 120);
+  ok('thrown at a crate, it lights it', c.dead || c.stuff.burning);
+}
+if (mine()) {
+  // standing in it
+  const s = flat(13),
+    { w, me } = s;
+  for (const [x, z] of [
+    [0, 0.2],
+    [0.4, 0],
+    [-0.4, 0],
+  ])
+    fire(w, x, z);
+  let lit = false;
+  s.step(5 * 120, () => {
+    lit ||= me.stuff.burning;
+  });
+  ok('standing in a fire sets you alight', lit && me.walker.strength < 1);
+  put(w, me, 0, 8);
+  L.light(w, me);
+  L.fall(w, me, 0, 1);
+  s.step(90);
+  ok('falling over puts you out', !me.stuff.burning);
+}
+if (mine()) {
+  // the van over a campfire
+  const s = flat(14),
+    { w, me } = s,
+    v = w.van;
+  put(w, me, 6, -14);
+  put(w, v, 0, -14);
+  v.body.rb.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+  const logs = [
+    [0, 0],
+    [0.3, 0.2],
+    [-0.3, 0.1],
+  ].map(([x, z]) => fire(w, x, z));
+  s.step(30);
+  const at0 = logs.map(l => l.body.pos.clone());
+  me.inside = v;
+  v.van.driver = me;
+  me.body.rb.setEnabled(false);
+  s.step(5 * 120, () => {
+    v.van.input.go = 1;
+  });
+  const moved = logs.map((l, i) => l.body.pos.distanceTo(at0[i]));
+  ok('driving over a fire scatters it', Math.max(...moved) > 0.8 && v.body.pos.z > 3, moved.map(f1).join(', '));
+  put(w, v, 0, 40);
+  for (const x of [-0.6, 0, 0.6]) fire(w, x, 40);
+  const c = L.wood(w, { x: 50, z: 50 });
+  L.stow(v, c);
+  v.van.driver = null;
+  me.inside = null;
+  put(w, me, 10, 0);
+  s.step(8 * 120);
+  ok(
+    'parking on one sets the van alight',
+    v.stuff.burning || v.stuff.left < v.stuff.lasts,
+    `heat ${v.stuff.heat.toFixed(2)}`,
+  );
+  s.step(6 * 120);
+  ok('and the cargo with it', c.stuff.burning || c.dead, `heat ${c.stuff.heat.toFixed(2)}`);
+}
+if (mine()) {
+  // fuel
+  const s = flat(15),
+    { w, me } = s;
+  put(w, me, 0, -20);
+  fire(w, 0, 0);
+  L.fuel(w, { x: 0.6, z: 0 });
+  L.fuel(w, { x: 3, z: 0 });
+  const g = L.guard(w, { x: 0, z: 2.5 }),
+    v = w.van;
+  put(w, v, -5, 0);
+  const x = v.body.pos.x;
+  let booms = 0;
+  w.listeners.push(n => {
+    if (n === 'boom') booms++;
+  });
+  s.step(20 * 120);
+  ok(
+    'fuel by a fire goes off, sets off more, and throws people and vans about',
+    booms === 2 && (g.dead || g.walker.falls > 0) && v.body.pos.x < x - 0.3,
+    `${booms} bangs, van moved ${f1(x - v.body.pos.x)}`,
+  );
+}
+if (mine()) {
+  // trees
+  const s = flat(16),
+    { w, me } = s;
+  put(w, me, 0, -20);
+  const c = w.land.chunkAt({ x: 5, z: 5 }),
+    n = c.boxes.length;
+  for (const x of [5, 8, 11]) c.boxes.push(...L.tree(x, 0, 8, 4));
+  fire(w, 5.6, 8);
+  let trees = 0,
+    logs = 0;
+  w.listeners.push((k, d) => {
+    if (k === 'lit') d.who.look === 'blaze' ? trees++ : d.who.look === 'wood' && logs++;
+  });
+  s.step(50 * 120);
+  ok(
+    'trees catch, pass it on, and come down as burning logs',
+    trees === 3 && logs > 3 && c.boxes.length === n,
+    `${trees} trees, ${logs} logs`,
+  );
+}
+if (mine()) {
+  // creatures and fire
+  const s = flat(17),
+    { w, me } = s;
+  put(w, me, 0, -25);
+  const m = L.mimic(w, { x: 0, z: 0 });
+  fire(w, 0.7, 0);
+  s.step(8 * 120);
+  ok('a crate that is not a crate does not stay by a fire', m.look === 'mimic' || m.dead);
+  const g = L.goblin(w, { x: 20, z: 20 }),
+    l = L.wood(w, { x: 22, z: 20 });
+  L.light(w, g);
+  const p = g.body.pos.clone();
+  s.step(150);
+  ok('a burning goblin runs about', g.dead || g.body.pos.distanceTo(p) > 1.5);
+  void l;
+}
+if (mine()) {
+  // feet
+  const s = flat(18),
+    { w, me } = s,
+    l = L.food(w, { x: 0, z: 3 });
+  s.step(30);
+  const z = l.body.pos.z;
+  s.step(200, want(w, { x: 0, z: 1, hurry: 1 }));
+  ok('running into something kicks it', l.body.pos.z > z + 0.6, f1(l.body.pos.z - z));
+}
+// ---------- water ----------
+if (mine()) {
+  const s = flat(20),
+    { w, me } = s;
+  put(w, me, 0, -1);
+  const b = L.bucket(w, { x: 0, z: 0 });
+  s.step(60);
+  ok('an upright bucket keeps its water', b.liquid.amount === 7);
+  L.start(w, me, 'topple', b);
+  s.step(400);
+  ok(
+    'tipped over it spills, and nothing is lost',
+    b.liquid.amount < 0.1 && Math.abs(b.liquid.amount + w.water.total() - 7) < 1e-6,
+    f1(w.water.total()),
+  );
+  const f = L.wood(w, { x: 0, z: 1.2 });
+  f.stuff.burning = true;
+  f.stuff.heat = 1;
+  s.step(240);
+  ok('a puddle puts out what falls in it', !f.stuff.burning);
+}
+if (mine()) {
+  const run = o => {
+    const s = flat(21),
+      { w, me } = s;
+    for (let x = -1; x <= 1; x += 0.35) for (let z = 3; z <= 7; z += 0.35) w.water.add({ x, z }, 0.14);
+    s.step(4 * 120, want(w, { x: 0, z: 1, ...o }));
+    return me.walker.falls;
+  };
+  ok('running on wet floor puts you down, walking does not', run({ hurry: 1 }) > 0 && run({}) === 0);
+  const s = flat(22),
+    { w, me } = s,
+    g = L.guard(w, { x: 0, z: 2.2 }),
+    hp = g.walker.strength;
+  g.walker.yaw = 0;
+  const b = L.bucket(w, { x: 0.8, z: 0 });
+  L.take(w, me, b);
+  s.step(10);
+  L.start(w, me, 'douse', g);
+  s.step(100);
+  ok('water shorts out a robot', g.mind.state === 'dizzy' && g.walker.strength < hp, g.mind.state);
+  L.light(w, me);
+  b.liquid.amount = 7;
+  s.step(5);
+  const m = L.mimic(w, { x: 9, z: 9 });
+  void m;
+  const t = L.wood(w, { x: 0, z: -2 });
+  L.light(w, t);
+  L.start(w, me, 'douse', t);
+  s.step(120);
+  ok('and puts out fires', !t.stuff.burning);
+}
+if (mine()) {
+  const s = flat(23),
+    { w, me } = s,
+    b = L.bucket(w, { x: 0, z: 1 }, 0);
+  w.water.add({ x: 0.5, z: 0.5 }, 5);
+  s.step(200);
+  L.take(w, me, b);
+  const o = F(w);
+  ok('an empty bucket can be filled from a puddle', o?.id === 'scoop', o?.label);
+  go1(w, o);
+  s.step(150);
+  ok('and is', b.liquid.amount > 1.5, f1(b.liquid.amount));
+  const c = L.cart(w, { x: 6, z: 0 }),
+    k = L.crate(w, { x: 6, z: 2 });
+  L.stow(c, k);
+  L.drop(w, b);
+  put(w, me, 6, 1.75);
+  s.step(30);
+  const p = E(w, { x: 0, z: -1 });
+  L.start(w, me, 'tow', c);
+  const z = c.body.pos.z;
+  s.step(300, want(w, { x: 0, z: 1 }));
+  ok('a cart can be pulled, with its load', c.body.pos.z > z + 2 && k.item.in === c, f1(c.body.pos.z - z));
+  void p;
+}
+// ---------- people ----------
+const soul = (w, i, p, more = {}) => {
+  const who = L.PEOPLE[i];
+  return L.villager(w, { ...who, temper: { ...who.temper, ...more } }, p);
+};
+if (mine()) {
+  const s = flat(24),
+    { w, me } = s;
+  put(w, me, 0, -30);
+  const a = soul(w, 1, { x: 0, z: 0 }),
+    b = L.bucket(w, { x: 3, z: 0 }),
+    c = L.crate(w, { x: -4, z: 0 });
+  c.goods = true;
+  L.light(w, c);
+  c.stuff.left = 99;
+  s.step(14 * 120);
+  ok(
+    'a tidy person fetches water and puts out a fire, unprompted',
+    !c.stuff.burning && !c.dead,
+    `${a.agent.task?.say}, bucket ${f1(b.liquid.amount)}`,
+  );
+}
+if (mine()) {
+  const s = flat(25),
+    { w, me } = s;
+  put(w, me, 0, -30);
+  w.nextVisitor = 1e9;
+  w.clock = 0.7;
+  soul(w, 0, { x: 0, z: 0 });
+  L.wood(w, { x: 4, z: 0 });
+  s.step(15 * 120);
+  ok(
+    'cold people fetch wood and light a fire',
+    L.burning(w).some(e => e.name === 'wood'),
+  );
+}
+if (mine()) {
+  const s = flat(26),
+    { w, me } = s,
+    r = soul(w, 0, { x: 0, z: 1.1 });
+  s.step(20);
+  L.shove(w, me, { x: 0, z: 1 });
+  s.step(5);
+  const k = r.walker.mood.get(me.id);
+  ok('hit someone and they remember', k > 0.4, String(k?.toFixed(2)));
+  const hp = me.walker.strength;
+  s.step(10 * 120);
+  ok('and a rash one comes and hits you back', me.walker.strength < hp - 0.05 || me.walker.falls > 0);
+}
+if (mine()) {
+  const s = flat(27),
+    { w, me } = s;
+  const b = L.bucket(w, { x: 0, z: 1 }),
+    t = soul(w, 4, { x: 8, z: 1.5 }, { care: 0, haste: 1 });
+  s.step(20);
+  L.start(w, me, 'topple', b);
+  s.step(200);
+  put(w, me, 0, -5);
+  let blamed = false;
+  w.listeners.push((n, d) => {
+    if (n === 'cross' && d.why === 'the wet floor') blamed = d.with === me;
+  });
+  for (let i = 0; i < 12 && !blamed; i++)
+    s.step(120, () => {
+      if (t.walker.state === 'up') {
+        put(w, t, t.body.pos.x > 3.5 || t.body.pos.x < -1.5 ? 3.4 : t.body.pos.x, 2.2);
+        Object.assign(t.walker.want, { x: -1, z: 0, hurry: 1 });
+        t.body.rb.setLinvel({ x: -4.5, y: 0, z: 0 }, true);
+      }
+    });
+  ok('slip on a puddle and whoever spilled it gets the blame', blamed);
+}
+// ---------- nothing is left holding what no longer exists ----------
+if (mine()) {
+  const s = flat(28),
+    { w, me } = s,
+    torch = L.wood(w, { x: 0, z: 1 });
+  L.take(w, me, torch);
+  L.light(w, torch);
+  torch.stuff.left = 0.1;
+  s.step(60);
+  ok('a torch that burns out leaves your hands empty', torch.dead && me.walker.load.length === 0);
+  const log = L.wood(w, { x: 0, z: 1 });
+  L.stow(w.van, log);
+  L.light(w, log);
+  log.stuff.left = 0.1;
+  s.step(60);
+  ok('and one in the van leaves its place free', log.dead && w.van.bed.items.every(i => i === null));
+}
+if (mine()) {
+  const s = flat(29),
+    { w } = s,
+    c = L.cart(w, { x: 0, z: 0 }),
+    g = L.goblin(w, { x: 0, z: 1.5 }),
+    k = L.crate(w, { x: 0, z: 2 });
+  c.cart.by = g;
+  g.walker.towing = c;
+  L.take(w, g, k);
+  w.remove(g);
+  s.step(30);
+  ok(
+    'whoever goes lets go of everything',
+    c.cart.by === null && k.item.in === null && k.body.rb.isEnabled() && !k.dead,
+  );
+}
+
+await L.close();
+console.log(bad ? `${bad} failed` : 'all passed');
+process.exit(bad ? 1 : 0);

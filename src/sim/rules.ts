@@ -1,0 +1,30 @@
+// Numbers worth playing with.
+
+/** Numbers worth playing with. All in one place. */
+export const RULES = {
+  gravity: 22,
+  walk: 2.7,
+  run: 5,
+  careful: 1.5,
+  jump: 6.8,
+  // Footing. Lean is how far off balance someone is: 0 upright, 1 falls over.
+  recover: 2.4, // how fast a lean is corrected, per second
+  carefulRecover: 2.2, // times that when careful
+  catching: 1.3, // extra correction for walking into the lean, lost by walking away from it
+  loose: 0.3, // lean from one step on loose ground at a run
+  trip: 0.75, // lean from catching a stone at a run
+  carefulGrip: 1.3,
+  maxLoad: 4,
+  // Time
+  day: 480,
+  dusk: 0.56,
+  night: 0.64,
+  dawn: 0.95, // seconds in a day, and when it gets dark and light again as shares of it
+  cold: 0.0085, // strength lost per second outside at night
+  // Van
+  hover: 1.3,
+  thrust: 10,
+  burst: 6,
+  burstTime: 1.1,
+  tank: 160,
+};

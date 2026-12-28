@@ -1,0 +1,292 @@
+// Recipes: everything that can be put into the world.
+import { Vector3, Quaternion } from 'three';
+import { rnd } from '../math';
+import type { P2, Body, ItemKind, Temper, Walker, MonsterState, Mind, Entity, With } from './parts';
+import { RULES } from './rules';
+import { type World, yawQ } from './world';
+
+export function body(
+  w: World,
+  p: { x: number; y: number; z: number },
+  half: Vector3,
+  mass: number,
+  o: { upright?: boolean; yaw?: number; friction?: number } = {},
+): Body {
+  const { R, phys } = w,
+    q = yawQ(o.yaw ?? 0);
+  const rb = phys.createRigidBody(
+    R.RigidBodyDesc.dynamic()
+      .setTranslation(p.x, p.y, p.z)
+      .setRotation(q)
+      .setAngularDamping(0.8)
+      .setCanSleep(false)
+      .setCcdEnabled(mass < 30),
+  );
+  if (o.upright) rb.setEnabledRotations(false, false, false, true);
+  const e = 0.03,
+    col = phys.createCollider(
+      R.ColliderDesc.roundCuboid(half.x - e, half.y - e, half.z - e, e)
+        .setMass(mass)
+        .setFriction(o.friction ?? 0.7)
+        .setRestitution(0.1),
+      rb,
+    );
+  const pos = new Vector3(p.x, p.y, p.z);
+  return {
+    rb,
+    col,
+    half,
+    mass,
+    pos,
+    q,
+    vel: new Vector3(),
+    pos0: pos.clone(),
+    q0: q.clone(),
+    out: new Vector3(),
+    jolt: new Vector3(),
+  };
+}
+
+const KINDS: Record<ItemKind, { half: [number, number, number]; mass: number }> = {
+  wood: { half: [0.45, 0.13, 0.13], mass: 8 },
+  fuel: { half: [0.2, 0.26, 0.13], mass: 12 },
+  food: { half: [0.17, 0.12, 0.17], mass: 3 },
+  crate: { half: [0.34, 0.34, 0.34], mass: 16 },
+  bucket: { half: [0.3, 0.27, 0.3], mass: 4 },
+  mop: { half: [0.2, 0.62, 0.1], mass: 1.6 },
+};
+
+export function thing(w: World, kind: ItemKind, p: P2, y?: number) {
+  const k = KINDS[kind],
+    half = new Vector3(...k.half);
+  return w.add(kind, kind, {
+    body: body(w, { x: p.x, y: (y ?? w.land.y(p.x, p.z)) + half.y + 0.12, z: p.z }, half, k.mass, {
+      yaw: w.land.hash(p.x * 9, p.z * 9, 5) * 3,
+    }),
+    item: { kind, in: null, slot: 0, thrown: null, last: null, owner: null },
+  }) as With<'item' | 'body'>;
+}
+
+export const wood = (w: World, p: P2, y?: number) => thing(w, 'wood', p, y),
+  fuel = (w: World, p: P2, y?: number) => thing(w, 'fuel', p, y);
+
+export const food = (w: World, p: P2, y?: number) => thing(w, 'food', p, y),
+  crate = (w: World, p: P2, y?: number) => thing(w, 'crate', p, y);
+
+export function bucket(w: World, p: P2, litres = 7) {
+  const e = thing(w, 'bucket', p) as Entity;
+  e.pail = { rim: 0.3, height: 0.54 };
+  e.liquid = { amount: litres, capacity: 9, dry: 4 };
+  e.home = { x: p.x, z: p.z };
+  e.body!.rb.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+  return e;
+}
+
+export function mop(w: World, p: P2) {
+  const e = thing(w, 'mop', p) as Entity;
+  e.tool = { rate: 0.9, radius: 0.55 };
+  e.liquid = { amount: 0, capacity: 2.6, dry: 1.6 };
+  e.home = { x: p.x, z: p.z };
+  return e;
+}
+
+export function cart(w: World, p: P2, yaw = 0) {
+  const half = new Vector3(0.5, 0.19, 0.95),
+    hitches = [
+      { x: 0, y: 0, z: 1.05 },
+      { x: 0, y: 0, z: -1.05 },
+    ],
+    slots: [number, number, number][] = [
+      [0, 0, 0.46],
+      [0, 0, -0.46],
+    ];
+  return w.add('cart', 'cart', {
+    body: body(w, { x: p.x, y: w.land.y(p.x, p.z) + 0.3, z: p.z }, half, 34, { yaw, friction: 0.02 }),
+    cart: { by: null, hitches, hitch: hitches[0], spin: 0 },
+    bed: { slots, items: [null, null], hold: 2.2 },
+  });
+}
+
+export const zone = (w: World, name: string, p: P2, wanted: boolean) =>
+  w.add(name, 'zone', {
+    at: new Vector3(p.x, w.land.y(p.x, p.z), p.z),
+    zone: { half: 2.3, wanted, have: 0, total: 0, settled: 0 },
+  });
+
+export const temper = (): Temper => ({
+  work: rnd(0.6, 1.1),
+  tidy: rnd(0.2, 1.1),
+  care: rnd(0.1, 0.9),
+  haste: rnd(0.1, 0.9),
+});
+
+export const walker = (o: Partial<Walker> = {}): Walker => ({
+  walk: RULES.walk,
+  run: RULES.run,
+  lift: 0.26,
+  yaw: 0,
+  want: { x: 0, z: 0, hurry: 0, careful: false, jump: false, face: null },
+  phase: 0,
+  side: 1,
+  lean: { x: 0, z: 0 },
+  drift: 0,
+  state: 'up',
+  t: 0,
+  from: new Quaternion(),
+  falls: 0,
+  grounded: true,
+  air: 0,
+  jumped: -9,
+  slip: 0,
+  accel: { x: 0, z: 0 },
+  q: new Quaternion(),
+  bob: 0,
+  tip: { x: 0, z: 0 },
+  gaze: null,
+  gazeUntil: 0,
+  load: [],
+  carry: 1,
+  towing: null,
+  acting: null,
+  temper: temper(),
+  mood: new Map(),
+  legs: { x: 0, z: 0, next: 0, still: 0, path: [], pathAt: 0 },
+  strength: 1,
+  whole: o.strength ?? 1,
+  out: 0,
+  hitAt: -9,
+  hurtBy: null,
+  ...o,
+});
+
+export function person(w: World, name: string, p: P2) {
+  const half = new Vector3(0.28, 0.42, 0.23);
+  return w.add(name, 'person', {
+    body: body(w, { x: p.x, y: w.land.y(p.x, p.z) + half.y + 0.3, z: p.z }, half, 60, { upright: true, friction: 0 }),
+    walker: walker(),
+    inside: null,
+  });
+}
+
+export interface Character {
+  name: string;
+  color: string;
+  temper: Temper;
+  pace: number;
+}
+
+/** The five from the first room, wherever they happen to be. */
+export const PEOPLE: Character[] = [
+  { name: 'Rust', color: '#dd2a20', temper: { work: 1, tidy: 0.45, care: 0.1, haste: 0.8 }, pace: 1.02 },
+  { name: 'Teal', color: '#2f9c95', temper: { work: 0.85, tidy: 1.15, care: 0.85, haste: 0.1 }, pace: 0.95 },
+  { name: 'Plum', color: '#8a5fb0', temper: { work: 1, tidy: 0.55, care: 0.45, haste: 0.4 }, pace: 1 },
+  { name: 'Moss', color: '#6f9a3c', temper: { work: 0.75, tidy: 0.95, care: 0.6, haste: 0.25 }, pace: 0.9 },
+  { name: 'Chalk', color: '#eee6da', temper: { work: 0.95, tidy: 0.35, care: 0.25, haste: 0.6 }, pace: 1.05 },
+];
+
+export function villager(w: World, who: Character, p: P2, home: P2 = p) {
+  const e = person(w, who.name, p),
+    s = e.walker!;
+  e.color = who.color;
+  s.temper = who.temper;
+  s.walk *= who.pace;
+  s.run *= who.pace;
+  e.agent = {
+    next: rnd(0, 0.4),
+    seen: new Map(),
+    task: null,
+    options: [],
+    avoid: new Map(),
+    freeze: 0,
+    even: 0,
+    home: { x: home.x, z: home.z },
+    dir: { x: 0, z: 1 },
+  };
+  return e;
+}
+
+export const HALF = new Vector3(1.05, 0.22, 2.1);
+
+export const SLOTS: [number, number, number][] = [
+  [-0.5, 0, -0.35],
+  [0.5, 0, -0.35],
+  [-0.5, 0, -1.05],
+  [0.5, 0, -1.05],
+  [-0.5, 0, -1.75],
+  [0.5, 0, -1.75],
+];
+
+export function van(w: World, p: P2, yaw = 0) {
+  const b = body(w, { x: p.x, y: w.land.y(p.x, p.z) + 0.6, z: p.z }, HALF.clone(), 620, { yaw, friction: 0.9 });
+  const cab = w.R.ColliderDesc.cuboid(1.05, 0.62, 0.95).setTranslation(0, 0.84, 1.1).setMass(60).setFriction(0.5);
+  w.phys.createCollider(cab, b.rb);
+  for (const x of [-1, 1])
+    w.phys.createCollider(w.R.ColliderDesc.cuboid(0.05, 0.2, 1.1).setTranslation(x, 0.42, -0.95).setMass(5), b.rb);
+  b.mass = 690;
+  return w.add('van', 'van', {
+    body: b,
+    bed: { slots: SLOTS, items: SLOTS.map(() => null), hold: 5 },
+    van: {
+      driver: null,
+      fuel: 0.35,
+      charge: 1,
+      near: true,
+      bursting: false,
+      throttle: 0,
+      input: { go: 0, turn: 0, up: false },
+    },
+  });
+}
+
+export const mind = (kind: Mind['kind'], home: P2, state: MonsterState): Mind => ({
+  kind,
+  home: { x: home.x, z: home.z },
+  state,
+  until: 0,
+  goal: null,
+  foe: null,
+  prey: null,
+  alarm: 0,
+  seenAt: -99,
+  last: { x: 0, z: 0 },
+  next: 0,
+  dir: { x: 0, z: 1 },
+  visitor: false,
+  kept: 0,
+  heard: -99,
+});
+
+const beast = (
+  w: World,
+  name: Mind['kind'],
+  p: P2,
+  home: P2,
+  half: [number, number, number],
+  mass: number,
+  legs: Parameters<typeof walker>[0],
+  state: MonsterState,
+) => {
+  const h = new Vector3(...half),
+    s = walker(legs);
+  s.yaw = rnd(0, 6.28);
+  return w.add(name, name, {
+    body: body(w, { x: p.x, y: w.land.y(p.x, p.z) + h.y + s.lift, z: p.z }, h, mass, { upright: true, friction: 0 }),
+    walker: s,
+    mind: mind(name, home, state),
+  });
+};
+
+export const guard = (w: World, p: P2, home: P2 = p) =>
+  beast(w, 'guard', p, home, [0.38, 0.62, 0.32], 110, { walk: 1.7, run: 4.5, strength: 1 }, 'round');
+
+export const brute = (w: World, p: P2, home: P2 = p) =>
+  beast(w, 'brute', p, home, [0.85, 0.85, 0.7], 420, { walk: 1.5, run: 8.6, lift: 0.5, strength: 2.2 }, 'idle');
+
+export const goblin = (w: World, p: P2, home: P2 = p) =>
+  beast(w, 'goblin', p, home, [0.2, 0.22, 0.18], 28, { walk: 2.4, run: 5.4, lift: 0.16, strength: 0.3 }, 'idle');
+
+export function mimic(w: World, p: P2) {
+  const e = thing(w, 'crate', p) as Entity;
+  e.mind = mind('mimic', p, 'crate');
+  return e;
+}

@@ -1,0 +1,343 @@
+// Draws the simulation: boxes, a grid on the ground, nothing else. It reads and never changes.
+import { burst, daylight, focus, mat, scene, THREE } from './engine';
+import { cube, WATER, type Model } from './blocks';
+import { Flames } from './flames';
+import { dark, MODELS } from './models';
+import { CELL, CHUNK, type Chunk } from './sim/land';
+import { placesNear, type Place } from './sim/places';
+import type { Entity, EventArgs, Look, P3 } from './sim/parts';
+import { at, yawQ, type World } from './sim/world';
+
+const GROUND = ['#c3c8cd', '#8b9198', '#d08a48'].map(c => new THREE.Color(c)); // firm, loose, steep
+const grid = await new THREE.TextureLoader().loadAsync(new URL('./textures/light.png', import.meta.url).href);
+grid.wrapS = grid.wrapT = THREE.RepeatWrapping;
+grid.colorSpace = THREE.SRGBColorSpace;
+grid.anisotropy = 16;
+const ground = new THREE.MeshStandardMaterial({ map: grid, vertexColors: true, roughness: 1 }),
+  distant = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
+const DUST = '#8b9198',
+  SOOT = '#4a4643';
+const UP = new THREE.Vector3(0, 1, 0);
+const MANY = 9000,
+  FAR = 900;
+export class View {
+  private models = new Map<number, { look: Look; model: Model }>();
+  private pieces = new Map<string, THREE.Mesh>();
+  private marks = new Map<string, THREE.Mesh>();
+  private boxes = new THREE.InstancedMesh(cube, new THREE.MeshStandardMaterial({ roughness: 1 }), MANY);
+  private flames = new Flames();
+  private wet = new THREE.InstancedMesh(
+    new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({
+      color: WATER,
+      roughness: 0.15,
+      metalness: 0.1,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -4,
+    }),
+    1500,
+  );
+  private version = 0;
+  private far: THREE.Mesh;
+  private farAt = { x: 1e9, z: 1e9, n: 0 };
+  private k = 1;
+  private clock = 0;
+  constructor(private w: World) {
+    w.listeners.push((...event) => this.hear(...event));
+    this.wet.frustumCulled = false;
+    this.wet.receiveShadow = true;
+    scene.add(this.wet);
+    this.boxes.castShadow = this.boxes.receiveShadow = true;
+    this.boxes.frustumCulled = false;
+    scene.add(this.boxes);
+    this.far = new THREE.Mesh(new THREE.BufferGeometry(), distant);
+    this.far.frustumCulled = false;
+    scene.add(this.far);
+  }
+  private modelOf(e: Entity, look: Exclude<Look, 'wet'>) {
+    const had = this.models.get(e.id);
+    if (had) return had.model;
+    const model = MODELS[look](e);
+    this.models.set(e.id, { look, model });
+    scene.add(model.root);
+    if (e.at) model.root.position.copy(e.at);
+    return model;
+  }
+  /** Where something is on screen, between two physics steps. */
+  at(e: Entity) {
+    const o = e.inside ?? e;
+    if (!o.body) return o.at!.clone();
+    return o.body!.pos0.clone().lerp(o.body!.pos, this.k);
+  }
+  /** Something happened: shake whoever it happened to, and throw some bits about. */
+  private hear(...[name, d]: EventArgs) {
+    const kick = (e: Entity, hard = 1) => this.models.get(e.id)?.model.kick?.(name, hard);
+    const bits = (p: P3, n: number, speed: number, color: string) => burst(p, n, speed, color);
+    switch (name) {
+      case 'step': {
+        const b = d.who.body!,
+          heavy = d.who.look === 'brute',
+          loose = d.rough > 0.3;
+        kick(d.who, heavy ? 1.5 : 1);
+        if (loose || heavy) bits({ x: b.pos.x, y: b.pos.y - b.half.y - 0.15, z: b.pos.z }, loose ? 3 : 2, 1.3, DUST);
+        break;
+      }
+      case 'landed':
+      case 'startled':
+        kick(d.who, d.hard);
+        break;
+      case 'jumped':
+      case 'rose':
+      case 'kicked':
+      case 'pleased':
+      case 'swung':
+      case 'woke':
+      case 'alarmed':
+      case 'lit':
+      case 'cross':
+        kick(d.who);
+        break;
+      case 'fell':
+      case 'trip':
+        kick(d.who);
+        bits(at(d.who), 7, 2.4, DUST);
+        break;
+      case 'hurt':
+        kick(d.who, d.amount);
+        bits(at(d.who), 6, 3, '#ffffff');
+        break;
+      case 'died':
+        bits(at(d.who), 24, 5, '#4b5058');
+        break;
+      case 'crash':
+        kick(d.who, d.hard);
+        bits(at(d.who), Math.min(14, d.hard * 1.5), 3, '#9ea4aa');
+        break;
+      case 'out':
+        kick(d.who);
+        bits(at(d.who), 8, 1.6, SOOT);
+        break;
+      case 'ash':
+        bits(at(d.who), 5, 1, SOOT);
+        break;
+      case 'taken':
+        kick(d.by, d.item.body!.mass / 20);
+        break;
+      case 'broke':
+        bits(at(d.item), 16, 4, '#c79a62');
+        break;
+      case 'shaken':
+        bits(d, 8, 2.5, '#7f9a72');
+        break;
+      case 'spilled':
+        if (Math.random() < d.amount * 14) bits(d.at, 2, 2.2, WATER);
+        break;
+      case 'boom':
+        bits(d.at, 60, 13, '#ffab3d');
+        bits(d.at, 40, 9, '#ff7a2a');
+        bits(d.at, 40, 6, SOOT);
+        break;
+      case 'acted':
+        if (d.id === 'douse' && d.outcome === 'done')
+          bits(
+            at(d.target)
+              .clone()
+              .setY(at(d.target).y + 0.3),
+            22,
+            3.5,
+            WATER,
+          );
+        kick(d.who);
+        break;
+    }
+  }
+  private piece(c: Chunk) {
+    const n = c.tris.length / 3,
+      uv = new Float32Array(n * 2),
+      col = new Float32Array(n * 3),
+      g = new THREE.BufferGeometry();
+    for (let i = 0; i < n; i++) {
+      uv[i * 2] = c.tris[i * 3] / 2;
+      uv[i * 2 + 1] = c.tris[i * 3 + 2] / 2;
+      GROUND[c.kind[Math.floor(i / 3)]].toArray(col, i * 3);
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(c.tris, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, ground);
+    m.receiveShadow = m.castShadow = true;
+    scene.add(m);
+    return m;
+  }
+  private terrain() {
+    const { land } = this.w,
+      m4 = new THREE.Matrix4(),
+      color = new THREE.Color();
+    let changed = false;
+    for (const [key, m] of this.pieces)
+      if (!land.chunks.has(key)) {
+        scene.remove(m);
+        m.geometry.dispose();
+        this.pieces.delete(key);
+        changed = true;
+      }
+    for (const [key, c] of land.chunks)
+      if (!this.pieces.has(key)) {
+        this.pieces.set(key, this.piece(c));
+        changed = true;
+      }
+    if (land.version !== this.version) {
+      this.version = land.version;
+      changed = true;
+    }
+    if (changed) {
+      let n = 0;
+      const put = (x: number, y: number, z: number, w: number, h: number, d: number, yaw: number, c: string) => {
+        if (n >= MANY) return;
+        m4.compose(new THREE.Vector3(x, y, z), yawQ(yaw), new THREE.Vector3(w, h, d));
+        this.boxes.setMatrixAt(n, m4);
+        this.boxes.setColorAt(n++, color.set(c));
+      };
+      for (const c of land.chunks.values()) {
+        for (const b of c.boxes) put(b.x, b.y, b.z, b.w, b.h, b.d, b.yaw, b.color);
+        for (const s of c.stones) put(s.x, s.y + s.r * 0.3, s.z, s.r * 2, s.r * 1.3, s.r * 1.7, s.yaw, '#5f656c');
+      }
+      this.boxes.count = n;
+      this.boxes.instanceMatrix.needsUpdate = true;
+      if (this.boxes.instanceColor) this.boxes.instanceColor.needsUpdate = true;
+    }
+    // The country beyond: the same shape in big squares, sunk out of the way where the real ground is.
+    const p = at(this.w.me),
+      size = 24,
+      S = CHUNK / 2,
+      cells = Math.ceil(FAR / S),
+      ox = Math.round(p.x / CHUNK) * CHUNK,
+      oz = Math.round(p.z / CHUNK) * CHUNK;
+    void size;
+    void CELL;
+    if (ox !== this.farAt.x || oz !== this.farAt.z || (changed && this.farAt.n !== land.chunks.size)) {
+      this.farAt = { x: ox, z: oz, n: land.chunks.size };
+      const side = cells * 2 + 1,
+        pos = new Float32Array(side * side * 3),
+        col = new Float32Array(side * side * 3),
+        index: number[] = [];
+      const solid = (x: number, z: number) =>
+        [
+          [-1, -1],
+          [1, -1],
+          [-1, 1],
+          [1, 1],
+        ].every(([a, b]) => land.chunks.has(Math.floor((x + a) / CHUNK) + ',' + Math.floor((z + b) / CHUNK)));
+      for (let i = 0; i < side; i++)
+        for (let k = 0; k < side; k++) {
+          const x = ox + (i - cells) * S,
+            z = oz + (k - cells) * S,
+            j = i * side + k,
+            y = this.height(x, z);
+          pos.set([x, solid(x, z) ? y - 40 : y - 0.4, z], j * 3);
+          new THREE.Color().lerpColors(GROUND[0], GROUND[1], 0.25 + land.loose(x, z) * 0.5).toArray(col, j * 3);
+          if (i && k) index.push(j - side - 1, j - side, j, j - side - 1, j, j - 1);
+        }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      g.setIndex(index);
+      g.computeVertexNormals();
+      this.far.geometry.dispose();
+      this.far.geometry = g;
+      this.landmarks(p.x, p.z);
+    }
+  }
+  private high = new Map<string, number>();
+  private height(x: number, z: number) {
+    const k = x + ',' + z;
+    let y = this.high.get(k);
+    if (y === undefined) {
+      if (this.high.size > 60000) this.high.clear();
+      this.high.set(k, (y = this.w.land.shape(x, z)));
+    }
+    return y;
+  }
+  /** Big places are drawn from as far as you can see. Each has a box on top, orange until you have been there. */
+  private landmarks(x: number, z: number) {
+    const now = new Map(placesNear(this.w.land, x, z, FAR, 'big').map(p => [p.id, p]));
+    for (const [id, m] of this.marks)
+      if (!now.has(id)) {
+        scene.remove(m);
+        m.traverse(o => {
+          if (o instanceof THREE.InstancedMesh) o.dispose();
+        });
+        this.marks.delete(id);
+      }
+    for (const [id, p] of now) if (!this.marks.has(id)) this.marks.set(id, this.mark(p));
+  }
+  private mark(p: Place) {
+    const top = p.boxes.reduce((a, b) => (b.y + b.h / 2 > a.y + a.h / 2 ? b : a)),
+      m = new THREE.Mesh(cube, mat('#ff8a2a'));
+    m.position.set(top.x, top.y + top.h / 2 + 1.5, top.z);
+    m.scale.set(3, 3, 3);
+    scene.add(m);
+    const i = new THREE.InstancedMesh(cube, new THREE.MeshStandardMaterial({ roughness: 1 }), p.boxes.length),
+      inv = new THREE.Matrix4();
+    m.updateMatrix();
+    inv.copy(m.matrix).invert(); // slightly smaller than the solid ones, so the two never flicker
+    p.boxes.forEach((b, n) => {
+      i.setMatrixAt(
+        n,
+        new THREE.Matrix4()
+          .compose(new THREE.Vector3(b.x, b.y - 0.03, b.z), yawQ(b.yaw), new THREE.Vector3(b.w - 0.06, b.h, b.d - 0.06))
+          .premultiply(inv),
+      );
+      i.setColorAt(n, new THREE.Color(b.color));
+    });
+    i.frustumCulled = false;
+    m.add(i);
+    return m;
+  }
+  draw(dt: number) {
+    const { w } = this;
+    this.clock = Math.min(w.t, Math.max(w.t - 1 / 120, this.clock + dt));
+    const k = (this.k = 1 - (w.t - this.clock) * 120);
+    this.terrain();
+    daylight(dark(w));
+    focus.y = at(w.me).y;
+    for (const [id, m] of this.marks) m.material = mat(w.found.has(id) ? '#6f767e' : '#ff8a2a');
+    for (const [id, { look, model }] of this.models)
+      if (w.entities.get(id)?.look !== look) {
+        scene.remove(model.root);
+        this.models.delete(id);
+      }
+    const m4 = new THREE.Matrix4();
+    let n = 0;
+    for (const e of w.entities.values()) {
+      if (e.look === 'wet') {
+        const s = 0.38 * Math.min(1, Math.sqrt(e.wet!.amount / 0.1)),
+          wob = Math.sin(e.id * 12.9) * 0.05;
+        if (n < 1500 && s > 0.04) {
+          const u = w.land.plain ? UP : w.land.surface(e.at!.x, e.at!.z).n;
+          this.wet.setMatrixAt(
+            n++,
+            m4.compose(
+              new THREE.Vector3(e.at!.x + wob, e.at!.y + 0.03, e.at!.z + wob * 0.6),
+              new THREE.Quaternion().setFromUnitVectors(UP, u),
+              new THREE.Vector3(s + wob * s, 1, s - wob * s),
+            ),
+          );
+        }
+        continue;
+      }
+      const m = this.modelOf(e, e.look);
+      m.root.visible = !e.asleep;
+      if (e.body) {
+        m.root.position.lerpVectors(e.body.pos0, e.body.pos, k);
+        m.root.quaternion.slerpQuaternions(e.body.q0, e.body.q, k);
+      }
+      if (m.root.visible) m.tick?.(e, dt, w);
+    }
+    this.wet.count = n;
+    this.wet.instanceMatrix.needsUpdate = true;
+    this.flames.draw(w, dt, e => this.at(e));
+  }
+}

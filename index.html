@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Prototype</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #aab2bb;
+      }
+      canvas {
+        position: fixed;
+        inset: 0;
+        display: block;
+      }
+      a {
+        position: fixed;
+        right: 20px;
+        bottom: 20px;
+        z-index: 1;
+        padding: 4px 8px;
+        font: 14px system-ui;
+        color: #22252c;
+        background: rgba(255, 255, 255, 0.85);
+      }
+    </style>
+  </head>
+  <body>
+    <a id="scene"></a>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,474 @@
+// What can be done to what. An action names the capabilities it needs, never an object, and anyone may use it:
+// the player and everybody else go through start() and are held to the same checks.
+import { BURNT, COOKED } from './matter';
+import { Vector3, Quaternion } from 'three';
+import type { P2, ActionId, Acting, Entity } from './parts';
+import { type World, at, flat, yawQ, leanQ, local, tilt } from './world';
+import { light } from './fire';
+import { inHands, take, drop, stow, nearestHitch, letGo } from './hands';
+import { open } from './harm';
+import { splash } from './water';
+
+/** hands: 'room' for one more, 'full' when something must be held. tool: what the held thing must be able to do. ready: its present condition, and the action that would restore it. */
+export interface Need {
+  hands: 'room' | 'full' | 'any';
+  tool?: (held: Entity) => boolean;
+  ready?: (held: Entity) => boolean;
+  restore?: ActionId;
+}
+
+export interface Action {
+  label: string;
+  key: 'E' | 'F' | 'Q' | null;
+  noun?: boolean; // key: how the player asks for it
+  offers(target: Entity, w: World, who?: Entity): boolean; // does this target allow it at all, now?
+  need: Need;
+  fits?(target: Entity, held: Entity): boolean;
+  fix?: ActionId; // fix: action on the same target that could make offers() true
+  range: number;
+  dur: number;
+  hold?: boolean;
+  freedom?: number; // seconds, whether it lasts as long as the key is held, and walking speed left meanwhile
+  begin?(w: World, who: Entity, a: Acting): void;
+  tick?(w: World, who: Entity, a: Acting, dt: number): boolean;
+  done?(w: World, who: Entity, a: Acting): void;
+  pose?(w: World, who: Entity, a: Acting, item: Entity): { at: Vector3; q: Quaternion };
+}
+
+export const space = (e: Entity) => (e.liquid ? e.liquid.capacity - e.liquid.amount : 0);
+
+const lying = (e: Entity) => tilt(e) > 0.6,
+  held = (t: Entity) => !!t.item?.in?.walker;
+
+export const front = (who: Entity, d: number): P2 => ({
+  x: who.body!.pos.x + Math.sin(who.walker!.yaw) * d,
+  z: who.body!.pos.z + Math.cos(who.walker!.yaw) * d,
+});
+
+export const loose = (t: Entity) => !!t.item && !!t.body && !t.walker && !t.item.in;
+
+export const ACTIONS: Record<ActionId, Action> = {
+  pickup: {
+    label: 'take',
+    key: 'E',
+    range: 0.95,
+    dur: 0,
+    need: { hands: 'room' },
+    offers: t => !!t.item && !!t.body && !t.walker && !held(t),
+    done: (w, who, a) => {
+      const from = a.target.item!.in;
+      take(w, who, a.target);
+      if (from && a.target.item!.owner && a.target.item!.owner !== who && !(a.target.goods && who.agent))
+        w.emit('stolen', { item: a.target, by: who, from: a.target.item!.owner });
+    },
+  },
+  putdown: {
+    label: 'put down',
+    key: 'Q',
+    range: 9,
+    dur: 0,
+    need: { hands: 'full' },
+    offers: held,
+    fits: (t, h) => t === h,
+    done: (w, who, a) => {
+      const p = a.point ?? front(who, 0.95),
+        b = a.target.body!;
+      b.q.copy(yawQ(who.walker!.yaw));
+      drop(
+        w,
+        a.target,
+        new Vector3(p.x, Math.max(w.land.y(p.x, p.z) + b.half.y + 0.05, who.body!.pos.y - who.body!.half.y - 0.2), p.z),
+        new Vector3(),
+      );
+      b.rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    },
+  },
+  load: {
+    label: 'load',
+    key: 'E',
+    range: 1.15,
+    dur: 0,
+    need: { hands: 'full' },
+    offers: t => !!t.bed && t.bed.items.includes(null),
+    fits: (_t, h) => !!h.item && !h.tool,
+    done: (w, who, a) => {
+      const i = who.walker!.load.at(-1)!;
+      drop(w, i);
+      stow(a.target, i);
+      i.item!.owner = who;
+      w.emit('pleased', { who });
+    },
+  },
+  enter: {
+    label: 'get in',
+    key: 'E',
+    range: 1,
+    dur: 0,
+    need: { hands: 'any' },
+    offers: (t, w, who) => !!t.van && !t.van.driver && who === w.me,
+    done: (w, who, a) => {
+      while (who.walker!.load.length) {
+        const i = who.walker!.load.at(-1)!;
+        drop(w, i);
+        if (!i.tool) stow(a.target, i);
+      }
+      who.inside = a.target;
+      a.target.van!.driver = who;
+      who.body!.rb.setEnabled(false);
+      w.noise(at(who), 14, who);
+    },
+  },
+  tow: {
+    label: 'pull',
+    key: 'E',
+    range: 0.95,
+    dur: 0,
+    need: { hands: 'any' },
+    offers: t => !!t.cart && !t.cart.by,
+    done: (_w, who, a) => {
+      const c = a.target.cart!;
+      c.hitch = nearestHitch(who, a.target);
+      c.by = who;
+      who.walker!.towing = a.target;
+    },
+  },
+  release: {
+    label: 'let go of',
+    key: 'Q',
+    range: 9,
+    dur: 0,
+    need: { hands: 'full' },
+    offers: t => !!t.cart?.by,
+    fits: (t, h) => t === h,
+    done: (_w, _who, a) => letGo(a.target),
+  },
+  upright: {
+    label: 'stand up',
+    key: 'F',
+    range: 0.8,
+    dur: 0,
+    need: { hands: 'any' },
+    offers: t => !!t.pail && loose(t) && lying(t),
+    done: (_w, _who, a) => {
+      const b = a.target.body!;
+      b.rb.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+      b.rb.setTranslation({ x: b.pos.x, y: b.pos.y + 0.1, z: b.pos.z }, true);
+      b.rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      b.rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    },
+  },
+  topple: {
+    label: 'tip over',
+    key: null,
+    range: 0.8,
+    dur: 0,
+    need: { hands: 'any' },
+    offers: t => !!t.pail && loose(t) && !lying(t),
+    done: (_w, who, a) => {
+      const b = a.target.body!,
+        d = flat(b.pos, who.body!.pos) || 1,
+        x = (b.pos.x - who.body!.pos.x) / d,
+        z = (b.pos.z - who.body!.pos.z) / d;
+      a.target.item!.last = who;
+      b.rb.setLinvel({ x: x * 1.2, y: 1.5, z: z * 1.2 }, true);
+      b.rb.setAngvel({ x: z * 8, y: 0, z: -x * 8 }, true);
+    },
+  },
+  absorb: {
+    label: 'mop up',
+    key: 'F',
+    range: 1.15,
+    dur: 12,
+    hold: true,
+    freedom: 0.3,
+    offers: t => !!t.wet && !t.dead,
+    need: { hands: 'full', tool: t => !!t.tool && !!t.liquid, ready: t => space(t) > 0.12, restore: 'transfer' },
+    begin: (_w, _who, a) => {
+      a.point = { x: at(a.target).x, z: at(a.target).z };
+    },
+    tick: (w, who, a, dt) => {
+      const t = who.walker!.load.at(-1)!,
+        got = w.water.take(a.point!, t.tool!.radius, Math.min(t.tool!.rate * dt, space(t)));
+      t.liquid!.amount += got;
+      if (space(t) < 0.01) return true;
+      if (a.t < 0.5 || (got && w.water.near(a.point!, t.tool!.radius).length)) return false;
+      const next = w.water.near(who.body!.pos, 1.5).sort((p, q) => flat(p.at, a.point!) - flat(q.at, a.point!))[0];
+      if (!next) return true;
+      a.point = { x: next.at.x, z: next.at.z };
+      a.target = next;
+      return false; // carry on with whatever wet floor is in reach
+    },
+    pose: (w, who, a, i) => {
+      const y = who.walker!.yaw,
+        s = Math.sin(a.t * 8) * 0.24,
+        p = a.point!;
+      return {
+        at: new Vector3(p.x + Math.cos(y) * s, w.land.y(p.x, p.z) + i.body!.half.y + 0.05, p.z - Math.sin(y) * s),
+        q: leanQ(-Math.sin(y) * 0.3 + Math.cos(y) * s * 0.5, -Math.cos(y) * 0.3 - Math.sin(y) * s * 0.5).multiply(
+          yawQ(y),
+        ),
+      };
+    },
+  },
+  transfer: {
+    label: 'wring into',
+    key: 'F',
+    range: 0.9,
+    dur: 4,
+    hold: true,
+    fix: 'upright',
+    offers: t => !!t.pail && !!t.liquid && loose(t) && !lying(t) && space(t) > 0.1,
+    need: { hands: 'full', tool: t => !!t.tool && !!t.liquid && t.liquid.amount > 0.02 },
+    fits: (t, h) => t !== h,
+    tick: (_w, who, a, dt) => {
+      const from = who.walker!.load.at(-1)!.liquid!,
+        to = a.target.liquid!,
+        n = Math.min(from.amount, to.capacity * 0.97 - to.amount, 2 * dt);
+      if (a.t > 0.3 && n > 0) {
+        from.amount -= n;
+        to.amount += n;
+      }
+      return a.t > 0.8 && (from.amount < 0.01 || n <= 0);
+    },
+    pose: (_w, _who, a, i) => {
+      const p = a.target.body!;
+      return {
+        at: new Vector3(p.pos.x, p.pos.y + p.half.y + i.body!.half.y + 0.12, p.pos.z),
+        q: yawQ(Math.sin(a.t * 9) * 0.9),
+      };
+    },
+  },
+  scoop: {
+    label: 'fill from',
+    key: 'F',
+    range: 1.2,
+    dur: 1,
+    hold: true,
+    freedom: 0.2,
+    need: { hands: 'full', tool: t => !!t.pail && space(t) > 0.3 },
+    offers: (t, w) => !!t.wet && w.water.near(at(t), 0.9).reduce((n, c) => n + c.wet.amount, 0) > 0.5,
+    begin: (_w, _who, a) => {
+      a.point = { x: at(a.target).x, z: at(a.target).z };
+    },
+    tick: (w, who, a, dt) => {
+      const t = who.walker!.load.at(-1)!;
+      t.liquid!.amount += w.water.take(a.point!, 1.1, Math.min(space(t), 7 * dt));
+      return space(t) < 0.05;
+    },
+    pose: (w, who, a, i) => ({
+      at: new Vector3(a.point!.x, w.land.y(a.point!.x, a.point!.z) + i.body!.half.y, a.point!.z),
+      q: yawQ(who.walker!.yaw),
+    }),
+  },
+  /** Throws what is in the bucket at something, or just out in front. */
+  douse: {
+    label: 'throw water',
+    key: 'F',
+    noun: false,
+    range: 2.3,
+    dur: 0.35,
+    freedom: 0.5,
+    need: { hands: 'full', tool: t => !!t.pail && !!t.liquid, ready: t => t.liquid!.amount > 0.6, restore: 'scoop' },
+    offers: t => !!t.stuff || !!t.tree,
+    done: (w, who, a) => {
+      const i = who.walker!.load.at(-1);
+      if (!i?.liquid) return;
+      const n = Math.min(i.liquid.amount, 3.5),
+        p = a.target === i ? front(who, 1.6) : at(a.target),
+        d = flat(p, who.body!.pos) || 1;
+      i.liquid.amount -= n;
+      w.emit('swung', { who });
+      for (const k of [0.6, 0.85, 1, 1.12]) {
+        const x = who.body!.pos.x + (p.x - who.body!.pos.x) * k,
+          z = who.body!.pos.z + (p.z - who.body!.pos.z) * k;
+        splash(w, new Vector3(x, w.land.y(x, z) + 0.4, z), n / 4, who, k > 0.8 ? 0.8 : 0.2);
+      }
+      void d;
+    },
+  },
+  light: {
+    label: 'light',
+    key: 'F',
+    range: 9,
+    dur: 0.25,
+    need: { hands: 'full' },
+    offers: t => t.item?.kind === 'wood' && held(t) && !t.stuff!.burning && t.stuff!.wet < 0.2,
+    fits: (t, h) => t === h,
+    done: (w, who, a) => {
+      const p = a.point ?? front(who, 1.15);
+      drop(w, a.target, new Vector3(p.x, w.land.y(p.x, p.z) + 0.25, p.z), new Vector3());
+      a.target.item!.last = who;
+      light(w, a.target);
+      w.emit('pleased', { who });
+    },
+  },
+  eat: {
+    label: 'eat',
+    key: 'F',
+    range: 9,
+    dur: 0.3,
+    need: { hands: 'full' },
+    offers: t => t.item?.kind === 'food' && held(t),
+    fits: (t, h) => t === h,
+    done: (w, who, a) => {
+      const d = a.target.stuff!.done,
+        s = who.walker!;
+      s.strength = Math.min(s.whole, s.strength + (d > BURNT ? 0.05 : d > COOKED ? 0.6 : 0.25));
+      drop(w, a.target);
+      w.remove(a.target);
+      w.emit('pleased', { who });
+    },
+  },
+  refuel: {
+    label: 'refuel',
+    key: 'F',
+    range: 1.4,
+    dur: 0,
+    need: { hands: 'full', tool: t => t.item?.kind === 'fuel' },
+    offers: t => !!t.van && t.van.fuel < 0.99,
+    done: (w, who, a) => {
+      const i = who.walker!.load.at(-1)!;
+      a.target.van!.fuel = Math.min(1, a.target.van!.fuel + 0.4);
+      drop(w, i);
+      w.remove(i);
+      w.emit('pleased', { who });
+    },
+  },
+  open: {
+    label: 'open',
+    key: 'F',
+    range: 9,
+    dur: 0,
+    need: { hands: 'full' },
+    offers: (t, w) => t.item?.kind === 'crate' && held(t) && !w.nav,
+    fits: (t, h) => t === h,
+    done: (w, who, a) => {
+      drop(w, a.target, local(who, 0, 0, 0.9), new Vector3());
+      open(w, a.target, who);
+    },
+  },
+};
+
+/** Metres between the actor and the near edge of the target, for this action. */
+export function reachOf(who: Entity, id: ActionId, t: Entity) {
+  const me = who.body!.pos;
+  if (id === 'tow' && t.cart) {
+    const h = nearestHitch(who, t);
+    return flat(me, local(t, h.x, h.y, h.z));
+  }
+  if (id === 'enter') return Math.min(...[-1.3, 1.3].map(x => flat(me, local(t, x, 0, 1.3))));
+  if (t.van && id === 'load')
+    return Math.min(
+      flat(me, local(t, 0, 0, -2.6)),
+      flat(me, local(t, -1.3, 0, -1.1)),
+      flat(me, local(t, 1.3, 0, -1.1)),
+    );
+  const h = t.body?.half;
+  if (!h) return flat(me, at(t));
+  if (h.x < 0.5 && h.z < 0.5) return flat(me, at(t)) - Math.min(h.x, h.z);
+  const p = me.clone().sub(t.body!.pos).applyQuaternion(t.body!.q.clone().invert());
+  return Math.hypot(Math.max(0, Math.abs(p.x) - h.x), Math.max(0, Math.abs(p.z) - h.z));
+}
+
+/** Why this cannot be done right now, or null if it can. */
+export function blocked(w: World, who: Entity, id: ActionId, t: Entity): string | null {
+  const a = ACTIONS[id],
+    s = who.walker!,
+    h = inHands(who);
+  if (who.inside || s.state !== 'up') return 'not on their feet';
+  if (t.dead || !a.offers(t, w, who)) return 'not possible now';
+  if (a.need.hands === 'room' && (s.load.length >= s.carry || s.towing)) return 'hands are full';
+  if (a.need.hands === 'full' && !h) return 'nothing in hand';
+  if (id === 'tow' && (s.towing || s.load.length)) return 'hands are full';
+  if (a.need.tool && !a.need.tool(h!)) return 'wrong tool';
+  if (a.need.ready && !a.need.ready(h!)) return 'tool is not ready';
+  if (a.fits && (!h || !a.fits(t, h))) return 'does not fit';
+  if (Math.abs(at(t).y - who.body!.pos.y) > 1.9 && !t.tree) return 'too high';
+  return reachOf(who, id, t) > a.range ? 'too far' : null;
+}
+
+export function start(w: World, who: Entity, id: ActionId, target: Entity, point: P2 | null = null): string | null {
+  const s = who.walker!,
+    why = s.acting ? 'busy' : blocked(w, who, id, target);
+  if (why) return why;
+  s.acting = { id, target, point, t: 0 };
+  ACTIONS[id].begin?.(w, who, s.acting);
+  w.emit('acted', { who, id, target, outcome: 'started' });
+  if (!ACTIONS[id].dur) finish(w, who);
+  return null;
+}
+
+function finish(w: World, who: Entity) {
+  const a = who.walker!.acting!;
+  who.walker!.acting = null;
+  ACTIONS[a.id].done?.(w, who, a);
+  w.emit('acted', { who, id: a.id, target: a.target, outcome: 'done' });
+}
+
+export function interrupt(w: World, who: Entity) {
+  const a = who.walker!.acting;
+  if (!a) return;
+  who.walker!.acting = null;
+  w.emit('acted', { who, id: a.id, target: a.target, outcome: 'interrupted' });
+}
+
+/** Actions take time, and the world can change under them. */
+export function acting(w: World, dt: number) {
+  for (const who of w.with('walker')) {
+    const a = who.walker.acting;
+    if (!a) continue;
+    const def = ACTIONS[a.id],
+      emptied = def.need.hands === 'full' && !inHands(who),
+      moved = a.target.body && reachOf(who, a.id, a.target) > def.range * 1.4;
+    if (who.walker.state !== 'up' || emptied || (!def.tick && !def.offers(a.target, w, who)) || moved) {
+      interrupt(w, who);
+      continue;
+    }
+    a.t += dt;
+    if (def.tick ? def.tick(w, who, a, dt) || a.t > def.dur : a.t >= def.dur) finish(w, who);
+  }
+}
+
+export interface Offer {
+  id: ActionId;
+  label: string;
+  target: Entity;
+}
+
+/** Everything someone could start doing this moment, best first. look: which way they are looking. */
+export function available(w: World, who: Entity, look: P2, key?: string): Offer[] {
+  const out: (Offer & { d: number })[] = [],
+    p = who.body!.pos,
+    top = inHands(who);
+  if (who.inside) return [];
+  for (const t of w.entities.values()) {
+    if (t === who || t.asleep || !(t.body || t.at) || flat(at(t), p) > (t.van ? 5 : 3.2)) continue;
+    for (const id of Object.keys(ACTIONS) as ActionId[]) {
+      const a = ACTIONS[id];
+      if (!a.key || (key && a.key !== key) || blocked(w, who, id, t)) continue;
+      const q = at(t),
+        m = flat(q, p) || 1,
+        own = t === top;
+      if (id === 'douse' && !own && !t.stuff?.burning) continue;
+      if (
+        id === 'pickup' &&
+        t.item!.in &&
+        ((top && t.item!.in.bed && !top.tool) || t !== t.item!.in.bed!.items.filter(Boolean).at(-1))
+      )
+        continue; // off a van or cart: the last one first
+      out.push({
+        id,
+        target: t,
+        label: a.label + (a.noun === false ? '' : ' ' + (id === 'load' ? top!.name : t.name)),
+        d: own
+          ? id === 'douse'
+            ? 3
+            : 0.4
+          : reachOf(who, id, t) -
+            (0.75 * ((q.x - p.x) * look.x + (q.z - p.z) * look.z)) / m +
+            (id === 'load' ? -0.3 : 0),
+      });
+    }
+  }
+  return out.sort((a, b) => a.d - b.d);
+}

@@ -1,0 +1,91 @@
+// What is held goes where its holder goes: on a back, at the side, or in the bed of something with wheels or lifters.
+import { Vector3, Quaternion } from 'three';
+import { rnd } from '../math';
+import { type World, yawQ, leanQ, local } from './world';
+import { drop } from './hands';
+import { fell } from './harm';
+import { ACTIONS } from './actions';
+
+/** Whatever is on someone's back follows their back, and bends further the higher it goes. */
+export function carried(w: World) {
+  for (const e of w.with('walker')) {
+    const s = e.walker,
+      h = e.body!.half;
+    let y = -h.y * 0.35;
+    if (e.inside) continue;
+    s.load.forEach((i, n) => {
+      const b = i.body!;
+      b.pos0.copy(b.pos);
+      b.q0.copy(b.q);
+      const act = s.acting && i === s.load.at(-1) ? ACTIONS[s.acting.id].pose?.(w, e, s.acting, i) : null;
+      if (act) {
+        b.pos.lerp(act.at, 0.16);
+        b.q.slerp(act.q, 0.16);
+        return;
+      }
+      if ((i.stuff!.burning || i.pail || i.tool) && i === s.load.at(-1) && s.state === 'up') {
+        // held at the side: a tool, or a burning log at arm's length
+        const torch = i.stuff!.burning && !i.pail,
+          goal = local(
+            e,
+            -(h.x + (torch ? 0.52 : b.half.x + 0.05)),
+            torch ? h.y * 0.5 : b.half.y - h.y + (i.tool ? 0.15 : 0.05),
+            torch ? 0.34 : 0.1,
+          );
+        goal.y += s.bob * 1.3;
+        const far = goal.distanceTo(b.pos) > 0.25 ? 0.3 : 1;
+        b.pos.lerp(goal, far);
+        const q = s.q.clone();
+        if (i.item!.kind === 'wood')
+          q.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2 - 0.25));
+        b.q.slerp(q, far);
+        return;
+      }
+      b.pos.copy(local(e, 0, y + b.half.y, -(h.z + b.half.z + 0.03)));
+      b.pos.y += s.bob * (1 + n * 0.35); // the pile jumps about more towards the top
+      b.pos.x += s.lean.x * 0.13 * n * (n + 1) * 0.5;
+      b.pos.z += s.lean.z * 0.13 * n * (n + 1) * 0.5;
+      b.q.copy(s.state === 'up' ? leanQ(s.lean.x * 0.12 * n, s.lean.z * 0.12 * n).multiply(s.q) : e.body!.q);
+      y += b.half.y * 2 + 0.02;
+    });
+  }
+}
+
+/** Cargo rides in the bed, until something stops the van harder than the straps can take. */
+export function cargo(w: World) {
+  for (const e of w.with('bed')) {
+    const b = e.body!,
+      hard = b.jolt.length();
+    if (hard > 3) {
+      w.emit('crash', { who: e, hard });
+      w.noise(b.pos, 12 + hard * 2, e.van?.driver ?? null);
+      const v = Math.hypot(b.out.x, b.out.z) || 1,
+        d = { x: b.out.x / v, z: b.out.z / v };
+      if (v > 4)
+        for (const t of w.land.boxesNear({ x: b.pos.x + d.x * 2, z: b.pos.z + d.z * 2 }, 1.8))
+          if (t.tree) fell(w, t.tree, d, false);
+    }
+    const over = new Vector3(0, 1, 0).applyQuaternion(b.q).y < 0.35;
+    for (const c of [...e.bed!.items])
+      if (c && (over || (hard > e.bed.hold && rnd(0, 1) < (hard - 1.5) / 6))) {
+        drop(w, c, c.body!.pos.clone().add(new Vector3(0, 0.4, 0)), new Vector3(b.out.x * 0.8, 3.5, b.out.z * 0.8));
+        w.emit('lost', { item: c });
+      }
+    e.bed!.items.forEach((c, n) => {
+      if (!c) return;
+      const o = c.body!,
+        [x, y, z] = e.bed.slots[n];
+      o.pos0.copy(o.pos);
+      o.q0.copy(o.q);
+      o.pos.copy(local(e, x, y + b.half.y + 0.03 + o.half.y, z));
+      o.q.copy(b.q).multiply(o.half.x > 0.4 ? new Quaternion() : yawQ(0));
+    });
+    if (e.van?.driver) {
+      const d = e.van.driver.body!;
+      d.pos0.copy(d.pos);
+      d.pos.copy(local(e, 0, 0.92, 1.1));
+      d.vel.copy(b.vel);
+      e.van.driver.walker!.yaw = Math.atan2(2 * (b.q.x * b.q.z + b.q.w * b.q.y), 1 - 2 * (b.q.x ** 2 + b.q.y ** 2));
+    }
+  }
+}

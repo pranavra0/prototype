@@ -12,6 +12,7 @@ import { drop, letGo } from './hands';
 import { push, hurt } from './harm';
 import { ACTIONS } from './actions';
 import { buoyancy, dense, plunge } from './floating';
+import { hit, tread } from './sounds';
 
 export const g = RULES.gravity;
 
@@ -34,6 +35,7 @@ interface Stride {
   grip: number;
   rough: number;
   wet: number;
+  firm: boolean; // on top of something, and not on the ground
   sub: number; // share of them under water
   held: number; // share of their weight it holds up
   swept: number; // how hard it pushes, next to what their feet can take
@@ -152,6 +154,7 @@ function footing(w: World, e: With<'walker'>): Stride {
     grip,
     rough: onLand ? land.rough : 0,
     wet,
+    firm: !onLand,
     sub,
     held,
     swept: 0,
@@ -217,7 +220,7 @@ function stand(w: World, e: With<'walker'>, step: Stride, dt: number) {
     if (hard > 6) {
       s.lean.x += step.vx * hard * 0.016;
       s.lean.z += step.vz * hard * 0.016;
-      w.noise(b.pos, hard, e);
+      w.noise(b.pos, hard, e, tread(w, e, step.wet > 0.25, step.firm));
     }
     if (hard > 12) hurt(w, e, (hard - 12) * 0.06, null);
     if (e.dead) return;
@@ -342,7 +345,10 @@ function footfall(w: World, e: With<'walker'>, step: Stride, v: number, heavy: n
     careful = s.want.careful;
   s.side = -s.side;
   w.emit('step', { who: e, rough, side: s.side });
-  if (e === w.me) w.noise(b.pos, careful ? 1.5 : 3 + v * 1.4 + rough * 2, e);
+  const made = tread(w, e, wet > 0.25, step.firm),
+    far = careful ? 1.5 : 3 + v * 1.4 + rough * 2;
+  if (e === w.me) w.noise(b.pos, far, e, made);
+  else w.sound(b.pos, far * (b.mass / 60) ** 0.3, made); // you hear them, but nobody else looks up at every step
   if (v > 1.7) kick(w, e, vx, vz, v);
   if (wet > 0.25 && v > 2) {
     // the feet run away from under the body
@@ -476,7 +482,7 @@ export function fall(w: World, e: With<'walker'>, x: number, z: number) {
         ),
       ),
     );
-  w.noise(b.pos, 10, e);
+  w.noise(b.pos, 10, e, hit(w, e));
   w.emit('fell', { who: e });
   const wet = w.water.get(b.pos);
   if (wet?.wet.by && wet.wet.by !== e) grudge(w, e, wet.wet.by, 0.6, 'the wet floor');

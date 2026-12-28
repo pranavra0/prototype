@@ -3,11 +3,13 @@ import { burst, camera, centre, daylight, focus, mat, scene, THREE } from './eng
 import { cube, WATER, type Model } from './blocks';
 import { Flames } from './flames';
 import { Marks } from './marks';
+import { Rings } from './rings';
 import { dark, MODELS } from './models';
 import { AROUND, CHUNK, type Chunk } from './sim/land';
 import { placesNear, type Place } from './sim/places';
 import type { Entity, EventArgs, Look, P3 } from './sim/parts';
 import { at, yawQ, type World, seat } from './sim/world';
+import { crew } from './sim/bonds';
 import { riverAt } from './sim/rivers';
 import { Waves } from './waves';
 
@@ -30,6 +32,7 @@ export class View {
   private boxes = new THREE.InstancedMesh(cube, new THREE.MeshStandardMaterial({ roughness: 1 }), MANY);
   private flames = new Flames();
   private over = new Marks();
+  private rings: Rings;
   private wet = new THREE.InstancedMesh(
     new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({
@@ -49,6 +52,7 @@ export class View {
   private horizon: THREE.Group | null = null;
   private farAt = { x: 1e9, z: 1e9 };
   private k = 1;
+  asking = false; // to see what everyone with you is after
   private clock = 0;
   constructor(private w: World) {
     w.listeners.push((...event) => this.hear(...event));
@@ -66,6 +70,7 @@ export class View {
     this.far.frustumCulled = this.lakes.frustumCulled = false;
     scene.add(this.far, this.lakes);
     this.waves = new Waves(w);
+    this.rings = new Rings(w);
   }
   private modelOf(e: Entity, look: Exclude<Look, 'wet'>) {
     const had = this.models.get(e.id);
@@ -110,8 +115,15 @@ export class View {
         break;
       case 'woke':
       case 'alarmed':
+      case 'frightened':
         kick(d.who);
         this.over.show(d.who, '!');
+        break;
+      case 'called':
+        if (d.who === this.w.me && d.all) this.rings.call(at(d.who));
+        break;
+      case 'sent':
+        this.nod(d.who);
         break;
       case 'won':
       case 'joined':
@@ -152,6 +164,9 @@ export class View {
       case 'splashed':
         bits(at(d.who), Math.min(40, 6 + d.hard * 3), Math.min(6, 1.5 + d.hard * 0.5), WATER);
         break;
+      case 'wants':
+        this.over.show(d.who, d.what);
+        break;
       case 'baffled':
         this.over.show(d.who, '?');
         break;
@@ -179,6 +194,10 @@ export class View {
         kick(d.who);
         break;
     }
+  }
+  /** They heard you, and will. */
+  nod(e: Entity) {
+    this.models.get(e.id)?.model.kick?.('jumped', 1);
   }
   private piece(c: Chunk) {
     const n = c.tris.length / 3,
@@ -452,7 +471,8 @@ export class View {
     this.wet.position.set(w.base.x, 0, w.base.z);
     this.wet.count = n;
     this.wet.instanceMatrix.needsUpdate = true;
+    this.rings.draw(dt);
     this.flames.draw(w, dt, e => this.at(e));
-    this.over.draw(dt, e => this.at(e));
+    this.over.draw(dt, e => this.models.get(e.id)?.model.root.position ?? at(e), this.asking ? crew(w, w.me) : []);
   }
 }

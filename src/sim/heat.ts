@@ -2,7 +2,7 @@
 // Nothing here knows about campfires: a campfire is some logs that are burning.
 import { Vector3 } from 'three';
 import { rnd, clamp } from '../math';
-import type { Entity, With } from './parts';
+import type { Entity, Stuff, With } from './parts';
 import { BURNT, COOKED, MATTER, stuff } from './matter';
 import { type World, at, flat, speed, seat } from './world';
 import { light, putOut, burning } from './fire';
@@ -151,10 +151,13 @@ function treesNear(w: World, p: Vector3, r: number) {
   return out;
 }
 
+/** Metres a fire is heard from. */
+export const crackle = (s: Stuff) => 4 + s.size * 7;
+
 function burn(w: World, e: With<'stuff'>, h: number) {
   const s = e.stuff;
   s.left -= h;
-  if (rnd(0, 1) < h) w.noise(at(e), 4 + s.size * 7, null); // it crackles, and that carries
+  if (rnd(0, 1) < h) w.noise(at(e), crackle(s), null); // it crackles, and that carries
   if (e.walker) {
     hurt(w, e, h * 0.045, null);
     if (e.dead) return;
@@ -187,7 +190,7 @@ export function explode(w: World, e: Entity, power: number) {
   const p = at(e).clone(),
     r = 7 * power;
   w.remove(e);
-  w.noise(p, 65, null);
+  w.noise(p, 65, null, { id: e.id, of: ['metal', 'earth'], mass: 400 });
   w.emit('boom', { at: p });
   for (const o of w.with('body')) {
     if (o === e || seat(o) || o.dead) continue;

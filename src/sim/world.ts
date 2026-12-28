@@ -1,7 +1,7 @@
 // The world: everything in it, and the only ways to add, detach and remove things.
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, Quaternion } from 'three';
-import type { P2, P3, Look, Entity, With, Events, EventArgs } from './parts';
+import type { P2, P3, Look, Entity, With, Events, EventArgs, Made } from './parts';
 import { RULES } from './rules';
 import { stuff } from './matter';
 import type { Water } from './water';
@@ -241,9 +241,14 @@ export class World {
     return this.clock > RULES.night && this.clock < RULES.dawn;
   }
   /** Anyone near enough to hear this may come and look. Sound carries further at night. */
-  noise(p: P2, r: number, by: Entity | null) {
+  noise(p: P2, r: number, by: Entity | null, made?: Made) {
     if (r >= 40) this.din = { p: { x: p.x, z: p.z }, t: this.t };
     this.noises.push({ p: { x: p.x, z: p.z }, r: r * (this.night ? 1.35 : 1), by, t: this.t });
+    if (made) this.sound(p, r, made);
+  }
+  /** The same for you alone: nobody looks up at it. */
+  sound(p: P2, r: number, made: Made) {
+    this.emit('sound', { ...made, p: { x: p.x, z: p.z }, r: r * (this.night ? 1.35 : 1) });
   }
 }
 

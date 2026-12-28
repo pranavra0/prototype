@@ -59,7 +59,7 @@ export function floating(w: World, dt: number) {
 export function plunge(w: World, e: Entity, was: number) {
   const hard = -e.body!.vel.y;
   if (was > 0 || hard < 2) return;
-  w.noise(e.body!.pos, 4 + hard, e);
+  w.noise(e.body!.pos, 4 + hard, e, { id: e.id, of: ['water'], mass: e.body!.mass });
   w.emit('splashed', { who: e, hard });
 }
 

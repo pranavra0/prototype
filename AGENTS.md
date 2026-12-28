@@ -35,6 +35,7 @@ What happens to things is decided by a rule that looks at their parts every step
 - Entities are bags of parts (`parts.ts`). Rules check for parts, not names. Only what makes each monster itself may be special.
 - Prefer a new line in `matter.ts`, `actions.ts` or `make.ts` over a special case.
 - The player and people act through `start()` and `shove()`.
+- A wish in `wants.ts` says what it is for (`about`), and that is what shows over their head. How they feel is worked out in `showing.ts`.
 - What a crew does together is a job on its list (`jobs.ts`). Add a job there, and how it is done in `wants.ts`.
 - Remove things with `World.remove()`. Take them out of hands or a vehicle with `drop()`, `leave()` or `World.detach()`.
 - Two things pulling on each other go through `links.ts`. A new vehicle is a line in `VEHICLES` in `rules.ts`, a new tyre one in `TYRES`.
@@ -44,6 +45,7 @@ What happens to things is decided by a rule that looks at their parts every step
 - Changed how the world is made, or what a record looks like? Raise `VERSION` in `save.ts`. Old worlds then start over.
 - Physics counts from `w.base`, not from the middle of the world. Go through `w.put()`, `w.ray()` and `w.inner()`.
 - Rivers and lakes are `w.land.level()`, `depth()` and `current()`. They cost nothing until something is in them. `water.ts` is only puddles.
+- A noise that can be heard says what made it: the last thing given to `w.noise()`, see `sounds.ts`. `src/sound.ts` plays it. New recordings are CC0 and get a line in `src/sounds/SOURCES.md`.
 - In `src/sim`, use `rnd()`, never `Math.random()`.
 - Tuning numbers go in `rules.ts` or `matter.ts`.
 - Run `npm run format` before finishing. Keep comments short and plain.

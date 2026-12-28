@@ -14,6 +14,7 @@ import { knot } from './links';
 import { type Me, place, taken } from './planning';
 import { options } from './wants';
 import { habit } from './monsters';
+import { setOff } from './showing';
 import { driveTo } from './driving';
 import { ACTIONS, doors, reachOf, start, interrupt } from './actions';
 
@@ -44,11 +45,12 @@ function think(w: World, me: Me) {
     if (best && was && best.key !== was.key && best.score > was.score * 1.6 && s.acting.t > 1) interrupt(w, me);
     else return;
   }
-  if (!best || !was || was.id !== best.id || was.target !== best.target) {
-    s.legs.pathAt = s.legs.round = 0;
+  if (!best || !was || was.key !== best.key || was.id !== best.id || was.target !== best.target) {
+    s.legs.pathAt = s.legs.round = s.legs.next = 0; // or they get away from a fire by the way they were going, through it
     s.legs.still = 0;
   }
   A.task = best;
+  setOff(w, me, best);
   const t = best?.target;
   if (t && !taken(w, t, me) && !t.zone && !t.bed && !t.wet && !t.walker) t.reserved = { by: me, until: w.t + 1.5 };
 }
@@ -103,6 +105,7 @@ export function people(w: World, dt: number) {
       continue;
     }
     if (me.stuff!.burning) {
+      if (w.t < A.freeze) continue; // it takes a moment to sink in
       panic(w, me);
       continue;
     }

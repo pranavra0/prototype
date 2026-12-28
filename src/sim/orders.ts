@@ -65,20 +65,19 @@ export function send(w: World, boss: Entity, e: Entity, aim: Aim, job?: Job) {
   w.emit('sent', { who: e, by: boss });
 }
 
-/** What someone would do there, in a word or two. */
+/** What someone would do there, in a word or two. What it is done to is marked on screen. */
 export function job(e: Entity, { target: t, tree }: Aim) {
   const v = seat(e);
-  if (v && t !== v && !tree) return t ? `drive to the ${t.name}` : 'drive there';
-  if (tree) return 'knock it down';
-  if (!t) return 'stay there';
-  if (t.stuff?.burning && !(t.stuff.kindling && t.item)) return 'put it out';
-  if (t.stuff?.burning) return 'feed the fire';
-  if (t.walker) return inHands(e)?.item ? `give it to ${t.name}` : `hit ${t.name}`;
-  if (inHands(e)?.rope && !(t.item && canLift(e, t))) return `tie rope to the ${t.name}`;
-  if (t.van && !inHands(e)?.item)
-    return driver(t) || t.grips?.length ? `help with the ${t.name}` : `get in the ${t.name}`;
-  if (t.bed) return inHands(e)?.item ? `load the ${t.name}` : 'bring the cart';
-  return t.item ? (canLift(e, t) ? `fetch the ${t.name}` : `help with the ${t.name}`) : 'stay there';
+  if (v && t !== v && !tree) return 'drive';
+  if (tree) return 'knock down';
+  if (!t) return 'stay';
+  if (t.stuff?.burning && !(t.stuff.kindling && t.item)) return 'put out';
+  if (t.stuff?.burning) return 'feed';
+  if (t.walker) return inHands(e)?.item ? 'give' : 'hit';
+  if (inHands(e)?.rope && !(t.item && canLift(e, t))) return 'tie';
+  if (t.van && !inHands(e)?.item) return driver(t) || t.grips?.length ? 'help' : 'get in';
+  if (t.bed) return inHands(e)?.item ? 'load' : 'bring';
+  return t.item ? (canLift(e, t) ? 'fetch' : 'haul') : 'stay';
 }
 
 /** What the line of sight runs into: the ground, or anything else that never moves. */

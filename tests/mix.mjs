@@ -25,6 +25,7 @@ function drop(w, e, x, z, lying = false) {
 }
 
 const PLACES = {
+  ground: () => {},
   river: () => {},
   puddle: w => {
     for (let x = -1; x <= 1; x += 0.4) for (let z = -1; z <= 1; z += 0.4) w.water.add({ x: x + 30, z: z + 30 }, 0.3);
@@ -54,12 +55,21 @@ const THINGS = {
   bike: (w, p) => L.vehicle(w, 'bike', p),
 };
 const MUST = {
+  ground: {
+    wood: ['sounds of wood'],
+    fuel: ['sounds of metal'],
+    crate: ['sounds of wood'],
+    beam: ['sounds of wood'],
+    slab: ['sounds of stone'],
+    rope: ['sounds of cloth'],
+    bucket: ['sounds of metal'],
+  },
   river: {
     wood: ['wet', 'floats'],
     food: ['wet'],
     crate: ['wet', 'floats'],
     beam: ['wet', 'floats'],
-    slab: ['wet', 'sinks'],
+    slab: ['wet', 'sinks', 'sounds of water'],
     rope: ['wet'],
     mop: ['fills'],
     bucket: ['fills'],
@@ -89,6 +99,7 @@ for (const [place, make] of Object.entries(PLACES)) {
       seen = new Set(),
       had = e.liquid?.amount ?? 0,
       life = e.walker?.strength;
+    w.listeners.push((name, d) => name === 'sound' && d.id === e.id && seen.add(`sounds of ${d.of[0]}`));
     drop(w, e, at.x, at.z, !!e.pail);
     for (let i = 0; i < 25 * 12; i++) {
       s.step(10);

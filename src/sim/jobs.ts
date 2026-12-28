@@ -35,28 +35,49 @@ export function short(aim: Aim, hands: Entity[]): boolean {
 /** Whether this one could be any use there. */
 const able = (e: Entity, { target: t }: Aim) => !t?.item || !!t.walker || canLift(e, t);
 
+/** Why someone could not be sent anywhere now, or null if they could. */
+export function tied(boss: Entity, e: Entity): 'out' | 'held' | 'riding' | 'far' | 'busy' | null {
+  if (e.walker!.state !== 'up') return 'out';
+  if (e.item?.in && !(seat(e) && driver(seat(e)) === e)) return seat(e) ? 'riding' : 'held';
+  if (flat(at(e), at(boss)) >= RULES.heard) return 'far';
+  const { order } = e.agent!;
+  return order && (order.job?.why ?? 'sent') === 'sent' ? 'busy' : null;
+}
+
+/** Those already sent there. */
+export function there(w: World, boss: Entity, aim: Aim): Entity[] {
+  const old = boss.jobs?.find(j => j.why === 'sent' && same(j, aim));
+  return old ? on(w, boss, old) : [];
+}
+
 /** Who would go. Someone called by name first, then the nearest. all: everyone who can hear, whatever they are at. */
 export function party(w: World, boss: Entity, aim: Aim, all = false): Entity[] {
-  const old = boss.jobs?.find(j => j.why === 'sent' && same(j, aim)),
-    there = old ? on(w, boss, old) : [];
-  const free = crew(w, boss).filter(
-    e =>
-      (all ? !there.includes(e) : (e.agent.order?.job?.why ?? (e.agent.order ? 'sent' : null)) !== 'sent') &&
-      e.walker!.state === 'up' &&
-      (!e.item?.in || (!!seat(e) && driver(seat(e)) === e)) &&
-      e !== aim.target &&
-      flat(at(e), at(boss)) < RULES.heard,
-  );
+  const gone = there(w, boss, aim);
+  const free = crew(w, boss).filter(e => {
+    const why = tied(boss, e);
+    return e !== aim.target && (!why || (all && why === 'busy' && !gone.includes(e)));
+  });
   const { named } = boss.walker!,
     far = new Map(free.map(e => [e, (able(e, aim) ? (e.id === named ? -1e6 : 0) : 1e6) + flat(at(e), aim.point)]));
   free.sort((a, b) => far.get(a)! - far.get(b)!);
   if (all) return free;
   const go: Entity[] = [];
   for (const e of free) {
-    if (!short(aim, [...there, ...go])) break;
+    if (!short(aim, [...gone, ...go])) break;
     go.push(e);
   }
   return go;
+}
+
+/** How many more it would take once they have gone, if the rest were like whoever asks. */
+export function lacking(w: World, boss: Entity, aim: Aim, go: Entity[]): number {
+  const hands = [...there(w, boss, aim), ...go];
+  let n = 0;
+  while (n < 6 && short(aim, hands)) {
+    hands.push({ ...boss });
+    n++;
+  }
+  return n;
 }
 
 /** Puts something on the list, or finds it there. */

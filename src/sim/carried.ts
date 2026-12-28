@@ -4,6 +4,7 @@ import { rnd } from '../math';
 import { type World, yawQ, leanQ, local, seat, cargo, driver } from './world';
 import { drop } from './hands';
 import { fell } from './harm';
+import { hit } from './sounds';
 import { ACTIONS, dipped } from './actions';
 
 /** Whatever is on someone's back follows their back, and bends further the higher it goes. */
@@ -77,7 +78,7 @@ export function riding(w: World) {
       hard = b.jolt.length();
     if (hard > 3) {
       w.emit('crash', { who: e, hard });
-      w.noise(b.pos, 12 + hard * 2, driver(e));
+      w.noise(b.pos, 12 + hard * 2, driver(e), hit(w, e));
       const v = Math.hypot(b.out.x, b.out.z) || 1,
         d = { x: b.out.x / v, z: b.out.z / v };
       if (v > 4)

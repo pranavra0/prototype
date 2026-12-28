@@ -12,6 +12,10 @@ export class Press {
   spend() {
     this.since = null;
   }
+  /** How much of the way it has been held, if there is something to hold for. */
+  share(t: number) {
+    return this.since === null || !this.meant ? 0 : Math.min(1, (t - this.since) / RULES.hold);
+  }
   /** What to start this step, if anything. down: the key still is. tap: whether there is something to tap for. hold: what there is to hold for. */
   ask(t: number, down: boolean, tap: boolean, hold: string | null): 'tap' | 'hold' | null {
     if (this.since === null) return null;

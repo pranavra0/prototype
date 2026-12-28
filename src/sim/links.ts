@@ -7,6 +7,7 @@ import { grudge } from './grudges';
 import { drop, letGo } from './hands';
 import { knock } from './harm';
 import { RULES } from './rules';
+import { hit } from './sounds';
 import { flat, local, speed, type World, seat } from './world';
 
 /** One end of a pull. Without a body it does not budge. */
@@ -150,7 +151,7 @@ export function ropes(w: World, dt: number) {
     tug(a, na, f, dt);
     tug(b, nb, f, dt);
     if (r.strain > RULES.rope || over > 4) {
-      w.noise(e.body!.pos, 14, null);
+      w.noise(e.body!.pos, 14, null, hit(w, e));
       w.emit('snapped', { rope: e });
       w.remove(e);
     } else if (!r.b && b.e?.walker && e.item!.in === b.e && f > b.e.body!.mass * RULES.grasp) drop(w, e); // out of their hands

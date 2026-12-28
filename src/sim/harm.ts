@@ -7,6 +7,8 @@ import { light } from './fire';
 import { body, thing, wood, fuel, food, crate } from './make';
 import { drop } from './hands';
 import { blame } from './grudges';
+import { RULES } from './rules';
+import { hit } from './sounds';
 
 export function push(e: Entity, d: P2, v: number, up = 0) {
   const b = e.body!;
@@ -58,7 +60,7 @@ export function open(w: World, e: Entity, by: Entity | null) {
   const p = e.body!.pos.clone(),
     h = (n: number) => w.land.hash(e.id, n, 77);
   const hot = e.stuff!.burning ? 0.7 : 0;
-  w.noise(p, 9, by);
+  w.noise(p, 9, by, hit(w, e));
   w.emit('broke', { item: e });
   w.remove(e);
   for (let i = 0; i < 1 + Math.floor(h(1) * 2.4); i++) {
@@ -92,7 +94,7 @@ export function fell(w: World, key: string, d: P2, alight: boolean) {
     trunk: { h, t: w.t },
   });
   e.body!.rb.setAngvel({ x: (d.z / m) * 1.3, y: 0, z: (-d.x / m) * 1.3 }, true);
-  w.noise(e.body!.pos, 14, null);
+  w.noise(e.body!.pos, 14, null, hit(w, e));
   if (alight || burning) light(w, e);
 }
 
@@ -102,7 +104,7 @@ function falling(w: World) {
       up = new Vector3(0, 1, 0).applyQuaternion(b.q),
       t = w.t - e.trunk.t;
     if (t < 0.4 || !((Math.abs(up.y) < 0.35 && b.jolt.length() > 1.5) || t > 5)) continue;
-    w.noise(b.pos, 26, null);
+    w.noise(b.pos, 26, null, hit(w, e));
     w.emit('crash', { who: e, hard: 10 });
     shatter(w, e);
   }
@@ -135,10 +137,9 @@ export function impacts(w: World) {
       if (t && w.t - t.t > 3 && !e.walker) e.item.thrown = null;
       continue;
     }
-    if (hard > 3) {
-      w.noise(b.pos, clamp(hard * 1.7, 4, 18), t?.by ?? null);
-      w.emit('crash', { who: e, hard });
-    }
+    const loud = hard * Math.max(1, b.mass / 16) ** RULES.thud;
+    if (loud > 3) w.noise(b.pos, clamp(loud * 1.7, 4, 18), t?.by ?? null, hit(w, e));
+    if (hard > 3) w.emit('crash', { who: e, hard });
     if (was > 3)
       for (const o of w.near(b.pos, b.half.x + 2))
         if (
@@ -224,7 +225,7 @@ export function shove(w: World, who: Entity, dir: P2 = facing(who)) {
     if (c.tree && c.w < 1) {
       // three good knocks bring a tree down
       const n = (w.shaken.get(c.tree) ?? 0) + 1;
-      w.noise(b.pos, 8, who);
+      w.noise(b.pos, 8, who, { id: who.id, of: ['wood'], mass: 130 });
       w.shaken.set(c.tree, n);
       w.emit('shaken', { x: c.x, y: c.y + c.h / 2, z: c.z });
       if (n > 2) fell(w, c.tree, dir, false);

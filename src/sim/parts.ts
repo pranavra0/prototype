@@ -182,7 +182,21 @@ export interface Wheel {
   weight: number; // newtons on it
 }
 
+/** What things sound like they are made of. There is a set of recordings for each. */
+export type Material = 'wood' | 'metal' | 'stone' | 'earth' | 'cloth' | 'water';
+
+/** And what a foot sounds like it is on. */
+export type Ground = 'dirt' | 'gravel' | 'floor';
+
+/** What made a noise. The first of `of` is heard whole, the rest by how heavy it was. */
+export interface Made {
+  id: number;
+  of: (Material | Ground)[];
+  mass: number;
+}
+
 export interface Matter {
+  sound: Material;
   catches: number;
   lasts: number;
   size: number;
@@ -216,6 +230,9 @@ interface Seen {
   z: number;
 }
 
+/** What someone is after in the end: a thing, a fire there may not be yet, or a tree. */
+export type What = Entity | 'fire' | 'tree';
+
 /** Something a person could do next. 'shove' is not an action on a thing, it is what fists are for. */
 export interface Wish {
   key: string; // what it is for, so they can tell whether they are still doing the same thing
@@ -225,6 +242,8 @@ export interface Wish {
   score: number;
   say: string;
   run?: boolean;
+  about?: What | null; // what it is for
+  told?: boolean; // not their own idea
 }
 
 export interface Agent {
@@ -234,6 +253,9 @@ export interface Agent {
   options: Wish[]; // the best few, for showing
   avoid: Map<string, number>; // what just failed, and until when to leave it alone
   freeze: number; // startled, standing still until then
+  scared: number; // had a fright, and is not over it until then
+  lost: number; // does not know how, until then
+  after: Map<string, number>; // what they have shown they want, and until when that is no news
   even: number; // just hit someone who had it coming
   home: P2;
   dir: P2;
@@ -333,6 +355,7 @@ export interface Entity {
 export type With<K extends keyof Entity> = Entity & Required<Pick<Entity, K>>;
 
 export interface Events {
+  sound: Made & { p: P2; r: number }; // r: metres it carries
   step: { who: Entity; rough: number; side: number };
   trip: { who: Entity };
   fell: { who: Entity };
@@ -364,6 +387,8 @@ export interface Events {
   swung: { who: Entity };
   woke: { who: Entity };
   alarmed: { who: Entity };
+  frightened: { who: Entity; by: Entity };
+  wants: { who: Entity; what: What }; // has set off after something of their own accord
   crash: { who: Entity; hard: number };
   lost: { item: Entity };
   found: { name: string };

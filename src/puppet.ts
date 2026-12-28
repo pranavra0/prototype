@@ -4,6 +4,7 @@
 import { mat as mark, THREE } from './engine';
 import { angleDiff, clamp, damp } from './math';
 import { gait } from './sim/walking';
+import { feeling, type Feeling } from './sim/showing';
 import type { Entity } from './sim/parts';
 import { at, leanQ, yawQ, type World, seat } from './sim/world';
 import { part, type Model } from './blocks';
@@ -32,6 +33,20 @@ const MANNER: Record<string, { color: string; white: string; zest: number; eye: 
   guard: { color: '#4b5058', white: '#ffffff', zest: 0.45, eye: 1, lazy: 1.8 },
   brute: { color: '#a8433a', white: '#ffffff', zest: 0.9, eye: 0.6, lazy: 1.6 },
   mimic: { color: '#c79a62', white: '#ffffff', zest: 1.6, eye: 1.1, lazy: 0.5 },
+};
+export const colorOf = (e: Entity) => e.color ?? MANNER[e.look]?.color ?? '#ffffff';
+
+/** One held pose for each feeling, at its ordinary strength. Angles in radians. pitch: forwards. away: from what it is about.
+ *  shiver: metres. Nothing else moves, so that it reads from a distance. */
+const POSES: Record<
+  Feeling['what'],
+  { tall: number; wide: number; pitch: number; roll: number; away: number; shiver: number; lid: number }
+> = {
+  cold: { tall: 0.8, wide: 0.92, pitch: 0.2, roll: 0, away: 0, shiver: 0.014, lid: 0.55 },
+  scared: { tall: 0.86, wide: 0.88, pitch: 0, roll: 0, away: 0.32, shiver: 0.008, lid: 1.9 },
+  cross: { tall: 1.1, wide: 1.16, pitch: 0.18, roll: 0, away: 0, shiver: 0, lid: 0.5 },
+  stuck: { tall: 1, wide: 1, pitch: -0.05, roll: 0.26, away: 0, shiver: 0, lid: 1.25 },
+  idle: { tall: 0.93, wide: 1.03, pitch: -0.09, roll: 0.07, away: 0, shiver: 0, lid: 0.75 },
 };
 export function creature(e: Entity): Model {
   const M = MANNER[e.look],
@@ -67,7 +82,10 @@ export function creature(e: Entity): Model {
     lz = new Spring(0, 900, 0.35),
     lids = [new Spring(1, 500, 0.4), new Spring(1, 500, 0.4)],
     ex = new Spring(0, 260, 0.35),
-    ey = new Spring(0, 260, 0.35);
+    ey = new Spring(0, 260, 0.35),
+    pitch = new Spring(0, 320, 0.25),
+    roll = new Spring(0, 320, 0.25),
+    wide = new Spring(1, 320, 0.25);
   let hop = 0,
     hopV = 0,
     blinkAt = 1 + Math.random() * 3,
@@ -76,9 +94,18 @@ export function creature(e: Entity): Model {
     glance = 0,
     glanceY = 0,
     glanceAt = 0,
-    swing = 0;
+    swing = 0,
+    shock: 'alarmed' | 'lit' | null = null; // what they will do once it has sunk in
   const jump = (v: number) => {
     if (hop <= 0) hopV = v;
+  };
+  const react = (what: 'alarmed' | 'lit') => {
+    if (what === 'alarmed') {
+      tall.x = 0.7;
+      tall.v += 9;
+    }
+    jump(what === 'lit' ? 4.5 : 3);
+    alarm = what === 'lit' ? 2 : 1;
   };
   return {
     root,
@@ -118,15 +145,9 @@ export function creature(e: Entity): Model {
       } else if (what === 'startled') {
         jump(2.2 + hard * 0.7);
         alarm = 0.8;
-      } else if (what === 'alarmed' || what === 'woke') {
-        tall.x = 0.7;
-        tall.v += 9;
-        jump(3);
-        alarm = 1;
-      } else if (what === 'lit') {
-        jump(4.5);
-        alarm = 2;
-      }
+      } else if (what === 'woke') react('alarmed');
+      else if (what === 'alarmed' || what === 'frightened') shock = 'alarmed';
+      else if (what === 'lit') shock = 'lit';
       tall.v = clamp(tall.v, -9, 9);
       twist.v = clamp(twist.v, -16, 16);
     },
@@ -143,7 +164,15 @@ export function creature(e: Entity): Model {
         air = up && !s.grounded && !seat(e) && b.sub < 0.2,
         load = s.load.length,
         l = Math.hypot(s.lean.x, s.lean.z),
-        hot = !!e.stuff?.burning;
+        hot = !!e.stuff?.burning,
+        stopped = up && (e.agent?.freeze ?? 0) > w.t, // dead still, before whatever comes next
+        mood = feeling(w, e),
+        pose = mood && POSES[mood.what],
+        how = mood?.how ?? 0;
+      if (shock && !stopped) {
+        react(shock);
+        shock = null;
+      }
       hopV -= 36 * dt;
       hop += hopV * dt;
       if (hop <= 0) {
@@ -154,16 +183,16 @@ export function creature(e: Entity): Model {
       const low = s.want.careful && up && !seat(e);
       let goal = low ? 0.76 : m?.state === 'roar' ? 0.74 + Math.sin(w.t * 45) * 0.04 : 1;
       if (air) goal = 1 + clamp(Math.abs(b.vel.y) * 0.013, 0, 0.11);
-      if (hot) goal += Math.sin(w.t * 38) * 0.07;
+      if (pose && !air && !hot) goal *= 1 + (pose.tall - 1) * how;
+      if (hot && !stopped) goal += Math.sin(w.t * 38) * 0.07;
       if (s.acting?.id === 'absorb') goal += Math.sin(s.acting.t * 16) * 0.05;
       if (s.acting?.id === 'transfer') goal += Math.sin(s.acting.t * 18) * 0.07;
-      const cross = e.agent && e.agent.task?.id === 'shove';
-      if (cross) goal += Math.sin(w.t * 24) * 0.02;
       const y =
           clamp(tall.to(goal - load * 0.012, dt), 0.55, 1.35) *
           (floor ? 1 - step.stamp * 0.1 * k * Math.min(1, v / 1.5) * (1 + load * 0.15) : 1),
-        fat = 1 / Math.sqrt(y);
-      body.scale.set(fat, y, fat);
+        fat = 1 / Math.sqrt(y),
+        broad = wide.to(pose ? 1 + (pose.wide - 1) * how : 1, dt);
+      body.scale.set(fat * broad, y, fat);
       swing = Math.max(0, swing - dt * 5);
       const lunge = Math.sin(swing * Math.PI) * 0.38;
       const ride = seat(e);
@@ -194,10 +223,25 @@ export function creature(e: Entity): Model {
         hop = 0;
       }
 
+      // The pose leans from the feet, on top of whatever balance does.
+      let forward = pose ? pose.pitch * how : 0,
+        side = pose ? pose.roll * how * (e.id % 2 ? 1 : -1) : 0;
+      if (pose?.away && mood?.at) {
+        const x = mood.at.x - b.pos.x,
+          z = mood.at.z - b.pos.z,
+          d = Math.hypot(x, z) || 1,
+          [sin, cos] = [Math.sin(s.yaw), Math.cos(s.yaw)];
+        forward -= ((x * sin + z * cos) / d) * pose.away * how;
+        side += ((x * cos - z * sin) / d) * pose.away * how;
+      }
+      if (!up || air) forward = side = 0;
+      body.rotation.set(pitch.to(forward, dt), 0, roll.to(side, dt));
+      if (pose?.shiver && up && !stopped) body.position.x += Math.sin(w.t * 70 + e.id) * pose.shiver * how;
+
       // Eyes. Big when alarmed, squeezed when on the floor, crossed for a bit after getting up.
       alarm = Math.max(0, alarm - dt);
       dizzy = Math.max(m?.state === 'dizzy' ? 1 : 0, dizzy - dt);
-      if (w.t > glanceAt) {
+      if (w.t > glanceAt && !stopped) {
         glanceAt = w.t + (0.7 + Math.random() * 2) * M.lazy;
         glance = Math.random() < 0.4 ? 0 : (Math.random() - 0.5) * 2;
         glanceY = (Math.random() - 0.5) * 1.2;
@@ -205,7 +249,7 @@ export function creature(e: Entity): Model {
       if (w.t > blinkAt) blinkAt = w.t + (Math.random() < 0.2 ? 0.25 : 1.5 + Math.random() * 3.5);
       let gx = v > 1 && !seat(e) ? glance * 0.35 : glance,
         gy = air ? clamp(b.vel.y * 0.15, -1, 1) : low ? -0.4 : glanceY * 0.5;
-      const o = s.gaze,
+      const o = w.t > s.gazeUntil && mood?.at ? mood.at : s.gaze,
         p = at(e);
       if (o && !air && !hot) {
         const d = Math.hypot(o.x - p.x, o.z - p.z);
@@ -214,19 +258,21 @@ export function creature(e: Entity): Model {
       }
       const px = ex.to(gx, dt),
         py = ey.to(gy, dt),
-        shut = blinkAt - w.t < 0.1,
-        worry = alarm > 0 || b.sub > 0.95 || l > 0.3 || air || hot,
+        shut = blinkAt - w.t < 0.1 && !stopped,
+        worry = alarm > 0 || stopped || b.sub > 0.95 || l > 0.3 || air || hot,
         lid = !up
           ? 0.18
           : shut
             ? 0.08
             : worry
               ? 1.9
-              : m?.state === 'charge' || m?.state === 'hunt' || cross
+              : m?.state === 'charge' || m?.state === 'hunt'
                 ? 0.55
-                : low
-                  ? 0.7
-                  : 1;
+                : pose
+                  ? pose.lid
+                  : low
+                    ? 0.7
+                    : 1;
       const tired = s.strength < 0.3 ? 0.55 : 1,
         small = damp(eyes[0].pupil.scale.x, ew * (worry ? 0.2 : 0.3), 20, dt);
       const color =

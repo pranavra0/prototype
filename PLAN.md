@@ -6,6 +6,8 @@ How to get from the prototype to [DIRECTION.md](DIRECTION.md). Each stage ends i
 
 See something, go and get it with whoever you have, haul it out, camp. Then someone wants something further on.
 
+Each day: something catches your eye, you get in, across or up it, and at the fire you decide what is worth carrying on with. There is always a longer way round.
+
 Your own goal stays the thing on the horizon. What others want pulls you off course, and the more of you there are, the more directions it pulls in.
 
 ## How everything gets to interact
@@ -17,6 +19,41 @@ Three short lists, and rules that only look at the lists:
 - **Wants:** why someone would do it. Warm, fed, safe, curious, loyal, cross.
 
 A new property works with every action. A new action can be used by everyone. A new want gives every object another use. Adding to a list multiplies; adding a special case only adds one.
+
+## How the world is made
+
+What it was for, and what lives off it, is in [DIRECTION.md](DIRECTION.md#what-it-was-for). This is how the seed gets there. It changes nothing about the order below: each stage adds its own part.
+
+**Build it whole, then break it.** First a system that would have worked, then its age: snapped, tilted, buried, flooded. The breaks are where things happen, and what broke is what lies about there.
+
+1. **Lines** go on for kilometres and carry one of four things: heat, water, earth or scrap. Pipes, channels, cables. Each is a function of the place, as rivers are. Rivers run across your way, so these mostly run along it.
+2. **Ground** comes in large patches: slabs, giant steps, open snow. Open is a kind of its own, and there is most of it.
+3. **Places** go where the first two give a reason. A pump is where a pipe meets a river.
+4. **Actors** go where there is what they need.
+
+**Every actor is a line in one table:** what it needs, what it changes, and what it leaves behind.
+
+| Actor | Needs | Changes | Leaves |
+|---|---|---|---|
+| village | heat, water | grows food, burns wood, treads snow down | smoke, paths, stumps |
+| cleaner | something rusty | takes the rust off | a pipe that shines, and flakes under it |
+| stacker | loose things | puts them in a heap | bare ground, and a heap |
+| fuel drinker | fuel | empties whatever holds it | dry vehicles |
+
+These are examples, to show the shape of it. A new one is a new line, and the seed finds it somewhere to live. Some good spots stay empty, for you and for whatever we think of later.
+
+### State and actors
+
+**A place is some state, and some actors who want it otherwise.** The seed only sets out those two. It never makes the outcome.
+
+- **State is on the thing**, as heat and wet are: rust, snow, what is stacked, what is growing. It drifts by itself. Rust comes with wet and time.
+- **An actor wants a state, not a task.** The cleaner wants no rust within its reach. So it needs no list of pipes, works on anything that rusts, your van included, and stops when there is none.
+- **They pull against each other**, and against the drift. What you find is where that has settled. Two who want opposite things never finish, and that is worth watching.
+- **It looks after itself.** Put any actor beside any state and the place comes to make sense. Take one away and it drifts back. Nobody has to keep the two in step, the seed included.
+- **It has been going on for ages before you come.** When a region is made, its state is worked out from who lives within reach, by the same rates, so the pipe beside a cleaner is already clean. After that it is written down like everything else, and catches up when you return.
+- **You are an actor too.** Rust a pipe, bring a cleaner somewhere new, or steal what they stack, and the rest follows.
+
+**A role stays the same everywhere.** A cleaner is a cleaner in every world. Where it is, what it has to make do with and who is in its way is what differs.
 
 ## Strength
 
@@ -54,6 +91,8 @@ In shares of an ordinary person's full strength:
 | Outside, a crew finds its way in a simple form | It will not do for floors, shafts and gaps | The same path finding on a patch of ground around whoever asks | 9 |
 | A place's shape is in `places.ts` and its contents in `residents.ts` | Hard to add many, impossible to combine | One table of pieces, each with its shape, prize and contents | 9 |
 | Food is only what the seed put there, or what a dead monster leaves | Nobody can stay anywhere for long | It grows, where it is warm and wet | 10 |
+| Places are on a grid of their own, one kind drawn at random | Nothing is where it is for a reason | Lines first, then places where they meet or break | 9 |
+| Only heat and wet change on a thing by themselves | Nobody can look after anything, or let it go | More states that drift, with rates that also work far away | 9, 10 |
 | How high water stands comes from the seed alone | Nothing can be drained or flooded | What was pumped is written down with the region | 9 |
 
 ## Stages
@@ -98,7 +137,7 @@ Left over: held, loaded and seated are now one mechanism, in `hands.ts`. Hands o
 
 ### 3. A crew without the bother (built)
 
-Left over: holding R waits for wants. In 24 simulated camps of six people, 7 had trouble: over wood and food left lying about, dropped wood, and the fire.
+In 24 simulated camps of six people, 7 had trouble: over wood and food left lying about, dropped wood, and the fire.
 
 **A job** is: do this, to that, over there, needing this many. Each crew has one list. People claim jobs from it, so two never go for the same thing. Everything below only adds jobs to the list, so any of it can be swapped or tuned.
 
@@ -121,25 +160,35 @@ Three keys, one for each thing you deal with: your hands, your people, and over 
 | Key | Tap | Hold |
 |---|---|---|
 | **E** hands | reach for what is in front of you | use what is in your hands, or do the other thing to what you face |
-| **R** people | come here: the one you look at, or everyone if you look at nobody | see what everyone with you is after. Changes nothing |
+| **R** people | come here: the one you look at, or everyone if you look at nobody | see what everyone with you is after (built). Changes nothing |
 | **G** there | as many go as it needs | everyone goes |
 
 - **Someone you call by name goes first** (built). They look at you, and the next G is theirs. Otherwise it is the nearest who can manage it.
-- **You have to look straight at someone** to call only them, so that a tap in a crowd calls the crowd (built). Holding R does nothing until there are wants to see.
+- **You have to look straight at someone** to call only them, so that a tap in a crowd calls the crowd (built).
 - **A tap never uses what you hold** (built). Reaching for a log just too far away must not light the one in your hands. Mopping and filling go on for as long as E is held.
 
 **Trouble is always caused, never rolled.** At work, only something serious breaks a job. Around the fire, smaller grudges come out. The cause is physical and could have been seen: dropped, soaked, tripped by a beam. Aim for trouble at one camp in four, and now and then on the road.
 
 *Done when* you can move a beam, gather wood and pass a guard with six people, without giving anyone an order twice, or reading the bar at the bottom.
 
-### 4. Showing it
+### 4. Showing it (built)
 
-Stillness, then one clear beat. The body does most of it, as it does now, with a short dead stop before a big reaction.
+Left over: nobody has played it for twenty minutes yet. `!` is only for danger, not for noticing a fire or a friend. Someone behind a hill or a wall cannot be seen by holding R.
 
-- **Four marks:** `!` noticed, `?` stuck, `…` waiting (built), and a small box model of the thing they want.
-- A mark comes when something changes, lasts about a second and goes. Never a row of them (built).
-- **Holding R** shows what everyone with you is after, for as long as it is held.
-- **The game never explains itself** (built). No messages about who likes you, who left or why, and no count of places found. Showing thoughts (T) is for development only.
+Stillness, then one clear beat. The body says what kind of thing someone is up to, and holding R says exactly what.
+
+- **One held pose for each feeling** (`POSES` in `puppet.ts`): cold is hunched and shivers, scared leans away, cross is squared up, stuck tilts its head, idle slouches. Upright means busy. How strongly depends on who they are. You get cold like anyone else.
+- **A dead stop before a big reaction**, for everyone but you: a guard that sees you, a fright, going for someone, catching fire. It is real time, a fifth of a second for the rash and up to 0.8 for the careful (`beat` in `rules.ts`). A guard is about 1.5 m further off a second and a half after it sees you than it was without.
+
+- **Four marks:** `!` danger, `?` stuck, `…` waiting, and a small model of the thing they want. The model says what, the body how they feel about it.
+- **The model comes by itself only for their own ideas**, strangers included, and not again for the same thing within 40 seconds. Not when they copy you or were sent.
+- A mark comes when something changes, lasts about a second and goes. Never a row of them.
+- **Holding R** shows what everyone with you is after, for as long as it is held: what it is for, so the fire and not the log. Nothing over someone means they are free.
+- **An order answers back** (built). Before G: who would go, and how many are missing. After it: the target lights up and they hop. A call runs out over the ground as far as it is heard, and someone called by name stays marked until the next G.
+- **People are cubes in the corner** (built), you included, as full as they are strong, with what they are at below them. Past ten, those with nothing to show are one pile with a number.
+- **What can be used shows it as you walk up** (built): a dot, then its key. A refusal says why, and it is always physical. Whoever cannot be sent is faded, with the reason below them.
+- **On screen all the time:** those cubes and nothing else. Keys show over what they would work on, the time of day and your vehicle while R is held.
+- **The game never explains itself.** No messages about who likes you, who left or why, and no count of places found. Showing thoughts (T) is for development only.
 
 *Done when* you can tell what each of six people is up to with T off.
 
@@ -164,12 +213,14 @@ About two in three strangers are after something 150 to 600 m away. The rest onl
 
 *Done when* in twenty minutes you can tell what three strangers are after, and change course for at least one.
 
-### 6. Sound
+### 6. Sound (built)
 
-- **Recordings only.** Nothing generated, no music, no menu sounds, no voices. Creatures are heard by their weight, feet and collisions.
+Left over: the takes were picked by measuring them, so someone still has to listen, and set how loud each is (`SETS` in `sound.ts`). Vehicles have no engine, and calls, roars and alarms are silent, for they would be voices. You hear the steps of others, but nobody looks up at them.
+
+- **Recordings only.** Nothing generated, no music, no voices. Your own buttons click softly when they do something (`BUTTONS` in `sound.ts`), and only you hear that. Creatures are heard by their weight, feet and collisions.
 - **A set for each material:** wood, metal, stone, earth, cloth, water. Loops for fire and wind. Four to six takes of each hit, never the same one twice in a row.
-- **The simulation plays them.** Harder is louder, heavier is deeper. Sound carries as far as `w.noise()` does: if you hear it clearly, so does a guard.
-- **CC0 only**, with a list of where each file came from. To listen to first: Kenney's RPG Audio, 100 CC0 metal and wood SFX on OpenGameArt, and Freesound for water, fire and wind.
+- **The simulation plays them.** Harder is louder, heavier is deeper, and heavier than a crate is louder too. Sound carries as far as `w.noise()` does: if you hear it clearly, so does a guard.
+- **CC0 only**, with a list of where each file came from: [SOURCES.md](src/sounds/SOURCES.md).
 
 *Done when* you can tell a crate from a slab landing with your eyes shut.
 
@@ -215,15 +266,18 @@ What makes one worth going to is **something still running in it**. Nobody knows
 | **pump** | takes water from one place to another | a drained hall, a flooded one, a river too low to float on, a wreck laid bare |
 | **crane** | picks up the heaviest loose thing in reach, and stacks it | a heap to climb, a van out of a ditch, your van on the heap, with you in it |
 
+Where they stand comes from [how the world is made](#how-the-world-is-made): the lines, the ground, and what broke. The first states that drift come here too, with one actor to try them on: rust, and the robot that cleans it off.
+
 In this order, the easiest first. The pipe needs only heat, which is there. The lift needs floors that move, the pump needs water that can change its level, and the crane is a rope and an arm.
 
-*Done when* you keep leaving your route because of something you saw, and each has been used in a way that is not in the table.
+*Done when* you keep leaving your route because of something you saw, each has been used in a way that is not in the table, and a cleaner set down by a rusty pipe has it clean without anything else being told.
 
 ### 10. Villages
 
 People who stay. Ten to twenty of them, where something still runs that keeps them warm. That is why there is a village there and not somewhere else.
 
 - **A village is a crew without a leader.** The same list of jobs as in stage 3, filled by what the place needs: wood, water, food, the fire. You see them at it before you meet them.
+- **Robots have theirs too.** The same kind of crew, round a job that has drifted: what they do, what they are missing, and what they use instead.
 - **It keeps itself.** Food grows where it is warm and wet, so heat and water feed people. Take either away and they feel it.
 - **They take you as they find you.** Warm yourself at their fire and nobody minds. Help, and they like you. Take their food and they remember. No money, no shop, nobody handing out tasks.
 - **People come and go.** Someone with a project sets out from here, and may ask you along. Someone from your crew may stay. A stranger you helped may turn out to live here.
@@ -246,7 +300,7 @@ People who stay. Ten to twenty of them, where something still runs that keeps th
 
 To be worked out after playing the stages before it.
 
-- **Creatures by what they want**, so that it is something you are using. To start from: something small that drinks fuel, a slow herd that is warm to sleep beside, a machine that tidies loose things onto a heap somewhere.
+- **Creatures by what they want**, so that it is something you are using. Each is a line in the table of [actors](#how-the-world-is-made). To start from: something small that drinks fuel, a slow herd that is warm to sleep beside, a machine that tidies loose things onto a heap somewhere.
 - **Small comforts:** a hot bath, a cooked meal, a high place with a view, somewhere dry and soft to lie. People want them as they want food. Whoever shared one is less cross, and likes who they shared it with. No bar for it.
 
 *Done when* you went out of your way for something that was only nice.
@@ -259,7 +313,7 @@ To be worked out after playing the stages before it. A generated challenge is:
 - **one to three obstacles:** too high, too heavy, too narrow, across water, guarded, or a door that has to be held
 - **loose stuff nearby**, not picked to be the answer
 
-Some pieces are made by hand, and the generator combines them.
+Some pieces are made by hand, and the generator combines them. Most should come about by themselves, where lines, ground and actors overlap: a warm pipe with a brute on it, a crane that piles its scrap on the only easy road.
 
 *Done when* the same challenge has been beaten three different ways, one of them a way we did not expect, and some are walked away from.
 
@@ -296,12 +350,14 @@ When someone finds a way round a challenge, ask one thing: does it follow from t
 
 - **Mix test:** every action on every kind of thing, in short random runs. Nothing breaks, and it prints pairs that do nothing. Those are gaps to fill or accept.
 - **Story test:** run a few days without a player. Count chains where one rule set off another, and time spent idle. From stage 3, also how many camps have trouble, and why. In five runs of today's camp, people spent 63 to 97% of the day just wandering.
+- **World test**, from stage 9, over many seeds. From high ground there are two or three things to see, one of them moving or with smoke. There is always a way round. Most of it is empty.
+- **Ecology test**, from stage 9. Put each actor by itself beside each state, and let it run. It settles, and into the same as the seed says it should. Everything an actor needs is made by something, and everything that piles up is taken away by something.
 - **Playing it:** after each stage, about twenty minutes. If there is nothing to tell a friend, fix that before the next stage.
 
 ## Not decided
 
 - How far the thing on the horizon is, and what happens when you reach it.
-- What the structures and regions look like, beyond boxy and enormous.
-- Which creatures there are. The four monsters are placeholders.
+- Which shapes the ground and the lines come in, beyond boxy and enormous.
+- Which actors there are. The four monsters are placeholders, and the table above is only examples.
 - Whether daylight should give back strength at all, in a world this cold, or only stop taking it.
 - Later, for people who are not us: pausing, volume, choosing keys, finding a vehicle or a friend you left behind. The night cannot be skipped.

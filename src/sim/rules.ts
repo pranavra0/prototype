@@ -15,6 +15,10 @@ export const RULES = {
   trip: 0.75, // lean from catching a stone at a run
   carefulGrip: 1.3,
   maxLoad: 4,
+  beat: 0.4, // seconds of standing still before a big reaction. Half for the rash, up to twice for the careful
+  nerves: 4, // seconds a fright lasts
+  puzzled: 2.5, // and not knowing how
+  news: 40, // seconds before wanting the same thing is worth showing again
   hold: 0.3, // seconds E is down before it is held and not tapped
   // Time
   day: 480,
@@ -36,6 +40,7 @@ export const RULES = {
   parted: 70, // metres before a follower loses you
   patience: 40, // seconds the least obedient will stand where they were put
   heard: 24, // metres a call or an order carries
+  thud: 0.2, // how much more noise something makes for its weight, if it is heavier than a crate
   dragged: 0.2, // share of a vehicle that has to be lifted to move it
   astray: 22, // metres you go before those with you stop doing as you did
   brawl: 2.5, // seconds after your last blow that they fight on

@@ -6,6 +6,7 @@ import { RULES } from './rules';
 import { World } from './world';
 import { remember } from './grudges';
 import { copying } from './jobs';
+import { shocks } from './showing';
 import {
   wood,
   fuel,
@@ -42,6 +43,7 @@ export function begin(phys: RAPIER.World, R: typeof RAPIER, seed: number, plain:
   w.water = new Water(w);
   remember(w);
   copying(w);
+  shocks(w);
   return w;
 }
 

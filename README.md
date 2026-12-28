@@ -24,6 +24,7 @@ npm run dev
 | Hold E | use what you hold or face: light, eat, give, fill, throw water, tie and untie rope | |
 | Q | put down, let go | |
 | R | call the one you look straight at, or everyone near if you look at nobody | |
+| Hold R | see what everyone with you is after, the time of day and where your vehicle is. Nothing over their head: they are free | the same |
 | G | send as many as it needs where you look: the one you just called first, then the nearest. Hold: everyone | tell whoever drives where to go |
 | T | show thoughts, in development only | the same |
 

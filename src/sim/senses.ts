@@ -59,7 +59,8 @@ export function feelings(w: World) {
       s.gazeUntil = w.t + 1.3;
       if (near > 0.55 && n.r > 12.5 && !seat(e) && n.by !== seat(e)) {
         w.emit('startled', { who: e, hard: Math.min(2, n.r / 20) });
-        if (e.agent && !s.acting) e.agent.freeze = w.t + rnd(0.2, 0.6) * (0.4 + s.temper.care);
+        if (e.agent && !s.acting)
+          e.agent.freeze = Math.max(e.agent.freeze, w.t + rnd(0.2, 0.6) * (0.4 + s.temper.care));
       } // the careful ones stop for a moment
     }
     if (w.t < s.gazeUntil) continue;

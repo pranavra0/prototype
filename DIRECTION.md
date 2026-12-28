@@ -8,6 +8,8 @@ What this game is, so that every change can be checked against it. How we get th
 
 See something, go and get it with whoever you have, haul it out, camp. Then someone wants something further on.
 
+In one line: **walk towards the monolith through a broken machine, meeting whatever has learned to live off it, and keep the few people and things you love.** You can only bring what you and yours can carry, so the fire is where you decide what stays behind.
+
 **What it should feel like:** *Girls' Last Tour*, *Kaisou Toshi Danpenshuu*, *BLAME!* and *Aposimz* (*Ningyou no Kuni*). A cold, old world, built far too big by nobody anyone remembers. In the middle of it, small silly people keeping warm. The world is serious and does not notice them. They are not, and get on with it.
 
 - **Travel** on foot or in anything you find. Vehicles are used, run dry and abandoned. None of them is home.
@@ -33,14 +35,37 @@ See something, go and get it with whoever you have, haul it out, camp. Then some
 ## The world
 
 - **Wild land, broken up by gigantic old structures** you can go inside. Bigger and stranger the further you go.
+- **The structures are the terrain**, not buildings standing on it. A pipe as wide as a street is a road over a river, until it is snapped.
+- **The monolith** is far off, silent, and does not move. It is there so that you always know which way is on.
 - **It is very cold.** Snow is ordinary, and warmth is what everyone gathers round.
 - **Some of it still runs.** A hot pipe, a lift, a pump, a crane. Nobody knows what for. It does what it always did, and people find a use for it.
 - **People live here.** Small villages keep themselves going wherever something still gives heat. Between them it is a long way.
-- **Always something to see:** one huge thing far off, two or three middling ones, something small on the way.
+- **Always something to see:** one huge thing far off, two or three middling ones, something small on the way. What draws you is mostly that it moves, or that someone is there.
+- **There is always a way round.** It is longer, and may cost you a night. Going through is the interesting way.
+- **Mostly it is empty**, and on purpose. One light far off only matters if there is nothing round it.
 - **Hills hide and reveal.** Coming over a ridge shows you something new.
 - **Clear from afar.** You can tell a pit from a tower from a wreck, and often see the prize.
 - **Something worth a detour about every minute on foot**, with quiet stretches between.
 - **The ground matters.** Footing, slopes, weight and balance make walking interesting by itself. This already feels good, so protect it.
+
+### What it was for
+
+It was making land: getting a world ready for people who never came. That took heat, water, earth and materials, moved about on a scale nobody needs. Parts of it still run, because nobody told them to stop. The player is never told this. It is here so that everything we make agrees with everything else.
+
+### What lives off it
+
+**Everything lives off a leak.** Where the machine broke, something moved in, and a new ecology came of it.
+
+- **Heat** draws people, brutes and sleeping herds.
+- **Heat and water** together grow things. That is food, and so a village.
+- **Scrap** draws robots, and whoever picks through it.
+- **Fuel** draws small things that drink it.
+
+**Robots still do their jobs, but the jobs have drifted.** What they needed is gone, so they make do with what is nearest. They sort stones by size, as they once sorted cargo. They keep one stretch of pipe spotless. Some carry slabs up a hill, and others carry them down again.
+
+**The world is as it is because of who is in it.** Everyone wants something to be a certain way, and works to make it so. Put a robot that cleans off rust beside a rusty pipe, and in time the pipe is clean. Take the robot away, and the rust comes back. So nothing is arranged to look lived in: it is, and you can work out who has been there from what they left.
+
+**You get better at reading it.** At first steam is only steam. Later it means warmth, so people, so perhaps a brute. That is most of what progress is.
 
 ## What makes it fun
 
@@ -72,4 +97,5 @@ See something, go and get it with whoever you have, haul it out, camp. Then some
 - Name three different things that could happen because of it, each involving another rule. If you cannot, leave it out.
 - Can everyone use it, or suffer from it, as well as you?
 - Does it belong here? Things were left over from the buildings and machines, grew on the land, or were brought by someone.
+- If it lives here: what does it live off, what does it change, and who does that matter to?
 - Is it a new line in a table, or a special case? Prefer the line.

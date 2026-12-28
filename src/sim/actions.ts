@@ -10,6 +10,7 @@ import { knot, loosen, peg, surface, tie } from './links';
 import { trusts, warmTo } from './bonds';
 import { grudge } from './grudges';
 import { open } from './harm';
+import { hit } from './sounds';
 import { splash } from './water';
 
 /** hands: 'room' for one more, 'full' when something must be held. tool: what the held thing must be able to do. ready: its present condition, and the action that would restore it. */
@@ -21,9 +22,8 @@ export interface Need {
 }
 
 export interface Action {
-  label: string;
+  label: string; // a word or two. What it is done to is marked on screen
   key: 'tap' | 'hold' | 'Q' | null; // how the player asks for it: E tapped or held, see press.ts
-  noun?: boolean;
   offers(target: Entity, w: World, who?: Entity): boolean; // does this target allow it at all, now?
   need: Need;
   fits?(target: Entity, held: Entity): boolean;
@@ -136,12 +136,12 @@ export const ACTIONS: Record<ActionId, Action> = {
       }
       sit(a.target, who);
       if (who === w.me) w.van = a.target;
-      w.noise(at(who), 14, who);
+      w.noise(at(who), 14, who, { ...hit(w, a.target), mass: who.body!.mass });
     },
   },
   /** Hands on something too heavy to pick up. The more there are, the more of it comes off the ground. */
   grab: {
-    label: 'take hold of',
+    label: 'grab',
     key: 'tap',
     range: 0.95,
     dur: 0,
@@ -157,7 +157,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     done: (_w, who, a) => grab(who, a.target),
   },
   release: {
-    label: 'let go of',
+    label: 'let go',
     key: 'Q',
     range: 9,
     dur: 0,
@@ -168,7 +168,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   /** One end, then the other. */
   tie: {
-    label: 'tie rope to',
+    label: 'tie',
     key: 'hold',
     range: 1.1,
     dur: 0.4,
@@ -185,9 +185,8 @@ export const ACTIONS: Record<ActionId, Action> = {
     },
   },
   peg: {
-    label: 'tie rope to the ground',
+    label: 'tie to the ground',
     key: 'hold',
-    noun: false,
     range: 9,
     dur: 0.4,
     need: { hands: 'full' },
@@ -284,7 +283,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     },
   },
   transfer: {
-    label: 'wring into',
+    label: 'wring out',
     key: 'hold',
     range: 0.9,
     dur: 4,
@@ -314,7 +313,6 @@ export const ACTIONS: Record<ActionId, Action> = {
   scoop: {
     label: 'fill',
     key: 'hold',
-    noun: false,
     range: 1.2,
     dur: 1,
     hold: true,
@@ -343,7 +341,6 @@ export const ACTIONS: Record<ActionId, Action> = {
   douse: {
     label: 'throw water',
     key: 'hold',
-    noun: false,
     range: 2.3,
     dur: 0.35,
     freedom: 0.5,
@@ -392,7 +389,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     done: (w, who, a) => eaten(w, who, a.target),
   },
   give: {
-    label: 'give it to',
+    label: 'give',
     key: 'hold',
     range: 1.3,
     dur: 0.2,
@@ -589,7 +586,7 @@ export function available(w: World, who: Entity, look: P2, key?: Action['key']):
       out.push({
         id,
         target: t,
-        label: a.label + (a.noun === false ? '' : ' ' + (id === 'load' ? top!.name : t.name)),
+        label: a.label,
         d: own
           ? id === 'douse'
             ? 3

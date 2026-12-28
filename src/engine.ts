@@ -90,7 +90,7 @@ addEventListener('mousemove', e => {
 });
 addEventListener('mousedown', e => {
   if (captured()) down(button(e));
-  else
+  else if (!(e.target as Element).closest?.('a'))
     try {
       (document.documentElement.requestPointerLock() as any)?.catch?.(() => {});
     } catch {

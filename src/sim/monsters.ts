@@ -13,6 +13,7 @@ import { push, knock, hurt, fell } from './harm';
 import { sees, hears } from './senses';
 import { against } from './bonds';
 import { RULES } from './rules';
+import { hit } from './sounds';
 
 type Monster = With<'mind' | 'agent' | 'walker' | 'body'>;
 
@@ -154,7 +155,7 @@ function charging(w: World, me: Monster): boolean {
       const t = w.land.boxesNear({ x: p.x + m.dir.x, z: p.z + m.dir.z }, 1.5).find(c => c.tree);
       if (t) fell(w, t.tree!, m.dir, false);
       hurt(w, me, 0.35, null);
-      w.noise(p, 20, me);
+      w.noise(p, 20, me, hit(w, me));
       w.emit('crash', { who: me, hard: 8 });
       if (!me.dead) become(m, w, 'dizzy', 4);
     } else if (w.t > m.until) become(m, w, 'dizzy', 1.5);
@@ -270,7 +271,7 @@ function wake(w: World, me: With<'mind'>, foe: Entity | null) {
   m.seenAt = w.t;
   m.alarm = 0;
   m.kept = 0;
-  w.noise(p, 14, me);
+  w.noise(p, 14, me, hit(w, me));
   w.emit('woke', { who: me });
 }
 

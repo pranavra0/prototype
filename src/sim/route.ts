@@ -1,8 +1,8 @@
 // The way round cliffs and walls out in the open: a coarse search over the ground between here and there.
 import type { P2 } from './parts';
-import type { Land } from './land';
+import { CELL, type Land } from './land';
 
-const C = 2, // metres per cell
+const C = CELL, // metres per cell
   MOST = 60; // cells across
 
 /** Points to walk through, or none if there is no way. If it is far, only as far as the search reaches. */
@@ -11,13 +11,14 @@ export function route(land: Land, from: P2, to: P2): P2[] {
     n = Math.min(MOST, Math.ceil((d + 44) / C)),
     half = (n * C) / 2,
     k = Math.min(d / 2, half - 16) / d,
-    x0 = from.x + (to.x - from.x) * k - half,
-    z0 = from.z + (to.z - from.z) * k - half;
+    x0 = Math.round((from.x + (to.x - from.x) * k - half) / C) * C, // the same squares the ground is made of
+    z0 = Math.round((from.z + (to.z - from.z) * k - half) / C) * C;
   const inside = (v: number) => Math.max(0, Math.min(n - 1, v)),
     cell = (p: P2) => inside(Math.floor((p.x - x0) / C)) + inside(Math.floor((p.z - z0) / C)) * n,
     centre = (i: number): P2 => ({ x: x0 + ((i % n) + 0.5) * C, z: z0 + (Math.floor(i / n) + 0.5) * C });
   const high = new Float32Array(n * n).fill(NaN),
-    wall = new Uint8Array(n * n);
+    wall = new Uint8Array(n * n),
+    sheer = new Uint8Array(n * n);
   for (const b of land.boxesNear({ x: x0 + half, z: z0 + half }, half * 1.5)) {
     if (b.tree) continue; // easily walked round
     const r = Math.hypot(b.w, b.d) / 2 + 0.6,
@@ -37,6 +38,9 @@ export function route(land: Land, from: P2, to: P2): P2[] {
     if (Number.isNaN(high[i])) {
       const p = centre(i);
       high[i] = land.y(p.x, p.z);
+      const a = land.surface(p.x - 0.4, p.z + 0.4).kind,
+        b = land.surface(p.x + 0.4, p.z - 0.4).kind;
+      sheer[i] = +(a === 2 || b === 2);
     }
     return high[i];
   };
@@ -65,8 +69,8 @@ export function route(land: Land, from: P2, to: P2): P2[] {
           if (wall[q] || done[q]) continue;
           const far = Math.hypot(a, e),
             grade = (y(q) - y(i)) / (far * C);
-          if (grade > 0.62) continue; // too steep to climb
-          const c = cost[i] + far * (1 + Math.abs(grade) * 2 + (grade < -0.62 ? 8 : 0));
+          if (grade > 0.62 || (sheer[q] && grade > 0)) continue; // no foothold
+          const c = cost[i] + far * (1 + Math.abs(grade) * 2 + (grade < -0.62 || sheer[q] ? 8 : 0));
           if (c >= cost[q]) continue;
           cost[q] = c;
           prev[q] = i;

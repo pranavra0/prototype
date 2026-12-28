@@ -67,6 +67,7 @@ export function job(e: Entity, { target: t, tree }: Aim) {
   if (tree) return 'knock it down';
   if (!t) return 'stay there';
   if (t.stuff?.burning && !(t.stuff.kindling && t.item)) return 'put it out';
+  if (t.stuff?.burning) return 'feed the fire';
   if (t.walker) return inHands(e)?.item ? `give it to ${t.name}` : `hit ${t.name}`;
   if (t.van || t.bed)
     return inHands(e)?.item ? `load the ${t.name}` : t.cart ? 'bring the cart' : `wait by the ${t.name}`;

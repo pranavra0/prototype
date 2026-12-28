@@ -28,7 +28,9 @@ A new property works with every action. A new action can be used by everyone. A 
 
 ## Stages
 
-### 1. Company
+### 1. Company (built)
+
+Left over: guards, brutes and mimics still run on habit in `monsters.ts`, so they can be lured and carried but not won over. Moving them to the one brain comes first in stage 2. The horizon and route finding in the open were brought forward from stage 3, in a simple form.
 
 You start alone, on foot, on high ground, with the thing on the horizon in view and a few logs. No van, no camp, no friends.
 

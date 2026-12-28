@@ -102,7 +102,10 @@ export class Land {
       step = 5,
       f = h / step - Math.floor(h / step);
     const shelf = (Math.floor(h / step) + smooth(0.38, 0.62, f)) * step;
-    return lerp(h, shelf, smooth(0.35, 0.6, this.noise(x / 75, z / 75, 4))) + this.noise(x / 6, z / 6, 5) * 0.55;
+    return (
+      lerp(h, shelf, smooth(0.35, 0.6, this.noise(x / 75, z / 75, 4)) * smooth(45, 110, Math.hypot(x, z))) +
+      this.noise(x / 6, z / 6, 5) * 0.55
+    );
   }
   /** Height before it is cut into squares. Level around places, so they have something to stand on. */
   shape(x: number, z: number) {

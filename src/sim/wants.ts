@@ -140,6 +140,7 @@ function doTo(m: Mull, o: Order, t: Entity, value: number): boolean {
     wish(m, 'order', value, first(w, me, 'douse', t), 'put it out', true);
     return false;
   }
+  if (t.stuff?.burning && !t.item?.in) return feed(m, o, t, value);
   if (t.walker) {
     if (held?.item && !held.walker && t.agent) {
       o.had = true;
@@ -166,6 +167,25 @@ function doTo(m: Mull, o: Order, t: Entity, value: number): boolean {
   }
   if (t.bed || !t.item) return o.had || stay(m, { ...o, point: beside(at(t), here, 3) }, value);
   return fetch(m, o, t, value, run);
+}
+
+/** Put wood on it, for as long as there is any about. */
+function feed(m: Mull, o: Order, fire: Entity, value: number): boolean {
+  const { w, me, here, held } = m,
+    p = at(fire),
+    log = held?.stuff?.kindling
+      ? held
+      : nearest(
+          w,
+          me,
+          'pickup',
+          e =>
+            !!e.stuff?.kindling && !!e.item && !e.item.in && !e.stuff.burning && canLift(me, e) && flat(at(e), p) > 1.4,
+        );
+  if (!log) return true;
+  o.had = true;
+  wish(m, 'order', value, first(w, me, 'putdown', log, beside(p, here, 0.7)), 'feed the fire');
+  return false;
 }
 
 /** Bring it to the fire, or to whoever asked. */
@@ -254,8 +274,8 @@ function curious(m: Mull) {
   for (const c of w.camps) {
     const d = flat(c.p, here);
     if (d > c.seen || d < 7 || c.by === me) continue;
-    const nosy = (w.night ? 0.5 : 0.3) + (0.5 - temper.shy * 0.3) * 0.5 + c.size * 0.05,
-      ring = me.agent.fears === 'fire' ? 6.5 : 3.4 + Math.max(0, temper.shy) * 2;
+    const nosy = (w.night ? 0.5 : 0.3) + (0.5 - temper.shy * 0.3) * 0.5 + Math.min(0.2, c.size * 0.04),
+      ring = me.agent.fears === 'fire' ? 6.5 : 3.1 + Math.max(0, temper.shy); // near enough to be warm
     goThere(m, 'look at the fire', nosy, beside(c.p, here, ring), 'see whose fire that is');
   }
 }

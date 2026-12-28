@@ -756,6 +756,22 @@ if (mine()) {
   ok('and wins them over', L.trusts(e, me) && me.walker.load.length === 0);
 }
 if (mine()) {
+  // over real hills, not just a floor
+  const s = L.world(2, 'outside'),
+    { w, me } = s;
+  w.clock = 0.65;
+  w.nextVisitor = 1e9;
+  s.step(60);
+  for (let i = 0; i < 5; i++) {
+    const l = L.wood(w, { x: 1.5 + (i % 3) * 0.8, z: 1.5 + Math.floor(i / 3) * 0.6 });
+    L.light(w, l);
+    l.stuff.left = 200;
+  }
+  s.step(60 * 120);
+  const here = w.with('agent').filter(e => L.flat(L.at(e), me.body.pos) < 12).length;
+  ok('people find their way to a fire across the country', here >= 4, `${here} came`);
+}
+if (mine()) {
   // send
   const s = flat(32),
     { w, me } = s,
@@ -774,6 +790,18 @@ if (mine()) {
   s.step(95 * 120);
   const logs = w.with('item').filter(i => i.item.kind === 'wood' && L.flat(i.body.pos, me.body.pos) < 6).length;
   ok('sent to a tree, they knock it down and bring the wood', logs === 3, `${logs} logs`);
+}
+if (mine()) {
+  const s = flat(36),
+    { w, me } = s,
+    e = friend(w, { x: 1, z: 1 }),
+    f = L.wood(w, { x: 0, z: 5 });
+  L.light(w, f);
+  f.stuff.left = 200;
+  for (const x of [4, 5]) L.wood(w, { x, z: 6 });
+  L.send(w, me, e, { target: f, tree: null, point: f.body.pos });
+  s.step(25 * 120);
+  ok('sent to a fire, they feed it', L.burning(w).length >= 3, `${L.burning(w).length} burning`);
 }
 if (mine()) {
   const wait = obey => {

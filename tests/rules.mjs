@@ -625,7 +625,7 @@ if (mine()) {
   put(w, me, 6, 1.75);
   s.step(30);
   const p = E(w, { x: 0, z: -1 });
-  L.start(w, me, 'tow', c);
+  L.start(w, me, 'grab', c);
   const z = c.body.pos.z;
   s.step(300, want(w, { x: 0, z: 1 }));
   ok('a cart can be pulled, with its load', c.body.pos.z > z + 2 && k.item.in === c, f1(c.body.pos.z - z));
@@ -896,15 +896,11 @@ if (mine()) {
     c = L.cart(w, { x: 0, z: 0 }),
     g = L.goblin(w, { x: 0, z: 1.5 }),
     k = L.crate(w, { x: 0, z: 2 });
-  c.cart.by = g;
-  g.walker.towing = c;
+  L.grab(g, c);
   L.take(w, g, k);
   w.remove(g);
   s.step(30);
-  ok(
-    'whoever goes lets go of everything',
-    c.cart.by === null && k.item.in === null && k.body.rb.isEnabled() && !k.dead,
-  );
+  ok('whoever goes lets go of everything', !c.grips?.length && k.item.in === null && k.body.rb.isEnabled() && !k.dead);
 }
 
 // ---------- far from you, things are only written down ----------
@@ -1313,6 +1309,128 @@ if (mine()) {
   ok('it leaves strangers alone', !L.against(g, me) && !L.against(g, o) && !L.against(g, m));
   ok('until one is trouble', (L.grudge(w, g, m, 0.8, 'test'), L.against(g, m)));
   ok('others still mind you', L.against(b, me) && L.against(L.brute(w, { x: 20, z: 20 }), g));
+}
+
+// something lying straight, with people standing at places round it
+const heavy = (kind, spots) => {
+    const s = flat(60),
+      { w, me } = s,
+      b = L.thing(w, kind, { x: 0, z: 1 });
+    b.body.rb.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+    s.step(60);
+    const who = spots.map(([x, z], i) => {
+      const p = i ? L.stranger(w, { x: 0, z: -9 - i }, undefined, 1) : me;
+      if (i) p.agent.next = 1e9; // does as they are told here
+      put(w, p, x, z);
+      return p;
+    });
+    const go = v => () => who.forEach(p => Object.assign(p.walker.want, v));
+    s.step(10);
+    who.forEach(p => L.start(w, p, 'grab', b));
+    s.step(120, go({ x: 0, z: 0 }));
+    return { ...s, b, who, go };
+  },
+  end = (e, p = { x: 0, y: 0, z: 0 }) => ({ id: e.id, p }),
+  roped = (w, a, b) => {
+    const r = L.rope(w, { x: 0, z: 0 });
+    L.tie(w, r, a);
+    L.tie(w, r, b);
+    return r;
+  };
+if (mine()) {
+  // lifting together
+  const one = heavy('beam', [[-1.9, 0.5]]),
+    two = heavy('beam', [
+      [-1.9, 0.5],
+      [1.9, 0.5],
+    ]);
+  one.step(480, one.go({ x: 0, z: 1 }));
+  ok('a beam is too much for one', one.b.body.pos.z < 3 && !one.me.walker.falls, f1(one.b.body.pos.z));
+  ok('two get it off the ground', two.b.body.pos.y > 0.2, two.b.body.pos.y.toFixed(2));
+  two.step(480, two.go({ x: 0, z: 1 }));
+  ok('and walk off with it', two.b.body.pos.z > 5, f1(two.b.body.pos.z));
+  L.fall(two.w, two.who[1], 1, 0);
+  two.step(2);
+  ok(
+    'when one falls, the other feels it',
+    two.b.grips.length === 1 && Math.hypot(two.me.walker.lean.x, two.me.walker.lean.z) > 0.3,
+  );
+  const s = flat(72),
+    { w, me } = s,
+    b = L.slab(w, { x: 0, z: 12 }),
+    crew = [-1, 0.5, 2].map(x => {
+      const p = L.stranger(w, { x, z: 2 }, undefined, 1);
+      L.warmTo(w, p, me, 1);
+      L.join(w, p, me);
+      return p;
+    });
+  s.step(60);
+  for (const p of crew) L.send(w, me, p, { target: b, tree: null, point: { x: 0, z: 12 } });
+  s.step(25 * 120);
+  ok('people who are sent to the same heavy thing bring it together', L.flat(b.body.pos, me.body.pos) < 7);
+}
+if (mine()) {
+  // rope
+  const s = flat(61),
+    { w, me } = s,
+    c = L.crate(w, { x: 0, z: 1 }),
+    r = L.rope(w, { x: 0.3, z: 0.6 });
+  L.take(w, me, r);
+  s.step(20);
+  ok('a rope in hand can be tied to something', F(w)?.label === 'tie rope to crate', F(w)?.label);
+  L.start(w, me, 'tie', c);
+  s.step(700, want(w, { x: 0, z: -1 }));
+  ok('and pulls it along', c.body.pos.z < -3 && r.item.in === me, f1(c.body.pos.z));
+  s.step(60);
+  ok('the other end goes to the ground', F(w)?.id === 'peg', F(w)?.label);
+  L.start(w, me, 'peg', r);
+  s.step(120);
+  ok('or to anything else', !!r.rope.b && !r.item.in);
+  put(w, me, r.rope.b.p.x, r.rope.b.p.z + 0.4);
+  s.step(20);
+  L.start(w, me, 'untie', r);
+  s.step(200);
+  ok('and comes undone', !r.rope.b && !!r.rope.a && r.item.in === me);
+  const g = L.goblin(w, { x: 20, z: 0 }),
+    k = roped(w, end(g), L.peg(w, { x: 20, z: 1 }));
+  s.step(8 * 120);
+  ok('a goblin on a rope stays there', L.flat(g.body.pos, { x: 20, z: 1 }) < 2.5 && !k.dead);
+  L.light(w, k);
+  s.step(15 * 120);
+  ok('until it burns through', k.dead && !g.dead);
+}
+if (mine()) {
+  const over = o => {
+    const s = flat(63),
+      r = roped(s.w, L.peg(s.w, { x: -2, z: 4 }), L.peg(s.w, { x: 2, z: 4 }));
+    void r;
+    s.step(6 * 120, want(s.w, { x: 0, z: 1, ...o }));
+    return s.me.walker.falls;
+  };
+  ok('a tight rope trips whoever runs into it', over({ hurry: 1 }) > 0);
+  ok('and not whoever minds their feet', !over({ careful: true }));
+  const s = flat(64),
+    { w } = s,
+    v = w.van;
+  put(w, v, 0, 5);
+  const r = roped(w, end(v), L.peg(w, { x: 0, z: 4 }));
+  let snapped = false;
+  w.listeners.push(n => (snapped ||= n === 'snapped'));
+  v.body.rb.setLinvel({ x: 0, y: 0, z: 25 }, true);
+  s.step(240);
+  ok('a rope snaps when it gets too much', snapped && r.dead);
+  // over a save
+  const a = L.world(4, 'outside'),
+    me = a.me,
+    c = L.crate(a.w, { x: 2, z: 0 });
+  roped(a.w, end(c), L.peg(a.w, { x: 3, z: 1 }));
+  a.step(20);
+  void me;
+  const kept = shelf();
+  kept.put(a.w);
+  const b = L.world(kept.kept(), 'again'),
+    q = b.w.with('rope').find(e => e.rope.b);
+  ok('a knot is still tied when you come back', !!q && b.w.entities.get(q.rope.a.id)?.look === 'crate');
 }
 
 await L.close();

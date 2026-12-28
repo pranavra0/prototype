@@ -4,6 +4,7 @@ import { rnd } from '../math';
 import { type World, at, flat } from './world';
 import { camps, firedBy, fireNear } from './fire';
 import { crew, part, trusts, warmTo } from './bonds';
+import { gripping, ropes } from './links';
 import { heat } from './heat';
 import { drop, letGo, leave } from './hands';
 import { carried, cargo } from './carried';
@@ -22,7 +23,7 @@ import { driving } from './driving';
 function read(w: World) {
   for (const e of w.with('body')) {
     const b = e.body;
-    if (e.inside || e.item?.in) continue; // moved by whoever has them
+    if (e.inside || e.item?.in || e.rope?.b) continue; // moved by whoever has them
     b.pos0.copy(b.pos);
     b.q0.copy(b.q);
     b.pos.copy(b.rb.translation() as any);
@@ -91,7 +92,7 @@ function living(w: World, dt: number) {
     if (w.blackout <= 0) {
       // it goes wrong, and then it goes on: morning, not far off, without your things or your company
       leave(w, w.me);
-      if (s.towing) letGo(s.towing);
+      letGo(w.me);
       for (const i of [...s.load]) drop(w, i);
       if (w.me.item!.in) drop(w, w.me);
       const b = w.me.body!,
@@ -156,6 +157,8 @@ export function update(w: World, dt: number, control?: () => void) {
   impacts(w);
   walking(w, dt);
   driving(w, dt);
+  gripping(w, dt);
+  ropes(w, dt);
   rolling(w, dt);
   spilling(w, dt);
   w.water.flow(dt);
@@ -166,7 +169,7 @@ export function update(w: World, dt: number, control?: () => void) {
   carried(w);
   cargo(w);
   for (const e of w.with('body'))
-    if (!e.item?.in && !e.inside && !e.dead) {
+    if (!e.item?.in && !e.inside && !e.dead && !e.rope?.b) {
       const v = e.body.rb.linvel();
       e.body.out.set(v.x, v.y - RULES.gravity * dt, v.z);
     }

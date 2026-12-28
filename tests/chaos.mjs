@@ -34,10 +34,11 @@ function check() {
     if (e.body && !(finite(e.body.pos) && finite(e.body.vel))) report(`${e.name} has a broken position`);
     if (e.body && !e.item?.in && e.body.pos.y < w.land.y(e.body.pos.x, e.body.pos.z) - 1)
       report(`${e.name} is under the ground`);
-    if (e.cart?.by && (e.cart.by.dead || e.cart.by.walker.towing !== e))
-      report('a cart is pulled by someone who does not know it');
-    if (e.walker?.towing && (e.walker.towing.dead || e.walker.towing.cart.by !== e))
-      report(`${e.name} pulls a cart that does not know it`);
+    for (const g of e.grips ?? [])
+      if (g.dead || g.walker.towing !== e) report(`a ${e.name} is held by someone who does not know it`);
+    if (e.walker?.towing && (e.walker.towing.dead || !e.walker.towing.grips?.includes(e)))
+      report(`${e.name} has hold of a ${e.walker.towing.name} that does not know it`);
+    if (e.rope?.b && (!e.rope.a || e.item.in || e.body.rb.isEnabled())) report('a rope is tied and loose at once');
     if (
       e.walker &&
       !(finite(e.walker.lean) && Number.isFinite(e.walker.strength) && e.walker.strength <= e.walker.whole + 1e-6)
@@ -55,7 +56,8 @@ function check() {
   if (w.burningTrees.size > blazes) report(`${w.burningTrees.size - blazes} burnt trees never forgotten`);
 }
 
-const KINDS = ['wood', 'crate', 'fuel', 'food'];
+const KINDS = ['wood', 'crate', 'fuel', 'food', 'rope', 'rope', 'beam', 'slab'],
+  make = (w, kind, p) => (kind === 'rope' ? L.rope(w, p) : L.thing(w, kind, p));
 function trouble() {
   const p = me.body.pos,
     near = { x: p.x + random() * 6 - 3, z: p.z + random() * 6 - 3 },
@@ -72,7 +74,7 @@ function trouble() {
     }
     return;
   }
-  if (r < 0.25 && inside && w.with('item').length < 60) L.thing(w, pick(KINDS), near);
+  if (r < 0.25 && inside && w.with('item').length < 60) make(w, pick(KINDS), near);
   else if (r < 0.4) {
     const e = pick([...me.walker.load, ...w.with('stuff')]);
     if (e) L.light(w, e);
@@ -89,7 +91,7 @@ function trouble() {
       me.body.rb.setTranslation(w.inner({ x: v.x + 2.2, y: v.y + 1.5, z: v.z }), true);
     }
   } else if (r < 0.65 && w.van?.bed.items.includes(null)) {
-    const i = L.thing(w, pick(KINDS), near);
+    const i = make(w, pick(KINDS), near);
     L.stow(w.van, i);
     if (random() < 0.5) L.light(w, i);
   }

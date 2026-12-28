@@ -49,7 +49,10 @@ export function go(w: World, me: Entity, to: P2, hurry: number, near = 0.5, mind
       was = Math.atan2(m.x, m.z);
     const lying = w
       .near(b.pos, 2.5)
-      .filter(o => o.item && !o.item.in && !o.walker && o.body!.mass > 6 && flat(o.body!.pos, to) > 1);
+      .filter(
+        o =>
+          o !== me.walker!.towing && o.item && !o.item.in && !o.walker && o.body!.mass > 6 && flat(o.body!.pos, to) > 1,
+      );
     let best = straight,
       score = 1e9;
     if (speed(me) < 0.4) m.still += 0.23;

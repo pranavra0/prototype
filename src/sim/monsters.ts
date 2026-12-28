@@ -170,7 +170,7 @@ function charging(w: World, me: Monster): boolean {
   if (!loud && !foe) return false;
   if (foe) spot(w, m, foe);
   else m.last = n!.p;
-  if (me.walker.towing) letGo(me.walker.towing);
+  letGo(me);
   become(m, w, 'roar', 0.95);
   w.noise(p, 24, me);
   w.emit('alarmed', { who: me });
@@ -199,7 +199,7 @@ function pretending(w: World, me: Monster): boolean {
   if (me.agent.boss || w.t - m.seenAt < 6) return false;
   if (speed(me) > 0.3) return true;
   for (const i of [...me.walker.load]) drop(w, i);
-  if (me.walker.towing) letGo(me.walker.towing);
+  letGo(me);
   m.self = me.agent;
   m.state = 'crate';
   const e: Entity = me;

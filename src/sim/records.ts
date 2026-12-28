@@ -1,6 +1,6 @@
 // Things on paper. What is far away is kept as a short note of what it is and what happened to it, and made real again from that.
 import { Quaternion } from 'three';
-import type { Agent, Entity, ItemKind, Look, Mind, P2, P3, Temper } from './parts';
+import type { Agent, End, Entity, ItemKind, Look, Mind, P2, P3, Temper } from './parts';
 import type { World } from './world';
 import type { Plan } from './life';
 import * as make from './make';
@@ -27,6 +27,8 @@ export interface Rec {
   wet?: number;
   load?: Rec[];
   bed?: (Rec | null)[];
+  rope?: { a: End; b?: End; long: number }; // what it is tied to
+  tied?: boolean; // on a rope, and going nowhere
   inside?: number; // the id of what they sit in
   size?: number;
   walker?: {
@@ -63,6 +65,8 @@ const r2 = (n: number) => Math.round(n * 100) / 100,
   spot = (p: P2): P2 => ({ x: r2(p.x), z: r2(p.z) }),
   pairs = (m: Map<number, number>) =>
     [...m].filter(([, k]) => k > 0.01).map(([id, k]): [number, number] => [id, r2(k)]);
+
+const knotted = (e: End): End => ({ ...e, p: { x: r2(e.p.x), y: r2(e.p.y), z: r2(e.p.z) } });
 
 /** The seed can make it again just as it is, so there is nothing to remember. */
 export function untouched(w: World, e: Entity): boolean {
@@ -101,6 +105,10 @@ export function write(w: World, e: Entity): Rec {
   if (s?.done) r.done = r2(s.done);
   if (s && s.wet > 0.01) r.wet = r2(s.wet);
   if (e.bed?.items.some(i => i)) r.bed = e.bed.items.map(i => i && write(w, i));
+  if (k && w.with('rope').some(o => o.rope.a && o.rope.b && (o.rope.a.id === e.id || o.rope.b.id === e.id)))
+    r.tied = true;
+  if (e.rope?.a) r.rope = { a: knotted(e.rope.a), long: r2(e.rope.long) };
+  if (e.rope?.b) r.rope!.b = knotted(e.rope.b);
   if (e.inside) r.inside = e.inside.id;
   if (k && m?.kind !== 'mimic') {
     if (e.look === 'person') r.size = Math.round((e.body!.half.y / 0.42) * 1e6) / 1e6;
@@ -139,6 +147,8 @@ function body(w: World, r: Rec): Entity {
       return make.bucket(w, p);
     case 'mop':
       return make.mop(w, p);
+    case 'rope':
+      return make.rope(w, p);
     default:
       return make.thing(w, r.look as 'wood', p);
   }
@@ -188,6 +198,10 @@ export function read(w: World, r: Rec): Entity {
   if (r.q) b.q.copy(new Quaternion(...(r.q as [number, number, number, number])).normalize());
   move(w, e, b.pos);
   if (r.q) b.rb.setRotation(b.q, true);
+  if (r.rope) {
+    Object.assign(e.rope!, structuredClone(r.rope));
+    if (r.rope.b) b.rb.setEnabled(false);
+  }
   r.load?.forEach(i => hold(e, read(w, i), n => k!.load.push(n)));
   r.bed?.forEach((i, n) => i && hold(e, read(w, i), o => ((e.bed!.items[n] = o), (o.item!.slot = n))));
   w.changed();

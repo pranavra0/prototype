@@ -49,13 +49,16 @@ export function body(
 
 export const item = (kind: ItemKind): Item => ({ kind, in: null, slot: 0, thrown: null, last: null, owner: null });
 
-const KINDS: Record<Exclude<ItemKind, 'living'>, { half: [number, number, number]; mass: number }> = {
+export const KINDS: Record<Exclude<ItemKind, 'living'>, { half: [number, number, number]; mass: number }> = {
   wood: { half: [0.45, 0.13, 0.13], mass: 8 },
   fuel: { half: [0.2, 0.26, 0.13], mass: 12 },
   food: { half: [0.17, 0.12, 0.17], mass: 3 },
   crate: { half: [0.34, 0.34, 0.34], mass: 16 },
   bucket: { half: [0.3, 0.27, 0.3], mass: 4 },
   mop: { half: [0.2, 0.62, 0.1], mass: 1.6 },
+  rope: { half: [0.2, 0.09, 0.2], mass: 2 },
+  beam: { half: [2.3, 0.15, 0.2], mass: 85 },
+  slab: { half: [1.5, 0.12, 0.85], mass: 150 },
 };
 
 export function thing(w: World, kind: Exclude<ItemKind, 'living'>, p: P2, y?: number) {
@@ -74,6 +77,17 @@ export const wood = (w: World, p: P2, y?: number) => thing(w, 'wood', p, y),
 
 export const food = (w: World, p: P2, y?: number) => thing(w, 'food', p, y),
   crate = (w: World, p: P2, y?: number) => thing(w, 'crate', p, y);
+
+/** Long and heavy. Good for getting across things. */
+export const beam = (w: World, p: P2, y?: number) => thing(w, 'beam', p, y),
+  slab = (w: World, p: P2, y?: number) => thing(w, 'slab', p, y);
+
+export function rope(w: World, p: P2, y?: number) {
+  const e = thing(w, 'rope', p, y) as With<'item' | 'body' | 'rope'>;
+  e.rope = { a: null, b: null, long: RULES.ropeLong, strain: 0, line: null };
+  w.changed();
+  return e;
+}
 
 export function bucket(w: World, p: P2, litres = 7) {
   const e = thing(w, 'bucket', p) as Entity;
@@ -104,7 +118,7 @@ export function cart(w: World, p: P2, yaw = 0) {
     ];
   return w.add('cart', 'cart', {
     body: body(w, { x: p.x, y: w.land.y(p.x, p.z) + 0.3, z: p.z }, half, 34, { yaw, friction: 0.02 }),
-    cart: { by: null, hitches, hitch: hitches[0], spin: 0 },
+    cart: { hitches, spin: 0 },
     bed: { slots, items: [null, null], hold: 2.2 },
   });
 }
@@ -152,6 +166,10 @@ export const walker = (o: Partial<Walker> = {}): Walker => ({
   load: [],
   carry: 1,
   towing: null,
+  grip: { x: 0, y: 0, z: 0 },
+  pull: { x: 0, y: 0, z: 0 },
+  bears: 0,
+  tripped: -9,
   acting: null,
   temper: temper(),
   mood: new Map(),

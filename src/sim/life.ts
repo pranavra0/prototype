@@ -7,6 +7,7 @@ import { MATTER } from './matter';
 import { RULES } from './rules';
 import { flat, type World } from './world';
 import { forEachRec, type Rec } from './records';
+import { KINDS } from './make';
 import { real } from './regions';
 
 export interface Plan {
@@ -23,7 +24,7 @@ type Alive = Rec & { walker: NonNullable<Rec['walker']>; agent: NonNullable<Rec[
 
 const STROLL = 0.7; // share of their pace, over a long way
 
-const alive = (r: Rec): r is Alive => !!r.agent && !!r.walker;
+const alive = (r: Rec): r is Alive => !!r.agent && !!r.walker && !r.tied;
 
 /** What some time by a fire, in the cold or neither does to someone. The same for everybody, near or far. */
 export function weather(
@@ -191,10 +192,13 @@ function plan(w: World, r: Alive) {
       best = { say, to, secs, more };
     };
     want('look around', 0.15, () => about(a.home, 12), rnd(15, 50));
+    const light = (o: Rec) => (KINDS[o.look as 'wood']?.mass ?? 1e9) <= 60 * (r.size ?? 0.77) ** 3 * RULES.lift;
     const useful = (ok: (r: Rec) => boolean) =>
       w.notes
         .get(keyOf(a.home))
-        ?.recs.find(o => !o.walker && !o.bed && !o.burning && ok(o) && flat(spotOf(o), a.home) < 34);
+        ?.recs.find(
+          o => !o.walker && !o.bed && !o.rope && !o.burning && light(o) && ok(o) && flat(spotOf(o), a.home) < 34,
+        );
     const strength = s.strength / s.whole;
     if (strength < 0.75) {
       const food = useful(o => !!MATTER[o.look]?.edible);

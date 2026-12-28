@@ -55,6 +55,50 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
     for (const y of [-0.31, 0.31]) part(root, '#a37b48', [0, y, 0], [0.68, 0.07, 0.68]);
     return { root };
   },
+  rope: () => {
+    const root = new THREE.Group(),
+      coil = [0, 1, 2].map(i =>
+        part(root, i % 2 ? '#b99a5e' : '#d0b277', [0, i * 0.06 - 0.06, 0], [0.4 - i * 0.05, 0.06, 0.4 - i * 0.05]),
+      ),
+      bits = Array.from({ length: 10 }, () => part(root, '#d0b277', [0, 0, 0], [0.05, 0.05, 1]));
+    return {
+      root,
+      tick(e) {
+        const { line, b, long } = e.rope!;
+        coil.forEach(c => (c.visible = !b));
+        bits.forEach(m => (m.visible = !!line));
+        if (!line) return;
+        // It hangs, the more the looser it is.
+        const [from, to] = line,
+          sag = Math.min(1.2, Math.sqrt(Math.max(0, long ** 2 - from.distanceToSquared(to))) * 0.35),
+          turn = root.quaternion.clone().invert(),
+          at = (k: number) => {
+            const p = from.clone().lerp(to, k);
+            p.y -= sag * 4 * k * (1 - k);
+            return p.sub(root.position).applyQuaternion(turn);
+          };
+        bits.forEach((m, i) => {
+          const p = at(i / bits.length),
+            q = at((i + 1) / bits.length),
+            d = q.clone().sub(p),
+            l = d.length() || 1e-3;
+          m.position.copy(p).lerp(q, 0.5);
+          m.scale.z = l + 0.03;
+          m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.divideScalar(l));
+        });
+      },
+    };
+  },
+  beam: () => {
+    const root = new THREE.Group(),
+      m = part(root, '#9a7650', [0, 0, 0], [4.6, 0.3, 0.4]);
+    return { root, tick: e => void (m.material = mat(e.stuff!.left < e.stuff!.lasts * 0.9 ? '#3a2f28' : '#9a7650')) };
+  },
+  slab: () => {
+    const root = new THREE.Group();
+    part(root, '#8b939c', [0, 0, 0], [3, 0.24, 1.7]);
+    return { root };
+  },
   bucket: () => {
     const root = new THREE.Group(),
       r = 0.27;
@@ -105,8 +149,9 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
       root,
       tick(e) {
         for (const m of wheels) m.rotation.x = e.cart!.spin;
-        const end = Math.sign(e.cart!.hitch.z),
-          who = e.cart!.by?.body;
+        const by = e.grips?.[0],
+          end = Math.sign(by?.walker!.grip.z ?? 1),
+          who = by?.body;
         handle.position.set(0, 0.1, end * 0.95);
         let long = 0.6,
           up = -0.12;

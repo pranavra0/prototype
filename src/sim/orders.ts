@@ -69,9 +69,10 @@ export function job(e: Entity, { target: t, tree }: Aim) {
   if (t.stuff?.burning && !(t.stuff.kindling && t.item)) return 'put it out';
   if (t.stuff?.burning) return 'feed the fire';
   if (t.walker) return inHands(e)?.item ? `give it to ${t.name}` : `hit ${t.name}`;
+  if (inHands(e)?.rope && !(t.item && canLift(e, t))) return `tie rope to the ${t.name}`;
   if (t.van || t.bed)
     return inHands(e)?.item ? `load the ${t.name}` : t.cart ? 'bring the cart' : `wait by the ${t.name}`;
-  return t.item ? (canLift(e, t) ? `fetch the ${t.name}` : 'too heavy for them') : 'stay there';
+  return t.item ? (canLift(e, t) ? `fetch the ${t.name}` : `help with the ${t.name}`) : 'stay there';
 }
 
 /** Whatever is nearest the line of sight, else a tree on it, else the ground it meets. */

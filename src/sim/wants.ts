@@ -3,7 +3,7 @@ import { BURNT } from './matter';
 import { Vector3 } from 'three';
 import { rnd, clamp } from '../math';
 import type { P2, Mind, Temper, Wish, Entity } from './parts';
-import { type World, at, flat, tilt } from './world';
+import { type World, at, flat, local, tilt } from './world';
 import { burning, fireNear } from './fire';
 import { inHands } from './hands';
 import { type Me, type Step, place, known, taken, shunned, first, nearest, openFloor, berth } from './planning';
@@ -28,7 +28,12 @@ interface Mull {
 /** Wanting something that takes a first step. Worth less the longer it takes, and nothing if someone else is on it. */
 function wish(m: Mull, key: string, value: number, step: Step | null, say: string, run = false) {
   if (!step || shunned(m.w, m.me, step.id, step.target)) return;
-  const own = step.id === 'release' || step.id === 'putdown' || step.target === m.held;
+  const own =
+    step.id === 'release' ||
+    step.id === 'grab' ||
+    step.id === 'untie' ||
+    step.id === 'putdown' ||
+    step.target === m.held;
   if (!own && taken(m.w, step.target, m.me)) return;
   m.wishes.push({
     key,
@@ -85,6 +90,7 @@ export function options(w: World, me: Me): Wish[] {
   else danger(m);
   strangers(m);
   grudges(m);
+  tiedUp(m);
   stopFires(m);
   hunger(m);
   cold(m);
@@ -153,14 +159,14 @@ function doTo(m: Mull, o: Order, t: Entity, value: number): boolean {
     else stay(m, { ...o, point: beside(at(t), here, 2) }, value);
     return false;
   }
-  if (t.cart) {
-    const to = campFor(w, me);
-    if (flat(at(t), to) < 4 && held !== t) return true;
-    if (held === t)
-      wish(m, 'order', value, { id: 'release', target: t, point: beside(to, here, 2.6), cost: 0 }, 'bring the cart');
-    else wish(m, 'order', value, first(w, me, 'tow', t), 'pull the cart');
+  if (held?.rope && !(t.item && canLift(me, t))) {
+    // a rope in hand and something to tie it to
+    if (held.rope.a?.id === t.id) return true;
+    o.had = true;
+    wish(m, 'order', value, first(w, me, 'tie', t), `tie it to the ${t.name}`);
     return false;
   }
+  if (t.cart || (t.item && !canLift(me, t))) return haul(m, o, t, value);
   if (t.bed && held?.item) {
     o.had = true;
     wish(m, 'order', value, first(w, me, 'load', t), 'load it up');
@@ -187,6 +193,60 @@ function feed(m: Mull, o: Order, fire: Entity, value: number): boolean {
   o.had = true;
   wish(m, 'order', value, first(w, me, 'putdown', log, beside(p, here, 0.7)), 'feed the fire');
   return false;
+}
+
+/** Too heavy to pick up: take hold, and pull it along. Whoever else is sent helps, and so do you if you have hold of it too. */
+function haul(m: Mull, o: Order, t: Entity, value: number): boolean {
+  const { w, me, here, held } = m,
+    boss = me.agent.boss!,
+    size = Math.max(t.body!.half.x, t.body!.half.z);
+  if (held === t && t.grips!.includes(boss)) {
+    const { vel } = boss.body!;
+    o.since = w.t;
+    goThere(m, 'order', value, { x: here.x + vel.x * 1.5, z: here.z + vel.z * 1.5 }, `carry the ${t.name}`);
+    return false;
+  }
+  const to = campFor(w, me),
+    d = flat(at(t), to);
+  if (d < 3.5 + size && !t.grips?.includes(boss)) {
+    if (held === t) wish(m, 'order', value, first(w, me, 'release', t), 'here will do');
+    return held !== t;
+  }
+  if (held !== t) {
+    wish(m, 'order', value, first(w, me, 'grab', t, t.cart ? null : handle(me, t, to)), `take hold of the ${t.name}`);
+    o.since = w.t;
+    o.far = d;
+    return false;
+  }
+  if (d < (o.far ?? d) - 0.4) {
+    o.far = d;
+    o.since = w.t;
+  } else if (w.t - o.since > 15) {
+    w.emit('baffled', { who: me }); // it will not budge
+    return true;
+  }
+  wish(m, 'order', value, { id: 'release', target: t, point: beside(to, here, 1.6), cost: 0 }, `bring the ${t.name}`);
+  return false;
+}
+
+/** Where to take hold: the ends of something long, or the side it has to go. Not where someone else is. */
+function handle(me: Me, t: Entity, to: P2): P2 {
+  const b = t.body!,
+    long = b.half.x > b.half.z * 3,
+    out = 0.45 + me.body.half.x;
+  const spots = long
+    ? [-1, 1].flatMap(x => [-1, 1].map(z => local(t, x * b.half.x * 0.85, 0, z * (b.half.z + out))))
+    : [-0.7, 0, 0.7].flatMap(k => [
+        local(t, k * b.half.x, 0, b.half.z + out),
+        local(t, k * b.half.x, 0, -b.half.z - out),
+        local(t, b.half.x + out, 0, k * b.half.z),
+        local(t, -b.half.x - out, 0, k * b.half.z),
+      ]);
+  const cost = (p: P2) =>
+    flat(p, me.body.pos) * 0.3 +
+    (long ? 0 : flat(p, to)) +
+    (t.grips ?? []).reduce((n, g) => n + Math.max(0, 2.2 - flat(g.body!.pos, p)) * 3, 0);
+  return spots.sort((a, c) => cost(a) - cost(c))[0];
 }
 
 /** Bring it to the fire, or to whoever asked. */
@@ -334,6 +394,26 @@ function grudges(m: Mull) {
   }
 }
 
+/** Someone they care about is on a rope. */
+function tiedUp(m: Mull) {
+  const { w, me, here } = m,
+    { boss } = me.agent;
+  for (const e of w.with('rope')) {
+    const by = e.item?.last;
+    if (flat(at(e), here) > me.agent.sight || (by && (by === me || by === boss))) continue;
+    for (const end of [e.rope.a, e.rope.b]) {
+      const o = end?.id ? w.entities.get(end.id) : null;
+      if (!o?.walker || o === me) continue;
+      const friend =
+        likes(me, o) > 0.3 ||
+        o === boss ||
+        (boss && o.agent?.boss === boss) ||
+        (o.look === me.look && o.look !== 'person');
+      if (friend) wish(m, 'free' + o.id, 1.3, first(w, me, 'untie', e), `untie ${o.name}`, true);
+    }
+  }
+}
+
 /** How bad it is that this burns: people most, a campfire not at all. */
 function misplaced(w: World, f: Entity) {
   if (f.walker) return f.agent || f === w.me ? 2.2 : 0;
@@ -428,7 +508,7 @@ function delivering(m: Mull) {
   const c = dest.at!,
     far = (e: Entity) => flat(at(e), c),
     aboard = (cart: Entity) => cart.bed!.items.filter(Boolean).length;
-  const carts = all.filter(e => e.cart && !e.cart.by);
+  const carts = all.filter(e => e.cart && !e.grips?.length);
 
   if (held?.cart) {
     const q = { x: c.x - Math.sign(c.x) * (dest.zone.half + 0.2), z: c.z + 1 };
@@ -448,18 +528,18 @@ function delivering(m: Mull) {
   const waiting = all.filter(e => e.goods && !e.stuff!.burning && !inZone(dest, place(me, e), 0.15));
   for (const g of waiting) {
     const on = g.item!.in,
-      free = !on || (!on.walker && far(g) < 6 && !on.cart?.by);
+      free = !on || (!on.walker && far(g) < 6 && !on.grips?.length);
     if (free) wish(m, 'fetch' + g.id, 0.85 * work, first(w, me, 'pickup', g), 'fetch goods');
   }
   for (const g of all) {
     const cart = g.goods && g.item!.in?.cart;
-    if (cart && !cart.by && inZone(dest, at(g), 0.4))
+    if (cart && !g.item!.in!.grips?.length && inZone(dest, at(g), 0.4))
       wish(m, 'fetch' + g.id, 0.95 * work, first(w, me, 'pickup', g), 'unload');
   }
   for (const b of carts) {
     if (far(b) <= 6 || !aboard(b)) continue;
     const ready = aboard(b) > 1 || !waiting.some(g => !g.item!.in && flat(at(g), at(b)) < 6); // full, or nothing left to add
-    wish(m, 'haul', (ready ? 1.35 : 0.35) * work, first(w, me, 'tow', b), 'pull the load');
+    wish(m, 'haul', (ready ? 1.35 : 0.35) * work, first(w, me, 'grab', b), 'pull the load');
   }
 }
 
@@ -476,6 +556,7 @@ function gathering(m: Mull) {
   const useful = (e: Entity) =>
     !!e.item &&
     !e.walker &&
+    !e.rope?.a && // someone has a use for it
     !e.stuff!.burning &&
     (grab > 0.5 || (!e.tool && !e.pail)) &&
     canLift(me, e) &&
@@ -512,7 +593,9 @@ function tidying(m: Mull) {
 function idling(m: Mull) {
   const { w, me, here, held } = m;
   if (held) {
-    if (held.walker || (!held.cart && !m.wishes.length))
+    if (held === me.walker.towing) {
+      if (!held.cart) wish(m, 'set down', 0.2, first(w, me, 'release', held), 'let go');
+    } else if (held.walker || !m.wishes.length)
       wish(m, 'set down', 0.2, first(w, me, 'putdown', held, openFloor(w, me)), 'set it down');
     return;
   }

@@ -8,6 +8,9 @@ export const MATTER: Partial<Record<Look, Matter>> & { tree: Matter } = {
   food: { catches: 99, lasts: 0, size: 0, slow: 1.5, edible: true }, // cooks instead
   bucket: { catches: 99, lasts: 0, size: 0, slow: 3 },
   mop: { catches: 0.9, lasts: 30, size: 0.8, slow: 3 },
+  rope: { catches: 0.7, lasts: 9, size: 0.5, slow: 1.5 },
+  beam: { catches: 1.1, lasts: 150, size: 1.9, slow: 8 },
+  slab: { catches: 99, lasts: 0, size: 0, slow: 9 },
   cart: { catches: 1, lasts: 25, size: 1.5, slow: 5 },
   van: { catches: 1.1, lasts: 12, size: 1.6, slow: 2.5 },
   tree: { catches: 0.8, lasts: 24, size: 2.4, slow: 4 },

@@ -9,7 +9,7 @@ import { drop } from './hands';
 
 export function push(e: Entity, d: P2, v: number, up = 0) {
   const b = e.body!;
-  if (e.item?.in) return; // whoever has them takes it
+  if (e.item?.in || e.rope?.b) return; // whoever has them takes it
   e.touched = true;
   b.rb.applyImpulse({ x: d.x * v * b.mass, y: up * b.mass, z: d.z * v * b.mass }, true);
 }

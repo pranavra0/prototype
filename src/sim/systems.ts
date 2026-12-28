@@ -3,8 +3,7 @@ import { Vector3 } from 'three';
 import { clamp, approach } from '../math';
 import type { Entity } from './parts';
 import { RULES } from './rules';
-import { type World, local, tilt } from './world';
-import { letGo } from './hands';
+import { type World, tilt } from './world';
 import { splash } from './water';
 
 /** Wheels: roll forwards with a little drag, resist going sideways. Left on a slope, they go. */
@@ -24,31 +23,11 @@ export function rolling(w: World, dt: number) {
       load = e.bed!.items.reduce((n, i) => n + (i?.body!.mass ?? 0), 0);
     b.mass = 34 + load;
     b.rb.setAdditionalMass(load, true);
-    if (c.by) {
-      // the handle: a stiff spring between whoever pulls and the hitch. Both ends feel it
-      const who = c.by,
-        h = local(e, c.hitch.x, c.hitch.y, c.hitch.z),
-        wb = who.body!,
-        dx = wb.pos.x - h.x,
-        dz = wb.pos.z - h.z,
-        d = Math.hypot(dx, dz) || 1e-3;
-      if (who.dead || who.inside || who.walker!.state !== 'up' || d > 2.2) letGo(e);
-      else {
-        const nx = dx / d,
-          nz = dz / d,
-          hv = b.rb.velocityAtPoint(w.inner(h)),
-          wv = wb.rb.linvel(),
-          away = (wv.x - hv.x) * nx + (wv.z - hv.z) * nz,
-          k = clamp((d - 0.7) * 1600 + away * 160, -500, 900) * dt;
-        b.rb.applyImpulseAtPoint({ x: nx * k, y: 0, z: nz * k }, w.inner(h), true);
-        wb.rb.applyImpulse({ x: -nx * k, y: 0, z: -nz * k }, true);
-      }
-    }
     if (!grounded) continue;
     const along = v.x * f.x + v.y * f.y + v.z * f.z,
       slip = v.x * side.x + v.z * side.z,
       stop = clamp(slip, -grip * 22 * dt, grip * 22 * dt),
-      drag = (approach(along, 0, (c.by ? 0.05 : 0.12) * RULES.gravity * dt) - along) * b.mass;
+      drag = (approach(along, 0, (e.grips?.length ? 0.05 : 0.12) * RULES.gravity * dt) - along) * b.mass;
     b.rb.applyImpulse({ x: -side.x * stop * b.mass + f.x * drag, y: 0, z: -side.z * stop * b.mass + f.z * drag }, true);
     const a = b.rb.angvel();
     b.rb.setAngvel({ x: a.x, y: a.y * Math.exp(-dt * 3), z: a.z }, true);

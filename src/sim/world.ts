@@ -132,15 +132,20 @@ export class World {
         i.body!.rb.setEnabled(true);
         this.put(i);
       }
-    if (e.walker?.towing?.cart) e.walker.towing.cart.by = null;
-    if (e.cart?.by?.walker) e.cart.by.walker.towing = null;
+    this.free(e);
     if (this.seeded(e.id)) this.gone.add(e.id);
     this.discard(e);
   }
+  /** Nobody has hold of it, and it has hold of nothing. */
+  private free(e: Entity) {
+    for (const who of e.grips ?? []) who.walker!.towing = null;
+    const t = e.walker?.towing;
+    if (t) t.grips = t.grips!.filter(o => o !== e);
+    e.grips = undefined;
+  }
   /** No longer real, with everything it has. It is written down, or not worth it. */
   forget(e: Entity) {
-    if (e.walker?.towing?.cart) e.walker.towing.cart.by = null;
-    if (e.cart?.by?.walker) e.cart.by.walker.towing = null;
+    this.free(e);
     for (const i of [...(e.walker?.load ?? []), ...(e.bed?.items ?? []), e.van?.driver]) if (i) this.forget(i);
     this.discard(e);
   }
@@ -269,4 +274,5 @@ export const tilt = (e: Entity) => Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (e
 /** Whoever is up on someone's head, or in the back of something. */
 export const carriedBy = (e: Entity) => (e.walker ? (e.item?.in ?? null) : null);
 
-export const loadOf = (e: Entity) => e.walker!.load.reduce((n, i) => n + i.body!.mass, 0);
+/** Kilos someone has to carry, their share of what they lift with others included. */
+export const loadOf = (e: Entity) => e.walker!.load.reduce((n, i) => n + i.body!.mass, e.walker!.bears);

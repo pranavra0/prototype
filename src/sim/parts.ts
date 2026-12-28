@@ -21,7 +21,7 @@ export interface Body {
   jolt: Vector3; // the difference: a knock from outside
 }
 
-export type ItemKind = 'wood' | 'fuel' | 'food' | 'crate' | 'bucket' | 'mop' | 'living';
+export type ItemKind = 'wood' | 'fuel' | 'food' | 'crate' | 'bucket' | 'mop' | 'rope' | 'beam' | 'slab' | 'living';
 
 /** Which model it is drawn with, and which line of MATTER it follows. */
 export type Look =
@@ -32,8 +32,11 @@ export type ActionId =
   | 'putdown'
   | 'load'
   | 'enter'
-  | 'tow'
+  | 'grab'
   | 'release'
+  | 'tie'
+  | 'peg'
+  | 'untie'
   | 'upright'
   | 'topple'
   | 'absorb'
@@ -99,7 +102,11 @@ export interface Walker {
   gazeUntil: number; // the hop in each step, and what has their attention
   load: Entity[];
   carry: number;
-  towing: Entity | null;
+  towing: Entity | null; // what they have hold of but cannot pick up
+  grip: P3; // and where, as it sees it
+  pull: P3; // the speed something they hold or are tied to gives them each second
+  bears: number; // kilos of it they are holding up
+  tripped: number;
   acting: Acting | null; // carry: how many things at once
   temper: Temper;
   mood: Map<number, number>; // mood: how cross they are with whom, by id
@@ -121,6 +128,22 @@ export interface Walker {
   hitAt: number;
   hurtBy: Entity | null;
   might: number; // how hard they hit for their weight
+}
+
+/** Where a rope is tied. Things by id, for they may be far away. Without one it is a point on the ground, or a tree. */
+export interface End {
+  id: number | null;
+  p: P3;
+  tree?: string;
+}
+
+/** The end that is not tied is wherever the rope itself is: on the ground, in a hand, in the back of a van. */
+export interface Rope {
+  a: End | null;
+  b: End | null;
+  long: number;
+  strain: number; // newtons
+  line: [Vector3, Vector3] | null; // where it runs
 }
 
 export interface Van {
@@ -205,6 +228,7 @@ export interface Order {
   since: number;
   stuck: number; // seconds without knowing how
   had: boolean; // they have had hold of it
+  far?: number; // how close they have got something heavy
 }
 
 export type MonsterKind = 'guard' | 'brute' | 'mimic';
@@ -241,7 +265,9 @@ export interface Entity {
   item?: Item;
   van?: Van;
   bed?: { slots: [number, number, number][]; items: (Entity | null)[]; hold: number }; // hold: the knock it takes to throw the load off
-  cart?: { by: Entity | null; hitches: P3[]; hitch: P3; spin: number };
+  cart?: { hitches: P3[]; spin: number };
+  grips?: Entity[]; // everybody who has hold of it
+  rope?: Rope;
   pail?: { rim: number; height: number };
   liquid?: { amount: number; capacity: number; dry: number };
   tool?: { rate: number; radius: number };
@@ -286,6 +312,8 @@ export interface Events {
   died: { who: Entity };
   taken: { item: Entity; by: Entity };
   broke: { item: Entity };
+  tied: { who: Entity; to: Entity | null };
+  snapped: { rope: Entity };
   swung: { who: Entity };
   woke: { who: Entity };
   alarmed: { who: Entity };

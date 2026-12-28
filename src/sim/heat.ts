@@ -7,6 +7,7 @@ import { BURNT, COOKED, MATTER, stuff } from './matter';
 import { type World, at, flat, speed } from './world';
 import { light, putOut, burning } from './fire';
 import { push, knock, hurt, open, fell } from './harm';
+import { nearestOn } from './links';
 import { RULES } from './rules';
 import type { Box } from './land';
 
@@ -37,8 +38,8 @@ function touching(a: Entity, b: Entity) {
 
 /** Approximate how far heat has to travel. The van is measured to its box. */
 function radiantGap(a: Entity, b: Entity) {
-  if (a.van && !b.van) return radiantGap(b, a);
-  const p = at(a);
+  if ((a.van && !b.van) || (b.rope && !a.rope)) return radiantGap(b, a);
+  const p = a.rope?.line ? nearestOn(a.rope.line, at(b)) : at(a); // all along it
   if (b.van) {
     const q = p.clone().sub(b.body!.pos).applyQuaternion(b.body!.q.clone().invert()),
       h = b.body!.half;

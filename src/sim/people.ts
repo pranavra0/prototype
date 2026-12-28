@@ -10,6 +10,7 @@ import { trusts, warmTo } from './bonds';
 import { grudge } from './grudges';
 import { send } from './orders';
 import { go } from './steering';
+import { knot } from './links';
 import { type Me, place, taken } from './planning';
 import { options } from './wants';
 import { habit } from './monsters';
@@ -257,7 +258,9 @@ function work(w: World, me: Me, task: Wish, id: ActionId, target: Entity) {
   const there =
     point && target === inHands(me)
       ? flat(p, point) < (id === 'release' ? 0.7 : 1.35)
-      : reachOf(me, id, target) < ACTIONS[id].range * 0.92;
+      : point && id === 'grab'
+        ? flat(p, point) < 0.6 && reachOf(w, me, id, target) < ACTIONS[id].range
+        : reachOf(w, me, id, target) < ACTIONS[id].range * 0.92;
   if (there) {
     i.face = point ?? at(target);
     if (speed(me) > 1.4 && !s.towing) return; // slow down first
@@ -270,7 +273,7 @@ function work(w: World, me: Me, task: Wish, id: ActionId, target: Entity) {
     return;
   }
   // Slow down for wet floor that has been noticed. How much depends on the person.
-  const goal = standFor(me, id, target, point),
+  const goal = standFor(w, me, id, target, point),
     mind = s.temper.care * (loadOf(me) > 8 ? 0.6 : 1);
   const wet = w.water.at({ x: p.x + i.x, z: p.z + i.z }) > 0.1 || w.water.at(p) > 0.1;
   const hurry = task.run ? 1 : wet ? s.temper.haste * (1 - mind) : flat(p, goal) > 2.5 ? s.temper.haste : 0;
@@ -282,15 +285,16 @@ function work(w: World, me: Me, task: Wish, id: ActionId, target: Entity) {
     i.x *= 1 - mind * 0.5;
     i.z *= 1 - mind * 0.5;
   }
-  if (s.legs.still > 1.6) {
+  if (s.legs.still > 1.6 && !(s.towing && !s.towing.cart)) {
     giveUp(4);
     A.next = 0;
     if (s.towing) start(w, me, 'release', s.towing);
   }
 }
 /** Where to stand for it: by the handle of a cart, behind a van, otherwise simply there. */
-function standFor(me: Me, id: ActionId, target: Entity, point: P2 | null): P2 {
-  if (id === 'tow') {
+function standFor(w: World, me: Me, id: ActionId, target: Entity, point: P2 | null): P2 {
+  if (id === 'untie') return knot(w, target, me.body.pos)?.at ?? at(target);
+  if (id === 'grab' && target.cart) {
     const h = nearestHitch(me, target);
     return local(target, h.x * 1.35, h.y, h.z * 1.35);
   }

@@ -5,8 +5,10 @@ import { Vector3, Quaternion } from 'three';
 import type { P2, ActionId, Acting, Entity } from './parts';
 import { type World, at, flat, yawQ, leanQ, local, tilt, carriedBy } from './world';
 import { light } from './fire';
-import { canLift, inHands, take, drop, stow, nearestHitch, letGo } from './hands';
-import { warmTo } from './bonds';
+import { canLift, inHands, take, drop, stow, nearestHitch, grab, letGo } from './hands';
+import { knot, loosen, peg, surface, tie } from './links';
+import { trusts, warmTo } from './bonds';
+import { grudge } from './grudges';
 import { open } from './harm';
 import { splash } from './water';
 
@@ -55,7 +57,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     range: 0.95,
     dur: 0,
     need: { hands: 'room' },
-    offers: t => !!t.item && !!t.body && !t.inside && !held(t),
+    offers: t => !!t.item && !!t.body && !t.inside && !held(t) && !t.rope?.b,
     done: (w, who, a) => {
       const from = a.target.item!.in;
       take(w, who, a.target);
@@ -121,20 +123,22 @@ export const ACTIONS: Record<ActionId, Action> = {
       w.noise(at(who), 14, who);
     },
   },
-  tow: {
-    label: 'pull',
+  /** Hands on something too heavy to pick up. The more there are, the more of it comes off the ground. */
+  grab: {
+    label: 'take hold of',
     key: 'E',
     range: 0.95,
     dur: 0,
     need: { hands: 'any' },
-    offers: t => !!t.cart && !t.cart.by,
-    done: (_w, who, a) => {
-      const c = a.target.cart!;
-      a.target.touched = true;
-      c.hitch = nearestHitch(who, a.target);
-      c.by = who;
-      who.walker!.towing = a.target;
-    },
+    offers: (t, _w, who) =>
+      !!t.body &&
+      !t.trunk &&
+      !t.inside &&
+      !t.item?.in &&
+      (!!t.cart || (!!who && !canLift(who, t))) &&
+      (!t.walker || t.walker.state === 'down') &&
+      (t.grips?.length ?? 0) < (t.cart ? 2 : 12),
+    done: (_w, who, a) => grab(who, a.target),
   },
   release: {
     label: 'let go of',
@@ -142,9 +146,58 @@ export const ACTIONS: Record<ActionId, Action> = {
     range: 9,
     dur: 0,
     need: { hands: 'full' },
-    offers: t => !!t.cart?.by,
+    offers: t => !!t.grips?.length,
     fits: (t, h) => t === h,
-    done: (_w, _who, a) => letGo(a.target),
+    done: (_w, who) => letGo(who),
+  },
+  /** One end, then the other. */
+  tie: {
+    label: 'tie rope to',
+    key: 'F',
+    range: 1.1,
+    dur: 0.4,
+    need: { hands: 'full', tool: t => !!t.rope },
+    offers: (t, _w, who) => !!t.body && !t.rope && !t.trunk && !t.inside && !(t.item?.in && t.item.in === who),
+    fits: (t, h) => h.rope!.a?.id !== t.id,
+    done: (w, who, a) => {
+      const { target: t } = a,
+        i = who.walker!.load.at(-1)!;
+      i.item!.last = who;
+      tie(w, i, { id: t.id, p: surface(t, who.body!.pos) });
+      w.emit('tied', { who, to: t });
+      if (t.agent && !trusts(t, who)) grudge(w, t, who, 0.5, 'tying them up');
+    },
+  },
+  peg: {
+    label: 'tie rope to the ground',
+    key: 'F',
+    noun: false,
+    range: 9,
+    dur: 0.4,
+    need: { hands: 'full' },
+    offers: (t, w, who) => !!who && !!t.rope && t.item!.in === who && (knot(w, t, front(who, 0.7))?.d ?? 9) > 1.2,
+    fits: (t, h) => t === h,
+    done: (w, who, a) => {
+      a.target.item!.last = who;
+      tie(w, a.target, peg(w, front(who, 0.7)));
+      w.emit('tied', { who, to: null });
+    },
+  },
+  /** The rest of it comes away in your hands. */
+  untie: {
+    label: 'untie',
+    key: 'F',
+    range: 1.2,
+    dur: 1,
+    need: { hands: 'any' },
+    offers: t => !!t.rope?.a && (!t.item!.in || !!t.item!.in.walker),
+    done: (w, who, a) => {
+      const k = knot(w, a.target, who.body!.pos),
+        s = who.walker!;
+      if (!k) return;
+      loosen(w, a.target, k.which);
+      if (!a.target.item!.in && !s.towing && s.load.length < s.carry) take(w, who, a.target);
+    },
   },
   upright: {
     label: 'stand up',
@@ -382,9 +435,10 @@ function eaten(w: World, who: Entity, food: Entity) {
 }
 
 /** Metres between the actor and the near edge of the target, for this action. */
-export function reachOf(who: Entity, id: ActionId, t: Entity) {
+export function reachOf(w: World, who: Entity, id: ActionId, t: Entity) {
   const me = who.body!.pos;
-  if (id === 'tow' && t.cart) {
+  if (id === 'untie') return knot(w, t, me)?.d ?? 99;
+  if (id === 'grab' && t.cart) {
     const h = nearestHitch(who, t);
     return flat(me, local(t, h.x, h.y, h.z));
   }
@@ -406,18 +460,19 @@ export function reachOf(who: Entity, id: ActionId, t: Entity) {
 export function blocked(w: World, who: Entity, id: ActionId, t: Entity): string | null {
   const a = ACTIONS[id],
     s = who.walker!,
-    h = inHands(who);
+    h = s.load.at(-1) ?? (id === 'release' ? s.towing : null);
   if (who.inside || s.state !== 'up' || carriedBy(who)) return 'not on their feet';
   if (t.dead || !a.offers(t, w, who)) return 'not possible now';
   if (a.need.hands === 'room' && (s.load.length >= s.carry || s.towing)) return 'hands are full';
   if (a.need.hands === 'full' && !h) return 'nothing in hand';
   if (id === 'pickup' && !canLift(who, t)) return 'too heavy';
-  if (id === 'tow' && (s.towing || s.load.length)) return 'hands are full';
+  if (id === 'untie' && knot(w, t, who.body!.pos)?.end.id === who.id) return 'cannot reach the knot';
+  if (id === 'grab' && (s.towing || s.load.length)) return 'hands are full';
   if (a.need.tool && !a.need.tool(h!)) return 'wrong tool';
   if (a.need.ready && !a.need.ready(h!)) return 'tool is not ready';
   if (a.fits && (!h || !a.fits(t, h))) return 'does not fit';
-  if (Math.abs(at(t).y - who.body!.pos.y) > 1.9 && !t.tree) return 'too high';
-  return reachOf(who, id, t) > a.range ? 'too far' : null;
+  if (Math.abs(at(t).y - who.body!.pos.y) > 1.9 && !t.tree && !t.rope) return 'too high';
+  return reachOf(w, who, id, t) > a.range ? 'too far' : null;
 }
 
 export function start(w: World, who: Entity, id: ActionId, target: Entity, point: P2 | null = null): string | null {
@@ -452,7 +507,7 @@ export function acting(w: World, dt: number) {
     if (!a) continue;
     const def = ACTIONS[a.id],
       emptied = def.need.hands === 'full' && !inHands(who),
-      moved = a.target.body && reachOf(who, a.id, a.target) > def.range * 1.4;
+      moved = a.target.body && reachOf(w, who, a.id, a.target) > def.range * 1.4;
     if (
       who.walker.state !== 'up' ||
       emptied ||
@@ -481,7 +536,12 @@ export function available(w: World, who: Entity, look: P2, key?: string): Offer[
     top = inHands(who);
   if (who.inside || carriedBy(who)) return [];
   for (const t of w.entities.values()) {
-    if (t === who || !(t.body || t.at) || flat(at(t), p) > (t.van ? 5 : 3.2)) continue;
+    if (
+      t === who ||
+      !(t.body || t.at) ||
+      (!t.rope && flat(at(t), p) > (t.body ? 2.7 + Math.max(t.body.half.x, t.body.half.z) : 3.2))
+    )
+      continue;
     for (const id of Object.keys(ACTIONS) as ActionId[]) {
       const a = ACTIONS[id];
       if (!a.key || (key && a.key !== key) || blocked(w, who, id, t)) continue;
@@ -503,10 +563,12 @@ export function available(w: World, who: Entity, look: P2, key?: string): Offer[
         d: own
           ? id === 'douse'
             ? 3
-            : 0.4
-          : reachOf(who, id, t) -
+            : id === 'peg'
+              ? 0.9
+              : 0.4
+          : reachOf(w, who, id, t) -
             (0.75 * ((q.x - p.x) * look.x + (q.z - p.z) * look.z)) / m +
-            (id === 'load' ? -0.3 : 0) +
+            (id === 'load' ? -0.3 : id === 'grab' && t.van ? 0.8 : 0) +
             living,
       });
     }

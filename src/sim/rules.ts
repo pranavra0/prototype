@@ -31,6 +31,10 @@ export const RULES = {
   lift: 0.6, // share of their own weight anyone can pick up
   parted: 70, // metres before a follower loses you
   patience: 40, // seconds the least obedient will stand where they were put
+  arms: 1.9, // metres before you lose hold of something heavy
+  rope: 15000, // newtons until it snaps
+  ropeLong: 8,
+  grasp: 34, // pull, for their weight, that takes a rope out of someone's hands
   heatContact: 0.02, // small gaps allowed at touching surfaces
   // How much of the world is real
   near: 72, // metres to a region before it is made

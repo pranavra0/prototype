@@ -239,8 +239,8 @@ function feet(w: World, e: With<'walker'>, step: Stride, dt: number) {
     L.z += n.z * k + vz * 0.05 * k;
   }
   const side = load * 0.012 * dt; // a load wants to go downhill, and to keep going
-  L.x += n.x * side * 4 - s.accel.x * side * 0.16;
-  L.z += n.z * side * 4 - s.accel.z * side * 0.16;
+  L.x += n.x * side * 4 - (s.accel.x + s.pull.x) * side * 0.16;
+  L.z += n.z * side * 4 - (s.accel.z + s.pull.z) * side * 0.16;
 }
 
 function footfall(w: World, e: With<'walker'>, step: Stride, v: number, heavy: number) {
@@ -363,7 +363,7 @@ export function fall(w: World, e: With<'walker'>, x: number, z: number) {
   b.rb.setLinvel({ x: b.vel.x + x * 0.8, y: Math.max(b.vel.y, 0) + 1.6, z: b.vel.z + z * 0.8 }, true);
   b.rb.setAngvel({ x: z * 6, y: rnd(-1.5, 1.5), z: -x * 6 }, true);
   s.acting = null;
-  if (s.towing) letGo(s.towing);
+  letGo(e);
   s.load
     .slice()
     .forEach((i, n) =>

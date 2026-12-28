@@ -27,6 +27,7 @@ export function first(w: World, me: Me, id: ActionId, target: Entity, point: P2 
   if (depth > 4 || (id === 'pickup' && (taken(w, target, me) || shunned(w, me, id, target)))) return null; // somebody else is on it
   const a = ACTIONS[id],
     held = inHands(me),
+    pulled = held === me.walker.towing,
     walk = flat(me.body.pos, point ?? place(me, target)) / 2.3,
     then = (s: Step | null) => s && { ...s, cost: s.cost + walk * 0.7 + 1 };
   // Things that are done to what you hold: get hold of it first.
@@ -36,11 +37,11 @@ export function first(w: World, me: Me, id: ActionId, target: Entity, point: P2 
     return !target.dead && a.fix && ACTIONS[a.fix].offers(target, w, me)
       ? then(first(w, me, a.fix, target, null, depth + 1))
       : null;
-  if ((a.need.hands === 'room' || id === 'tow') && held)
+  if ((a.need.hands === 'room' || id === 'grab') && held)
     return then({
-      id: held.cart ? 'release' : 'putdown',
+      id: pulled ? 'release' : 'putdown',
       target: held,
-      point: held.cart ? null : openFloor(w, me),
+      point: pulled ? null : openFloor(w, me),
       cost: 0.6,
     });
   if (a.need.hands === 'full') {
@@ -59,7 +60,7 @@ export function first(w: World, me: Me, id: ActionId, target: Entity, point: P2 
           (!F.fits || F.fits(e, tool)),
       );
     };
-    if (!held || !suits(held)) {
+    if (!held || (pulled && id !== 'release') || !suits(held)) {
       const spent = (e: Entity) => !!a.need.ready && !a.need.ready(e),
         fit = (e: Entity) => e !== held && !!e.item && !e.walker && !e.item.in && suits(e) && !taken(w, e, me);
       const best = nearest(w, me, 'pickup', e => fit(e) && !spent(e)) ?? nearest(w, me, 'pickup', fit);

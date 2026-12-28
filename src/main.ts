@@ -76,7 +76,7 @@ function control() {
   if (first && pressed('KeyE')) start(w, me, first.id, first.target);
   else if (second && pressed('KeyF')) start(w, me, second.id, second.target);
   const mine = inHands(me);
-  if (mine && pressed('KeyQ')) start(w, me, mine.cart ? 'release' : 'putdown', mine);
+  if (mine && pressed('KeyQ')) start(w, me, mine === s.towing ? 'release' : 'putdown', mine);
 }
 
 /** R calls: a tap for the one you look at, held for everybody. G sends one where you look, held sends more. */

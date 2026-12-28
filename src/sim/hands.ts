@@ -2,6 +2,7 @@
 import { Vector3 } from 'three';
 import { rnd } from '../math';
 import type { Entity } from './parts';
+import { surface } from './links';
 import { RULES } from './rules';
 import { flat, local, type World } from './world';
 
@@ -62,7 +63,7 @@ export function nearestHitch(who: Entity, t: Entity) {
 /** Swept off their feet: whatever they were doing is over. */
 function limp(e: Entity) {
   const s = e.walker!;
-  if (s.towing) letGo(s.towing);
+  letGo(e);
   s.acting = null;
   s.grounded = false;
   s.lean.x = s.lean.z = 0;
@@ -89,10 +90,31 @@ export function footloose(e: Entity) {
   e.body!.col.setFriction(0);
 }
 
-export function letGo(cart: Entity) {
-  const who = cart.cart!.by;
-  cart.cart!.by = null;
-  if (who?.walker) who.walker.towing = null;
+/** Takes hold of something too heavy to pick up, where they stand. As many as there is room for can. */
+export function grab(who: Entity, t: Entity) {
+  const h = t.cart ? nearestHitch(who, t) : surface(t, who.body!.pos);
+  t.touched = true;
+  (t.grips ??= []).push(who);
+  who.walker!.towing = t;
+  who.walker!.grip = { x: h.x, y: h.y, z: h.z };
+}
+
+/** Whatever they were holding up comes down on whoever else has hold of it. */
+export function letGo(who: Entity) {
+  const s = who.walker,
+    t = s?.towing;
+  if (!s || !t) return;
+  const lost = s.bears;
+  s.towing = null;
+  s.bears = 0;
+  t.grips = t.grips!.filter(e => e !== who);
+  if (lost < 5) return;
+  for (const e of t.grips) {
+    const d = flat(t.body!.pos, e.body!.pos) || 1,
+      k = Math.min(0.9, (lost / (e.body!.mass * RULES.lift)) * 0.9);
+    e.walker!.lean.x += ((t.body!.pos.x - e.body!.pos.x) / d) * k;
+    e.walker!.lean.z += ((t.body!.pos.z - e.body!.pos.z) / d) * k;
+  }
 }
 
 export function leave(w: World, who: Entity) {

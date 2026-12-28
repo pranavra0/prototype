@@ -1,4 +1,4 @@
-// What the world costs, against the numbers it has to stay under. node tests/scale.mjs [journey|smooth|crowd]
+// What the world costs, against the numbers it has to stay under. node tests/scale.mjs [journey|smooth|far|crowd]
 import { open } from './load.mjs';
 
 const L = await open(),
@@ -21,6 +21,7 @@ function time({ w }, n, f) {
   }
   return all.sort((a, b) => a - b);
 }
+const mean = l => l.reduce((a, b) => a + b) / l.length;
 const middle = l => l[l.length >> 1];
 const hold =
   (s, x, z = 0) =>
@@ -53,6 +54,33 @@ const parts = {
     const all = time(s, 4800, () => hold(s, (x += 15 * dt))());
     ok('travelling never stalls', all[Math.floor(all.length * 0.998)], 8, 'ms');
     console.log(`     worst ${all.at(-1).toFixed(1)} ms, middle ${middle(all).toFixed(2)} ms`);
+  },
+  /** Twenty thousand people with lives of their own, none of them near. */
+  far() {
+    const s = L.world(1, 'outside'),
+      { w } = s,
+      one = L.stranger(w, { x: 5, z: 5 });
+    s.step(240);
+    const r = L.write(w, one);
+    for (let i = 0; i < 20_000; i++) {
+      const a = i * 2.4,
+        d = 400 + Math.sqrt(i) * 40,
+        p = { x: Math.sin(a) * d, z: Math.cos(a) * d };
+      L.file(w, { ...structuredClone(r), id: 1e6 + i, at: [p.x, 0, p.z], agent: { ...r.agent, home: p } });
+    }
+    s.step(1200);
+    let spent = 0;
+    for (let i = 0; i < 1920; i++) {
+      const t = performance.now();
+      L.farLife(w);
+      spent += performance.now() - t;
+      s.step(1);
+    }
+    const late = w.t - w.dueAt;
+    ok('20,000 people far away', spent / 1920, 0.1, 'ms a step');
+    ok('and they keep up', late, 5, 's behind');
+    ok('someone on paper', JSON.stringify(r).length, 1000, 'bytes');
+    ok('something on paper', JSON.stringify(L.write(w, L.crate(w, { x: 9, z: 9 }))).length, 200, 'bytes');
   },
   crowd() {
     const s = L.world(1, 'flatland');

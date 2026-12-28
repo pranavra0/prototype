@@ -71,7 +71,11 @@ export function go(w: World, me: Entity, to: P2, hurry: number, near = 0.5, mind
         if (s.n.y < 0.74 && via === to) c += 2.5; // a route has already seen to that
       }
       const up = (w.land.y(b.pos.x + x * far, b.pos.z + z * far) - w.land.y(b.pos.x, b.pos.z) + 0.25) / far; // along the ground, or a hill looks like a wall
-      if (w.phys.castRay(new w.R.Ray(b.pos, { x, y: up, z }), far + b.half.x, true, w.R.QueryFilterFlags.ONLY_FIXED))
+      const clear = [0, 0.5, 1].every(k => w.land.bare({ x: b.pos.x + x * far * k, z: b.pos.z + z * far * k }));
+      if (
+        !clear &&
+        w.phys.castRay(new w.R.Ray(b.pos, { x, y: up, z }), far + b.half.x, true, w.R.QueryFilterFlags.ONLY_FIXED)
+      )
         c += 2;
       if (c < score) {
         score = c;

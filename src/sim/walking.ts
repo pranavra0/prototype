@@ -71,7 +71,7 @@ function footing(w: World, e: With<'walker'>): Stride {
     b = e.body!,
     rest = b.half.y + s.lift;
   const land = w.land.surface(b.pos.x, b.pos.z),
-    alone = w.land.bare(b.pos) && !w.near(b.pos, 3.5).some(o => o !== e && under(o, b.pos)); // then there is no need to feel for it
+    alone = w.land.bare(b.pos) && !w.anyNear(b.pos, 3.5, o => o !== e && under(o, b.pos)); // then there is no need to feel for it
   const hit = alone
     ? null
     : w.phys.castRayAndGetNormal(
@@ -346,7 +346,8 @@ function balance(w: World, e: With<'walker'>, step: Stride, dt: number) {
   const x = s.tip.x + Math.cos(s.yaw) * way + Math.sin(w.t * 17 + e.id) * flap;
   const z = s.tip.z - Math.sin(s.yaw) * way + Math.cos(w.t * 14 + e.id) * flap;
   s.q.copy(leanQ(x, z)).multiply(yawQ(s.yaw));
-  e.body!.rb.setRotation(yawQ(s.yaw), true);
+  const turned = yawQ(s.yaw);
+  if (Math.abs(turned.y - e.body!.q.y) + Math.abs(turned.w - e.body!.q.w) > 1e-6) e.body!.rb.setRotation(turned, true);
 }
 
 export function fall(w: World, e: With<'walker'>, x: number, z: number) {

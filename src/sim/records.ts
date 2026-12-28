@@ -2,6 +2,7 @@
 import { Quaternion } from 'three';
 import type { Agent, Entity, ItemKind, Look, Mind, P2, P3, Temper } from './parts';
 import type { World } from './world';
+import type { Plan } from './life';
 import * as make from './make';
 
 export interface Rec {
@@ -40,7 +41,14 @@ export interface Rec {
     mood: [number, number][];
   };
   agent?: { home: P2; sight: number; bond: [number, number][]; likes: ItemKind | null; fears: Agent['fears'] };
+  plan?: Plan; // what they are up to, far away
   mind?: { kind: Mind['kind']; home: P2; visitor: boolean; kept: number };
+}
+
+/** This, and everything it holds. */
+export function forEachRec(r: Rec, f: (r: Rec) => void) {
+  f(r);
+  for (const i of [...(r.load ?? []), ...(r.bed ?? [])]) if (i) forEachRec(i, f);
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100,

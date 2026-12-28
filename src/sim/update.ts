@@ -14,6 +14,7 @@ import { minds, visitors } from './monsters';
 import { people } from './people';
 import { placesNear } from './places';
 import { regions } from './regions';
+import { farLife, weather } from './life';
 import { acting } from './actions';
 import { rolling, spilling, orders } from './systems';
 import { driving } from './driving';
@@ -46,6 +47,7 @@ function wake(w: World) {
     every = (n: number) => Math.floor(w.t * n) !== Math.floor((w.t - 1 / 120) * n);
   w.land.keep(p);
   if (every(4)) camps(w);
+  farLife(w);
   if (every(15)) regions(w);
   if (!every(4)) return;
   for (const q of placesNear(w.land, p.x, p.z, 17))
@@ -118,17 +120,11 @@ function living(w: World, dt: number) {
     const o = e.walker!;
     if (o.out > 0) continue;
     const fire = fireNear(w, at(e), 4.5, e);
+    weather(o, dt, !!fire, w.night);
     if (fire) {
-      o.strength = Math.min(o.whole, o.strength + dt * 0.02);
       const by = firedBy(fire);
       if (by && !trusts(e, by) && o.state === 'up') warmTo(w, e, by, dt * RULES.warmth);
-    } else if (w.night && o.chill) {
-      o.strength -= dt * RULES.cold * 0.55 * o.chill;
-      if (o.strength <= 0) {
-        o.strength = 0.01;
-        o.out = 25;
-      }
-    } else o.strength = Math.min(o.whole, o.strength + dt * 0.004);
+    }
     const { boss } = e.agent;
     if (boss && (boss.dead || flat(at(e), at(boss)) > RULES.parted)) part(w, e, 'lost you');
   }

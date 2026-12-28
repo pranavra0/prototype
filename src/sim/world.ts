@@ -18,8 +18,8 @@ export interface Camp {
   by: Entity | null; // whose fire it is
 }
 
-const SQUARE = 4, // metres
-  square = (x: number, z: number) => (x & 0xffff) * 0x10000 + (z & 0xffff); // far apart may share one: near() checks
+const SQUARE = 6, // metres
+  square = (x: number, z: number) => ((x & 0x3fff) << 14) | (z & 0x3fff); // far apart may share one: near() checks
 
 /** Numbers from here on belong to what the seed made. The rest are handed out as things appear. */
 const SEEDED = 2 ** 50;
@@ -45,9 +45,11 @@ export class World {
   burningTrees = new Set<string>();
   live = new Set<string>(); // regions that are real now
   notes = new Map<string, Note>(); // and what is written down about the others
-  written = new Set<number>(); // everyone and everything in those notes, by id
+  written = new Map<number, Rec>(); // everyone and everything in those notes, by id
+  due = new Map<number, Rec[]>(); // whose plan ends in which second
+  dueAt = 0; // and how far along that we are
   gone = new Set<number>(); // what the seed makes that has been changed or destroyed, by id
-  fading: { key: string; rec: Rec; until: number }[] = [];
+  fading: { rec: Rec; until: number }[] = [];
   warmth = 0;
   nextVisitor = 0;
   blackout = 0;
@@ -85,9 +87,10 @@ export class World {
       this.naming = null;
     }
   }
-  /** Make what the seed puts in a region. Everything gets the same number every time. */
+  /** Make what the seed puts in a region. Everything gets the same number every time. Gives back what is new. */
   sow(cx: number, cz: number, f: () => void) {
     const base = SEEDED + ((cx & 0xfffff) * 2 ** 20 + (cz & 0xfffff)) * 128;
+    const made: Entity[] = [];
     let n = 0;
     this.sowing = true;
     this.naming = look => (look === 'wet' ? this.next++ : base + n++);
@@ -97,10 +100,14 @@ export class World {
       this.naming = null;
       this.sowing = false;
     }
+    for (let i = 0; i < n; i++) if (this.entities.has(base + i)) made.push(this.entities.get(base + i)!);
     for (const e of this.spare.splice(0)) {
       e.dead = true;
       if (e.body) this.phys.removeRigidBody(e.body.rb);
+      const i = made.findIndex(o => o.id === e.id); // it was here before
+      if (i >= 0) made.splice(i, 1);
     }
+    return made;
   }
   /** Takes something out of whoever's hands or bed it is in. Where it goes next is up to the caller. */
   detach(item: Entity) {
@@ -169,14 +176,28 @@ export class World {
   }
   /** Everything with a body within r metres, oldest first. For small r: it is a lookup, not a search. */
   near(p: P2, r: number) {
-    const out: Entity[] = [],
-      wide = r + 2, // things move a little between surveys
+    const out: Entity[] = [];
+    this.anyNear(p, r, e => (out.push(e), false));
+    return out.length > 1 ? out.sort((a, b) => a.id - b.id) : out;
+  }
+  /** Is there one like that within r metres? */
+  anyNear(p: P2, r: number, ok: (e: Entity) => boolean) {
+    const wide = r + 1, // things move a little between surveys
       x1 = Math.floor((p.x + wide) / SQUARE),
+      z0 = Math.floor((p.z - wide) / SQUARE),
       z1 = Math.floor((p.z + wide) / SQUARE);
     for (let x = Math.floor((p.x - wide) / SQUARE); x <= x1; x++)
-      for (let z = Math.floor((p.z - wide) / SQUARE); z <= z1; z++)
-        for (const e of this.squares.get(square(x, z)) ?? []) if (!e.dead && flat(e.body!.pos, p) < r) out.push(e);
-    return out.sort((a, b) => a.id - b.id);
+      for (let z = z0; z <= z1; z++) {
+        const l = this.squares.get(square(x, z));
+        if (!l) continue;
+        for (const e of l) {
+          const q = e.body!.pos,
+            dx = q.x - p.x,
+            dz = q.z - p.z;
+          if (dx * dx + dz * dz < r * r && !e.dead && ok(e)) return true;
+        }
+      }
+    return false;
   }
   emit<K extends keyof Events>(name: K, data: Events[K]) {
     for (const l of this.listeners) l(...([name, data] as EventArgs));

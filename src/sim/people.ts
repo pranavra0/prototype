@@ -5,6 +5,7 @@ import { rnd } from '../math';
 import type { Acting, ActionId, Entity, P2, Wish } from './parts';
 import { type World, at, flat, speed, local, loadOf } from './world';
 import { drop, footloose, inHands, nearestHitch, wriggle } from './hands';
+import { RULES } from './rules';
 import { trusts, warmTo } from './bonds';
 import { grudge } from './grudges';
 import { send } from './orders';
@@ -158,8 +159,8 @@ function landed(w: World, me: Me, by: Entity) {
 function cool(me: Me, dt: number) {
   const { mood } = me.walker;
   for (const [id, cross] of mood)
-    if (cross - dt * 0.012 <= 0) mood.delete(id);
-    else mood.set(id, cross - dt * 0.012);
+    if (cross - dt * RULES.forgive <= 0) mood.delete(id);
+    else mood.set(id, cross - dt * RULES.forgive);
 }
 /** On fire. The careful stop and pat it out. The rest run about, and take it with them. */
 function panic(w: World, me: Me) {

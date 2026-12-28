@@ -4,8 +4,11 @@ import { seeded } from '../math';
 import type { Entity, P2 } from './parts';
 import { CHUNK, regionOf } from './land';
 import { RULES } from './rules';
-import { type World, at } from './world';
-import { read, type Rec, untouched, write } from './records';
+import { type World, at, flat } from './world';
+import { forEachRec, move, read, type Rec, untouched, write } from './records';
+import { catchUp, file, sinceDawn, unfile } from './life';
+import { light } from './fire';
+import { wood } from './make';
 import { residents } from './residents';
 import { shatter } from './harm';
 import { part } from './bonds';
@@ -23,12 +26,36 @@ function away(p: P2, cx: number, cz: number) {
   return Math.hypot(dx, dz);
 }
 
-const keyAt = (p: P2) => regionOf(p.x) + ',' + regionOf(p.z);
+/** Makes something real where it is now, after what it has been through. */
+export function real(w: World, r: Rec) {
+  if (!catchUp(w, r)) {
+    if (w.seeded(r.id)) w.gone.add(r.id);
+    return;
+  }
+  if (r.agent || r.mind) r.at = clear(w, r.at);
+  const fire = r.plan?.fire;
+  delete r.plan;
+  const e = read(w, r);
+  if (w.van?.id === e.id) w.van = e;
+  if (fire) campfire(w, e);
+}
 
-function note(w: World, key: string) {
-  let n = w.notes.get(key);
-  if (!n) w.notes.set(key, (n = { recs: [], water: null }));
-  return n;
+/** Whoever has been sitting by a fire is found by a fire. */
+function campfire(w: World, e: Entity) {
+  const p = e.body!.pos;
+  if (w.burning().some(f => flat(at(f), p) < 4)) return;
+  const log = wood(w, { x: p.x + 1.6, z: p.z + 1 });
+  log.item!.last = e;
+  light(w, log);
+}
+
+/** Not inside a wall. */
+function clear(w: World, [x, y, z]: Rec['at']): Rec['at'] {
+  for (let k = 0; k < 30; k++) {
+    const q = { x: x + Math.sin(k * 2.4) * k * 0.4, z: z + Math.cos(k * 2.4) * k * 0.4 };
+    if (w.land.bare(q)) return [q.x, y, q.z];
+  }
+  return [x, y, z];
 }
 
 /** Everything written down there, and everything the seed puts there that has not gone elsewhere. */
@@ -36,22 +63,35 @@ function enter(w: World, cx: number, cz: number) {
   const key = cx + ',' + cz,
     n = w.notes.get(key);
   w.live.add(key);
-  w.notes.delete(key);
-  for (const r of n?.recs ?? []) {
-    forEachRec(r, o => w.written.delete(o.id));
-    const e = read(w, r);
-    if (w.van?.id === e.id) w.van = e;
+  for (const r of [...(n?.recs ?? [])]) {
+    unfile(w, r);
+    if (r.agent && !onTheWay(w, r)) file(w, r);
+    else real(w, r);
   }
+  w.notes.delete(key);
+  if (n?.recs.length) w.notes.set(key, { recs: n.recs, water: null });
   if (n?.water) for (const [x, z, litres] of n.water) w.water.add({ x, z }, litres, null, key);
   if (w.land.plain) return;
   const wet = !!n?.water || w.water.from(key).length > 0;
-  seeded(w.land.hash(cx, cz, 900) * 2 ** 32, () => w.sow(cx, cz, () => residents(w, cx, cz, wet)));
+  const made = seeded(w.land.hash(cx, cz, 900) * 2 ** 32, () => w.sow(cx, cz, () => residents(w, cx, cz, wet)));
+  for (const e of made) {
+    if (!e.agent) continue;
+    const r = write(w, e),
+      { x, z } = at(e);
+    sinceDawn(w, r);
+    const [X, , Z] = clear(w, r.at);
+    if (flat({ x: X, z: Z }, { x, z }) > 0.5)
+      move(e, { x: X, y: w.land.y(X, Z) + e.body!.half.y + e.walker!.lift + 0.05, z: Z });
+    e.walker!.strength = r.walker!.strength;
+    if (r.plan?.fire) campfire(w, e);
+  }
 }
 
-const forEachRec = (r: Rec, f: (r: Rec) => void) => {
-  f(r);
-  for (const i of [...(r.load ?? []), ...(r.bed ?? [])]) if (i) forEachRec(i, f);
-};
+/** Brings them up to now. Are they anywhere near yet? */
+function onTheWay(w: World, r: Rec) {
+  catchUp(w, r);
+  return w.live.has(regionOf(r.at[0]) + ',' + regionOf(r.at[2]));
+}
 
 /** Written down, and out of the way. If nobody has touched it, it is soon forgotten. */
 function putAway(w: World, e: Entity) {
@@ -61,24 +101,17 @@ function putAway(w: World, e: Entity) {
   }
   if (e.agent?.boss) part(w, e, 'lost you');
   const same = untouched(w, e),
-    r = write(w, e),
-    key = keyAt(e.body!.pos);
-  note(w, key).recs.push(r);
-  forEachRec(r, o => w.written.add(o.id));
-  if (same) w.fading.push({ key, rec: r, until: w.t + RULES.forget });
-  else forEachRec(r, o => w.seeded(o.id) && w.gone.add(o.id));
+    r = write(w, e);
   w.forget(e);
+  file(w, r, !same);
+  if (same) w.fading.push({ rec: r, until: w.t + RULES.forget });
+  else forEachRec(r, o => w.seeded(o.id) && w.gone.add(o.id));
 }
 
 function fade(w: World) {
   while (w.fading.length && w.fading[0].until <= w.t) {
-    const { key, rec } = w.fading.shift()!,
-      n = w.notes.get(key),
-      i = n ? n.recs.indexOf(rec) : -1;
-    if (!n || i < 0) continue;
-    n.recs.splice(i, 1);
-    w.written.delete(rec.id);
-    if (!n.recs.length && !n.water) w.notes.delete(key);
+    const { rec } = w.fading.shift()!;
+    if (w.written.get(rec.id) === rec) unfile(w, rec);
   }
 }
 
@@ -107,7 +140,7 @@ export function regions(w: World, most = 1) {
     if (w.land.chunks.has(key) && away(p, cx, cz) <= RULES.far) continue;
     w.live.delete(key);
     const water = w.water.leave(key);
-    if (water) note(w, key).water = water;
+    if (water) (w.notes.get(key) ?? w.notes.set(key, { recs: [], water }).get(key)!).water = water;
   }
   w.water.dry(q => !gone(q));
   for (const m of [w.treeHeat, w.shaken]) for (const k of m.keys()) if (gone(treeAt(k))) m.delete(k);

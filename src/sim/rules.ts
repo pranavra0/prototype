@@ -36,6 +36,9 @@ export const RULES = {
   near: 72, // metres to a region before it is made
   far: 96, // and before it is written down again
   forget: 120, // seconds something untouched stays written down
+  lives: 4, // plans made each step for people far away
+  restless: 0.12, // how often someone hasty moves on for good
+  forgive: 0.012, // crossness lost per second
   // Van
   hover: 1.3,
   thrust: 10,

@@ -1005,6 +1005,73 @@ if (mine()) {
   ok('and does not fill up again', Math.abs(w.water.total() - less) < 0.1, `${f1(less)} then ${f1(w.water.total())}`);
 }
 
+if (mine()) {
+  // life goes on without you
+  const s = L.world(1, 'outside'),
+    { w, me } = s,
+    e = L.stranger(w, { x: 4, z: 0 });
+  L.warmTo(w, e, me, 0.8);
+  e.walker.temper.haste = 0.9;
+  s.step(60);
+  visit(s, 700, 0, 3);
+  const spots = new Set(),
+    does = new Set();
+  for (let i = 0; i < 40; i++) {
+    visit(s, 700, 0, 4);
+    const r = w.written.get(e.id);
+    if (!r) break;
+    spots.add(r.at.join());
+    does.add(r.plan.say);
+  }
+  ok('far away they go on living', spots.size > 3 && does.size > 1, `${spots.size} places, ${[...does].join(', ')}`);
+  const r = w.written.get(e.id),
+    to = r.plan.to;
+  visit(s, to.x, to.z, 5);
+  const again = w.entities.get(e.id);
+  ok('and are found where that took them', again && L.flat(again.body.pos, to) < 60 && L.trusts(again, me));
+}
+if (mine()) {
+  const s = flat(40),
+    { w } = s,
+    a = { strength: 0.9, whole: 1, chill: 1, out: 0 },
+    b = { ...a };
+  L.weather(a, 60, false, true);
+  for (let i = 0; i < 60 * 120; i++) L.weather(b, 1 / 120, false, true);
+  ok(
+    'the cold is as cold far away',
+    Math.abs(a.strength - b.strength) < 1e-6 && a.strength < 0.7,
+    a.strength.toFixed(3),
+  );
+  s.step(360);
+  const e = L.stranger(w, { x: 9, z: 0 }),
+    r = L.write(w, e);
+  w.forget(e);
+  Object.assign(r, {
+    at: [400, 0, 0],
+    plan: { say: 'move on', from: { x: 400, z: 0 }, to: { x: 12, z: 0 }, start: w.t - 145, until: w.t + 60 },
+  });
+  L.file(w, r);
+  s.step(2400);
+  const x = w.entities.get(e.id);
+  ok(
+    'who comes your way walks in from a distance',
+    x && x.body.pos.x > 40 && !w.written.has(e.id),
+    x ? f1(x.body.pos.x) : 'nowhere',
+  );
+}
+if (mine()) {
+  // a log left burning is ashes when you come back, and one that was not is still there
+  const s = flat(41),
+    { w } = s,
+    a = L.wood(w, { x: 3, z: 0 }),
+    b = L.wood(w, { x: 9, z: 0 });
+  L.light(w, a);
+  s.step(120);
+  visit(s, 500, 0, 90);
+  visit(s, 0, 0, 3);
+  ok('a fire burns down while you are away', !w.entities.has(a.id) && !!w.entities.get(b.id));
+}
+
 await L.close();
 console.log(bad ? `${bad} failed` : 'all passed');
 process.exit(bad ? 1 : 0);

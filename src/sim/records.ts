@@ -181,7 +181,7 @@ export function read(w: World, r: Rec): Entity {
   const [x, y, z] = r.at;
   b.pos.set(x, Math.max(y, w.land.y(x, z) + b.half.y + (k?.lift ?? 0)), z);
   if (r.q) b.q.copy(new Quaternion(...(r.q as [number, number, number, number])).normalize());
-  move(e, b.pos);
+  move(w, e, b.pos);
   if (r.q) b.rb.setRotation(b.q, true);
   r.load?.forEach(i => hold(e, read(w, i), n => k!.load.push(n)));
   r.bed?.forEach((i, n) => i && hold(e, read(w, i), o => ((e.bed!.items[n] = o), (o.item!.slot = n))));
@@ -196,12 +196,12 @@ function hold(by: Entity, i: Entity, put: (i: Entity) => void) {
 }
 
 /** Puts something somewhere else, at rest. */
-export function move(e: Entity, p: P3) {
+export function move(w: World, e: Entity, p: P3) {
   const b = e.body!;
   b.pos.set(p.x, p.y, p.z);
   b.pos0.copy(b.pos);
   b.q0.copy(b.q);
-  b.rb.setTranslation(b.pos, true);
+  w.put(e);
   b.rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
   b.vel.set(0, 0, 0);
   b.out.set(0, 0, 0);

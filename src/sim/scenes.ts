@@ -15,7 +15,7 @@ import { type Kept, restore } from './save';
 export function begin(phys: RAPIER.World, R: typeof RAPIER, seed: number, plain: boolean, walls: Box[] = []) {
   seedRng(seed);
   const w = new World(phys, R);
-  w.land = new Land(seed, phys, R, plain, walls);
+  w.land = new Land(seed, phys, R, plain, walls, w.base);
   w.water = new Water(w);
   remember(w);
   return w;

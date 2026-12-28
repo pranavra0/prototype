@@ -1,4 +1,4 @@
-// Everything that has to hold, a few at a time: types, formatting, every rule, the same result twice, and random trouble in both scenes.
+// Everything that has to hold, a few at a time: types, formatting, every rule, the same result twice, and random trouble in both scenes. Then what it costs.
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 
@@ -43,6 +43,8 @@ async function worker() {
   while (jobs.length) await run(jobs.shift());
 }
 await Promise.all(Array.from({ length: Math.max(1, Math.min(6, availableParallelism() - 2)) }, worker));
+// These are timed, so nothing else may run meanwhile.
+for (const part of ['journey', 'smooth', 'far', 'crowd']) await run([`cost ${part}`, 'tests/scale.mjs', part]);
 console.log(
   failed.length ? `\n${failed.length} failed: ${failed.join(', ')}` : '\nall passed',
   `in ${Math.round((Date.now() - started) / 1000)} s`,

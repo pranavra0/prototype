@@ -1,9 +1,9 @@
 // Draws the simulation: boxes, a grid on the ground, nothing else. It reads and never changes.
-import { burst, camera, daylight, focus, mat, scene, THREE } from './engine';
+import { burst, camera, centre, daylight, focus, mat, scene, THREE } from './engine';
 import { cube, WATER, type Model } from './blocks';
 import { Flames } from './flames';
 import { dark, MODELS } from './models';
-import { CELL, CHUNK, type Chunk } from './sim/land';
+import { AROUND, CHUNK, type Chunk } from './sim/land';
 import { placesNear, type Place } from './sim/places';
 import type { Entity, EventArgs, Look, P3 } from './sim/parts';
 import { at, yawQ, type World } from './sim/world';
@@ -41,7 +41,7 @@ export class View {
   private version = 0;
   private far: THREE.Mesh;
   private horizon: THREE.Group | null = null;
-  private farAt = { x: 1e9, z: 1e9, n: 0 };
+  private farAt = { x: 1e9, z: 1e9 };
   private k = 1;
   private clock = 0;
   constructor(private w: World) {
@@ -169,6 +169,7 @@ export class View {
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, ground);
     m.receiveShadow = m.castShadow = true;
+    m.position.set(c.cx * CHUNK, 0, c.cz * CHUNK);
     scene.add(m);
     return m;
   }
@@ -189,6 +190,11 @@ export class View {
         this.pieces.set(key, this.piece(c));
         changed = true;
       }
+    const { base } = this.w;
+    if (this.boxes.position.x !== base.x || this.boxes.position.z !== base.z) {
+      this.boxes.position.set(base.x, 0, base.z);
+      changed = true;
+    }
     if (land.version !== this.version) {
       this.version = land.version;
       changed = true;
@@ -197,7 +203,7 @@ export class View {
       let n = 0;
       const put = (x: number, y: number, z: number, w: number, h: number, d: number, yaw: number, c: string) => {
         if (n >= MANY) return;
-        m4.compose(new THREE.Vector3(x, y, z), yawQ(yaw), new THREE.Vector3(w, h, d));
+        m4.compose(new THREE.Vector3(x - base.x, y, z - base.z), yawQ(yaw), new THREE.Vector3(w, h, d));
         this.boxes.setMatrixAt(n, m4);
         this.boxes.setColorAt(n++, color.set(c));
       };
@@ -209,47 +215,60 @@ export class View {
       this.boxes.instanceMatrix.needsUpdate = true;
       if (this.boxes.instanceColor) this.boxes.instanceColor.needsUpdate = true;
     }
-    // The country beyond: the same shape in big squares, sunk out of the way where the real ground is.
-    const p = at(this.w.me),
-      size = 24,
+    this.beyondGround(changed);
+  }
+  /** The country beyond: the same shape in big squares, sunk out of the way where the real ground is. */
+  private beyondGround(changed: boolean) {
+    const { land } = this.w,
+      p = at(this.w.me),
       S = CHUNK / 2,
       cells = Math.ceil(FAR / S),
+      side = cells * 2 + 1,
       ox = Math.round(p.x / CHUNK) * CHUNK,
-      oz = Math.round(p.z / CHUNK) * CHUNK;
-    void size;
-    void CELL;
-    if (ox !== this.farAt.x || oz !== this.farAt.z || (changed && this.farAt.n !== land.chunks.size)) {
-      this.farAt = { x: ox, z: oz, n: land.chunks.size };
-      const side = cells * 2 + 1,
-        pos = new Float32Array(side * side * 3),
-        col = new Float32Array(side * side * 3),
-        index: number[] = [];
-      const solid = (x: number, z: number) =>
-        [
-          [-1, -1],
-          [1, -1],
-          [-1, 1],
-          [1, 1],
-        ].every(([a, b]) => land.chunks.has(Math.floor((x + a) / CHUNK) + ',' + Math.floor((z + b) / CHUNK)));
+      oz = Math.round(p.z / CHUNK) * CHUNK,
+      moved = ox !== this.farAt.x || oz !== this.farAt.z,
+      g = this.far.geometry;
+    if (!moved && !changed) return;
+    if (!g.index) {
+      const index: number[] = [];
+      for (let i = 1; i < side; i++)
+        for (let k = 1; k < side; k++) {
+          const j = i * side + k;
+          index.push(j - side - 1, j - side, j, j - side - 1, j, j - 1);
+        }
+      g.setIndex(index);
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(side * side * 3), 3));
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(side * side * 3), 3));
+    }
+    const pos = g.getAttribute('position'),
+      col = g.getAttribute('color'),
+      c = new THREE.Color();
+    if (moved) {
+      this.farAt = { x: ox, z: oz };
       for (let i = 0; i < side; i++)
         for (let k = 0; k < side; k++) {
-          const x = ox + (i - cells) * S,
-            z = oz + (k - cells) * S,
+          const x = (i - cells) * S,
+            z = (k - cells) * S,
             j = i * side + k,
-            y = this.height(x, z);
-          pos.set([x, solid(x, z) ? y - 40 : y - 0.4, z], j * 3);
-          new THREE.Color().lerpColors(GROUND[0], GROUND[1], 0.25 + land.loose(x, z) * 0.5).toArray(col, j * 3);
-          if (i && k) index.push(j - side - 1, j - side, j, j - side - 1, j, j - 1);
+            { y, loose } = this.height(ox + x, oz + z);
+          pos.setXYZ(j, x, y - 0.4, z);
+          c.lerpColors(GROUND[0], GROUND[1], 0.25 + loose * 0.5);
+          col.setXYZ(j, c.r, c.g, c.b);
         }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      g.setIndex(index);
       g.computeVertexNormals();
-      this.far.geometry.dispose();
-      this.far.geometry = g;
+      col.needsUpdate = true;
+      this.far.position.set(ox, 0, oz);
       this.landmarks(p.x, p.z);
     }
+    const near = (AROUND + 2) * 2,
+      solid = (x: number, z: number) => [-1, 1].every(a => [-1, 1].every(b => land.chunkAt({ x: x + a, z: z + b })));
+    for (let i = -near; i <= near; i++)
+      for (let k = -near; k <= near; k++) {
+        const x = ox + i * S,
+          z = oz + k * S;
+        pos.setY((i + cells) * side + k + cells, this.height(x, z).y - (solid(x, z) ? 40 : 0.4));
+      }
+    pos.needsUpdate = true;
   }
   /** Too far to draw where it is, so it is drawn nearer and smaller, which looks the same. */
   private beyond() {
@@ -278,15 +297,20 @@ export class View {
       .copy(scene.background as THREE.Color)
       .multiplyScalar(0.8);
   }
-  private high = new Map<string, number>();
+  private high = new Map<string, { y: number; loose: number }>();
+  private older = this.high; // what was not used lately goes, but never all of it at once
   private height(x: number, z: number) {
     const k = x + ',' + z;
-    let y = this.high.get(k);
-    if (y === undefined) {
-      if (this.high.size > 60000) this.high.clear();
-      this.high.set(k, (y = this.w.land.shape(x, z)));
+    let h = this.high.get(k);
+    if (!h) {
+      if (this.high.size > 30000) {
+        this.older = this.high;
+        this.high = new Map();
+      }
+      h = this.older.get(k) ?? { y: this.w.land.shape(x, z), loose: this.w.land.loose(x, z) };
+      this.high.set(k, h);
     }
-    return y;
+    return h;
   }
   /** Big places are drawn from as far as you can see. Each has a box on top, orange until you have been there. */
   private landmarks(x: number, z: number) {
@@ -328,6 +352,7 @@ export class View {
     const { w } = this;
     this.clock = Math.min(w.t, Math.max(w.t - 1 / 120, this.clock + dt));
     const k = (this.k = 1 - (w.t - this.clock) * 120);
+    centre(w.base);
     this.terrain();
     daylight(dark(w));
     this.beyond();
@@ -349,7 +374,7 @@ export class View {
           this.wet.setMatrixAt(
             n++,
             m4.compose(
-              new THREE.Vector3(e.at!.x + wob, e.at!.y + 0.03, e.at!.z + wob * 0.6),
+              new THREE.Vector3(e.at!.x + wob - w.base.x, e.at!.y + 0.03, e.at!.z + wob * 0.6 - w.base.z),
               new THREE.Quaternion().setFromUnitVectors(UP, u),
               new THREE.Vector3(s + wob * s, 1, s - wob * s),
             ),
@@ -364,6 +389,7 @@ export class View {
       }
       m.tick?.(e, dt, w);
     }
+    this.wet.position.set(w.base.x, 0, w.base.z);
     this.wet.count = n;
     this.wet.instanceMatrix.needsUpdate = true;
     this.flames.draw(w, dt, e => this.at(e));

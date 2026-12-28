@@ -77,7 +77,7 @@ export function job(e: Entity, { target: t, tree }: Aim) {
 /** Whatever is nearest the line of sight, else a tree on it, else the ground it meets. */
 export function aimAt(w: World, who: Entity, from: P3, dir: P3, range = 45): Aim | null {
   const hit = w.phys.castRay(
-      new w.R.Ray(from, dir),
+      w.ray(from, dir),
       range,
       true,
       undefined,

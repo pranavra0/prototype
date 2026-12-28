@@ -26,13 +26,15 @@ function read(w: World) {
     b.pos0.copy(b.pos);
     b.q0.copy(b.q);
     b.pos.copy(b.rb.translation() as any);
+    b.pos.x += w.base.x;
+    b.pos.z += w.base.z;
     b.q.copy(b.rb.rotation() as any);
     b.vel.copy(b.rb.linvel() as any);
     b.jolt.subVectors(b.vel, b.out);
     const y = w.land.y(b.pos.x, b.pos.z); // the ground is a thin skin: put back anything that got through it
     if (b.pos.y < y - 0.1) {
       b.pos.y = y + b.half.y + (e.walker?.lift ?? 0) + 0.05;
-      b.rb.setTranslation(b.pos, true);
+      w.put(e);
       b.rb.setLinvel({ x: b.vel.x * 0.5, y: 0, z: b.vel.z * 0.5 }, true);
       b.vel.y = 0;
       b.jolt.set(0, 0, 0);
@@ -95,7 +97,7 @@ function living(w: World, dt: number) {
       const b = w.me.body!,
         { x, z } = nearby(w, b.pos);
       b.pos.set(x, w.land.y(x, z) + 0.8, z);
-      b.rb.setTranslation(b.pos, true);
+      w.put(w.me);
       b.rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
       b.vel.set(0, 0, 0);
       b.out.set(0, 0, 0);
@@ -141,6 +143,7 @@ function living(w: World, dt: number) {
 /** One fixed step of everything except the physics engine, which the caller runs straight after. */
 export function update(w: World, dt: number, control?: () => void) {
   w.t += dt;
+  w.rebase(at(w.me));
   w.noises = w.noises.filter(n => w.t - n.t < 0.5);
   read(w);
   wake(w);

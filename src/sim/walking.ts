@@ -75,7 +75,7 @@ function footing(w: World, e: With<'walker'>): Stride {
   const hit = alone
     ? null
     : w.phys.castRayAndGetNormal(
-        new w.R.Ray(b.pos, { x: 0, y: -1, z: 0 }),
+        w.ray(b.pos, { x: 0, y: -1, z: 0 }),
         rest + 0.7,
         true,
         undefined,

@@ -31,7 +31,7 @@ function touching(a: Entity, b: Entity) {
     reach = x.half.length() + y.half.length() + skin;
   return (
     x.pos.distanceToSquared(y.pos) <= reach * reach &&
-    x.col.shape.contactShape(x.pos, x.q, y.col.shape, y.pos, y.q, skin) !== null
+    x.col.shape.contactShape({ x: 0, y: 0, z: 0 }, x.q, y.col.shape, y.pos.clone().sub(x.pos), y.q, skin) !== null
   );
 }
 

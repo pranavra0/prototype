@@ -76,6 +76,7 @@ export class Land {
     private R: typeof RAPIER,
     public plain = false,
     public walls: Box[] = [],
+    private base: P2 = { x: 0, z: 0 }, // see World.base
   ) {
     if (!plain) this.horizon = gate(this);
   }
@@ -222,9 +223,9 @@ export class Land {
         const I = cx * N + i,
           K = cz * N + k,
           v = (a: number, b: number) => {
-            tris[n++] = (I + a) * CELL;
+            tris[n++] = (i + a) * CELL; // from the corner of this piece
             tris[n++] = this.corner(I + a, K + b);
-            tris[n++] = (K + b) * CELL;
+            tris[n++] = (k + b) * CELL;
           };
         v(0, 0);
         v(0, 1);
@@ -292,7 +293,7 @@ export class Land {
     for (const b of boxes) mark(b);
     for (const b of this.walls) mark(b);
     for (const p of near) for (const b of p.boxes) mark(b); // some reach in from next door
-    const fixed = phys.createRigidBody(R.RigidBodyDesc.fixed()),
+    const fixed = phys.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(x0 - this.base.x, 0, z0 - this.base.z)),
       index = new Uint32Array(tris.length / 3).map((_, i) => i);
     cols.push(
       phys.createCollider(
@@ -305,7 +306,7 @@ export class Land {
       cols.push(
         phys.createCollider(
           R.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2)
-            .setTranslation(b.x, b.y, b.z)
+            .setTranslation(b.x - x0, b.y, b.z - z0)
             .setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) })
             .setFriction(0.8),
           fixed,

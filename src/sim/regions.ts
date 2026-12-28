@@ -68,10 +68,14 @@ function enter(w: World, cx: number, cz: number) {
     if (r.agent && !onTheWay(w, r)) file(w, r);
     else real(w, r);
   }
-  if (n?.water) w.dirtyWater.add(key);
-  w.notes.delete(key);
-  if (n?.recs.length) w.notes.set(key, { recs: n.recs, water: null });
-  if (n?.water) for (const [x, z, litres] of n.water) w.water.add({ x, z }, litres, null, key);
+  if (n?.water) {
+    for (const [x, z, litres] of n.water) w.water.add({ x, z }, litres, null, key);
+    w.water.stir(key);
+    w.dirtyWater.add(key);
+    const left = w.notes.get(key); // someone may still be on their way here
+    if (left?.recs.length) left.water = null;
+    else w.notes.delete(key);
+  }
   if (w.land.plain) return;
   const wet = !!n?.water || w.water.from(key).length > 0;
   const made = seeded(w.land.hash(cx, cz, 900) * 2 ** 32, () => w.sow(cx, cz, () => residents(w, cx, cz, wet)));
@@ -82,7 +86,7 @@ function enter(w: World, cx: number, cz: number) {
     sinceDawn(w, r);
     const [X, , Z] = clear(w, r.at);
     if (flat({ x: X, z: Z }, { x, z }) > 0.5)
-      move(e, { x: X, y: w.land.y(X, Z) + e.body!.half.y + e.walker!.lift + 0.05, z: Z });
+      move(w, e, { x: X, y: w.land.y(X, Z) + e.body!.half.y + e.walker!.lift + 0.05, z: Z });
     e.walker!.strength = r.walker!.strength;
     if (r.plan?.fire) campfire(w, e);
   }

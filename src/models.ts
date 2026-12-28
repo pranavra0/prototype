@@ -1,12 +1,17 @@
 // What each thing looks like. Every look needs a line here, or it will not compile.
 import { BURNT, COOKED } from './sim/matter';
 import { INK, part, WATER, type Model } from './blocks';
-import { burst, mat, THREE } from './engine';
+import { burst, mat, scene, THREE } from './engine';
 import { clamp, damp } from './math';
 import { creature } from './puppet';
 import type { Entity, Look } from './sim/parts';
 import { RULES } from './sim/rules';
 import type { World } from './sim/world';
+
+/** Shared by every van and always there: when the number of lights changes, everything on screen has to be prepared again. */
+const beam = new THREE.SpotLight('#fff3d6', 0, 60, 0.55, 0.5, 1.2);
+let beamOf = 0;
+scene.add(beam, beam.target);
 
 export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
   person: creature,
@@ -182,12 +187,7 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
       [-0.8, -1.6],
       [0.8, -1.6],
     ].map(([x, z]) => part(root, INK, [x, -0.3, z], [0.45, 0.2, 0.7]));
-    const lamps = [-0.75, 0.75].map(x => part(box, '#ffffff', [x, 0.05, 2.11], [0.3, 0.18, 0.04])),
-      beam = new THREE.SpotLight('#fff3d6', 0, 60, 0.55, 0.5, 1.2);
-    beam.position.set(0, 0.6, 2.2);
-    beam.target.position.set(0, -1.5, 14);
-    root.add(beam, beam.target);
-    void lamps;
+    for (const x of [-0.75, 0.75]) part(box, '#ffffff', [x, 0.05, 2.11], [0.3, 0.18, 0.04]);
     return {
       root,
       tick(e, dt, w) {
@@ -212,7 +212,12 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
           l.rotation.z = Math.sin(w.t * (31 + i * 9)) * shake * 9;
           l.position.y = (i ? 0.05 : 1.74) + Math.abs(Math.sin(w.t * 37 + i)) * shake * 1.6;
         });
-        beam.intensity = damp(beam.intensity, on && dark(w) < 0.6 ? 160 : 0, 6, dt);
+        if (on) beamOf = e.id;
+        if (beamOf === e.id) {
+          beam.position.set(0, 0.6, 2.2).applyQuaternion(root.quaternion).add(root.position);
+          beam.target.position.set(0, -1.5, 14).applyQuaternion(root.quaternion).add(root.position);
+          beam.intensity = damp(beam.intensity, on && dark(w) < 0.6 ? 160 : 0, 6, dt);
+        }
         pads.forEach((p, i) => {
           p.position.y = -0.3 + (on ? Math.sin(w.t * 40 + i * 2) * 0.015 : 0);
           p.material = mat(v.bursting ? '#ffab3d' : INK);

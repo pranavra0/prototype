@@ -1,11 +1,11 @@
 // The world: everything in it, and the only ways to add, detach and remove things.
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, Quaternion } from 'three';
-import type { P2, Look, Entity, With, Events, EventArgs } from './parts';
+import type { P2, P3, Look, Entity, With, Events, EventArgs } from './parts';
 import { RULES } from './rules';
 import { stuff } from './matter';
 import type { Water } from './water';
-import type { Land } from './land';
+import { CHUNK, type Land, regionOf } from './land';
 import type { Nav } from './nav';
 import type { Note } from './regions';
 import type { Rec } from './records';
@@ -43,6 +43,8 @@ export class World {
   shaken = new Map<string, number>();
   treeHeat = new Map<string, number>();
   burningTrees = new Set<string>();
+  /** Where physics counts from. It works in small numbers and would lose its footing far out, so this moves along with you. */
+  base: P2 = { x: 0, z: 0 };
   live = new Set<string>(); // regions that are real now
   notes = new Map<string, Note>(); // and what is written down about the others
   written = new Map<number, Rec>(); // everyone and everything in those notes, by id
@@ -128,7 +130,7 @@ export class World {
       if (i) {
         this.detach(i);
         i.body!.rb.setEnabled(true);
-        i.body!.rb.setTranslation(i.body!.pos, true);
+        this.put(i);
       }
     if (e.walker?.towing?.cart) e.walker.towing.cart.by = null;
     if (e.cart?.by?.walker) e.cart.by.walker.towing = null;
@@ -147,6 +149,31 @@ export class World {
     this.entities.delete(e.id);
     this.changed();
     if (e.body) this.phys.removeRigidBody(e.body.rb);
+  }
+  /** The same point as physics knows it. Everything told to physics goes through here, and what it says through read(). */
+  inner(p: P3) {
+    return { x: p.x - this.base.x, y: p.y, z: p.z - this.base.z };
+  }
+  ray(from: P3, dir: P3) {
+    return new this.R.Ray(this.inner(from), dir);
+  }
+  /** Tells physics where something is. */
+  put(e: Entity) {
+    e.body!.rb.setTranslation(this.inner(e.body!.pos), true);
+  }
+  /** Counts from somewhere nearer, once you have gone far enough. Nothing moves, it only gets other numbers. */
+  rebase(p: P2, far = 2000) {
+    const { base } = this;
+    if (Math.abs(p.x - base.x) < far && Math.abs(p.z - base.z) < far) return;
+    const x = regionOf(p.x) * CHUNK,
+      z = regionOf(p.z) * CHUNK,
+      by = { x: base.x - x, z: base.z - z };
+    this.phys.bodies.forEach(b => {
+      const t = b.translation();
+      b.setTranslation({ x: t.x + by.x, y: t.y, z: t.z + by.z }, false);
+    });
+    this.base.x = x;
+    this.base.z = z;
   }
   /** Something came, went, or gained or lost a part: the lists below are out of date. */
   changed() {

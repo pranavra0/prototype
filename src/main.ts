@@ -1,5 +1,5 @@
 // The player, the camera and the words. The rules are in sim/, the drawing is in view.ts.
-import { axis, camera, captured, held, hud, pressed, RAPIER, start as launch, takeLook, THREE } from './engine';
+import { axis, camera, captured, held, hud, pressed, RAPIER, scene, start as launch, takeLook, THREE } from './engine';
 import { clamp, damp } from './math';
 import { ACTIONS, available, interrupt, start, type Offer } from './sim/actions';
 import { crew } from './sim/bonds';
@@ -7,7 +7,7 @@ import { inHands, leave, wriggle } from './sim/hands';
 import { aimAt, call, job, ready, send, type Aim } from './sim/orders';
 import { shove } from './sim/harm';
 import { RULES } from './sim/rules';
-import { save } from './sim/save';
+import { type Kept, save } from './sim/save';
 import { again, outside, room } from './sim/scenes';
 import { Storage } from './storage';
 import { update } from './sim/update';
@@ -142,12 +142,12 @@ function moveCamera(dt: number) {
     Math.sin(cam.pitch),
     Math.cos(cam.yaw) * Math.cos(cam.pitch),
   );
-  const hits = w.phys.castShape(cam.at, noTurn, back, ball, 0, want, true, RAPIER.QueryFilterFlags.ONLY_FIXED),
+  const hits = w.phys.castShape(w.inner(cam.at), noTurn, back, ball, 0, want, true, RAPIER.QueryFilterFlags.ONLY_FIXED),
     room = Math.max(0.8, hits ? hits.time_of_impact : want);
   cam.arm = room < cam.arm ? damp(cam.arm, room, 40, dt) : damp(cam.arm, room, 6, dt);
   camera.position.copy(cam.at).addScaledVector(back, cam.arm);
   camera.position.y = Math.max(camera.position.y, w.land.y(camera.position.x, camera.position.z) + 0.3);
-  camera.lookAt(cam.at);
+  camera.lookAt(cam.at.clone().add(scene.position)); // see centre() in engine.ts
 }
 const ask = new URLSearchParams(location.search),
   seed = Number(ask.get('seed')) || 1,
@@ -179,20 +179,21 @@ restart.hidden = indoors;
 restart.onclick = async e => {
   e.preventDefault();
   if (!confirm('Start this world over? Everything you did in it is lost.')) return;
-  const s = storage;
   storage = null;
-  await s?.clear();
+  await (await Storage.open(seed)).clear();
   location.reload();
 };
 launch({
   async init(phys) {
+    let kept: Kept | null = null;
     if (!indoors)
       try {
         storage = await Storage.open(seed);
+        kept = await storage.load();
       } catch {
+        storage = null;
         say('This browser does not keep worlds, so nothing is saved', 10);
       }
-    const kept = await storage?.load();
     w = indoors ? room(phys, RAPIER, seed) : kept ? again(phys, RAPIER, kept) : outside(phys, RAPIER, seed);
     savedAt = w.t;
     view = new View(w);
@@ -228,7 +229,7 @@ launch({
       van = me.inside?.van,
       lines: string[] = [];
     if (showing) thoughts(w);
-    link.parentElement!.style.display = captured() ? 'none' : 'block';
+    link.parentElement!.style.display = captured() ? 'none' : '';
     if (first) lines.push('E  ' + first.label);
     if (second) lines.push('F  ' + second.label);
     if (lines.length) {

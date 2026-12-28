@@ -16,7 +16,7 @@ export function body(
     q = yawQ(o.yaw ?? 0);
   const rb = phys.createRigidBody(
     R.RigidBodyDesc.dynamic()
-      .setTranslation(p.x, p.y, p.z)
+      .setTranslation(p.x - w.base.x, p.y, p.z - w.base.z)
       .setRotation(q)
       .setAngularDamping(0.8)
       .setCanSleep(false)

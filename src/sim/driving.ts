@@ -54,7 +54,7 @@ function lift(w: World, e: Van, on: boolean, dt: number) {
   LIFTERS.forEach(([x, z], k) => {
     const p = local(e, x, -0.1, z);
     const hit = w.phys.castRayAndGetNormal(
-      new w.R.Ray(p, { x: 0, y: -1, z: 0 }),
+      w.ray(p, { x: 0, y: -1, z: 0 }),
       3,
       true,
       undefined,
@@ -67,9 +67,9 @@ function lift(w: World, e: Van, on: boolean, dt: number) {
     ground.add(new Vector3(hit.normal.x, hit.normal.y, hit.normal.z));
     if (!on) return;
     const high = RULES.hover + Math.sin(w.t * (2.1 + k * 0.7) + k * 2) * 0.07 - (v.fuel <= 0 ? 0.25 : 0),
-      vy = b.rb.velocityAtPoint(p).y;
+      vy = b.rb.velocityAtPoint(w.inner(p)).y;
     const a = (clamp((high - hit.timeOfImpact) * 46 - vy * 5.5, 0, 75) * J) / 4;
-    b.rb.applyImpulseAtPoint({ x: hit.normal.x * a * 0.5, y: a, z: hit.normal.z * a * 0.5 }, p, true);
+    b.rb.applyImpulseAtPoint({ x: hit.normal.x * a * 0.5, y: a, z: hit.normal.z * a * 0.5 }, w.inner(p), true);
   });
   v.near = near >= 2;
   return ground;

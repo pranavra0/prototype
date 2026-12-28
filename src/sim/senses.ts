@@ -27,7 +27,7 @@ export function sees(w: World, me: Entity, o: Entity) {
     dir = new Vector3(b.x, b.y + (o.walker?.want.careful ? -0.1 : 0.25), b.z).sub(from),
     len = dir.length();
   dir.divideScalar(len || 1);
-  if (w.phys.castRay(new w.R.Ray(from, dir), Math.max(0, len - 0.5), true, w.R.QueryFilterFlags.ONLY_FIXED)) return 0;
+  if (w.phys.castRay(w.ray(from, dir), Math.max(0, len - 0.5), true, w.R.QueryFilterFlags.ONLY_FIXED)) return 0;
   return clamp(1.25 - d / r, 0.2, 1);
 }
 

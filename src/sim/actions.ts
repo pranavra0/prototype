@@ -153,10 +153,11 @@ export const ACTIONS: Record<ActionId, Action> = {
     dur: 0,
     need: { hands: 'any' },
     offers: t => !!t.pail && loose(t) && lying(t),
-    done: (_w, _who, a) => {
+    done: (w, _who, a) => {
       const b = a.target.body!;
       b.rb.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
-      b.rb.setTranslation({ x: b.pos.x, y: b.pos.y + 0.1, z: b.pos.z }, true);
+      b.pos.y += 0.1;
+      w.put(a.target);
       b.rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
       b.rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
     },

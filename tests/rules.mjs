@@ -13,7 +13,7 @@ const f1 = n => n.toFixed(1),
   want = (w, o) => () => Object.assign(w.me.walker.want, o);
 const put = (w, e, x, z) => {
   const y = w.land.y(x, z) + e.body.half.y + (e.walker?.lift ?? 0.1);
-  e.body.rb.setTranslation({ x, y, z }, true);
+  e.body.rb.setTranslation(w.inner({ x, y, z }), true);
   e.body.rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
   e.body.pos.set(x, y, z);
   e.body.out.set(0, 0, 0);
@@ -357,7 +357,7 @@ if (mine()) {
     const x = Math.sin(i) * 40,
       z = Math.cos(i * 1.7) * 40,
       h = a.w.phys.castRay(
-        new a.w.R.Ray({ x, y: 200, z }, { x: 0, y: -1, z: 0 }),
+        a.w.ray({ x, y: 200, z }, { x: 0, y: -1, z: 0 }),
         400,
         true,
         undefined,
@@ -910,7 +910,7 @@ if (mine()) {
 // carried off somewhere at once, and left there for some seconds
 const visit = (s, x, z, secs) =>
   s.step(secs * 120, () => {
-    L.move(s.me, { x, y: s.w.land.y(x, z) + 1, z });
+    L.move(s.w, s.me, { x, y: s.w.land.y(x, z) + 1, z });
     s.me.walker.strength = 1;
     s.w.blackout = 0;
   });
@@ -967,7 +967,7 @@ if (mine()) {
     at = { x: moved.body.pos.x + 9, z: moved.body.pos.z };
   w.remove(gone);
   L.push(moved, { x: 0, z: 0 }, 0);
-  L.move(moved, { ...at, y: w.land.y(at.x, at.z) + 0.6 });
+  L.move(w, moved, { ...at, y: w.land.y(at.x, at.z) + 0.6 });
   s.step(5);
   visit(s, x + 700, 0, 3);
   visit(s, x, 0, 3);
@@ -1171,7 +1171,7 @@ if (mine()) {
     v = L.van(w, { x: 2, z: -2 });
   w.water.add({ x: 6, z: 6 }, 3);
   s.step(120);
-  L.move(me, { x: v.body.pos.x + 1.7, y: v.body.pos.y + 0.5, z: v.body.pos.z + 1 });
+  L.move(w, me, { x: v.body.pos.x + 1.7, y: v.body.pos.y + 0.5, z: v.body.pos.z + 1 });
   s.step(10);
   L.ACTIONS.enter.done(w, me, { id: 'enter', target: v });
   s.step(30);
@@ -1183,6 +1183,86 @@ if (mine()) {
     t.me.inside?.id === v.id && t.me.inside.van.driver === t.me && t.w.van === t.me.inside,
   );
   ok('and the water is all there', Math.abs(t.w.water.total() - w.water.total()) < 0.05, f1(t.w.water.total()));
+}
+
+if (mine()) {
+  // a thousand kilometres out, everything is as it was
+  const walk = x => {
+    const s = flat(42),
+      { w, me } = s;
+    visit(s, x, 0, 3);
+    const c = L.crate(w, { x: x + 3, z: 5 }),
+      from = me.body.pos.x;
+    s.step(120);
+    const at = c.body.pos.clone();
+    s.step(600, want(w, { x: 0.7071, z: 0.7071, hurry: 1 }));
+    return [me.body.pos.x - from, me.body.pos.z, me.walker.falls, c.body.pos.distanceTo(at)];
+  };
+  const [a, b] = [walk(0), walk(1_000_000)];
+  ok(
+    'a thousand kilometres out you walk just the same',
+    Math.abs(a[0] - b[0]) < 0.05 && Math.abs(a[1] - b[1]) < 0.05 && !b[2] && b[3] < 0.01,
+    `${f1(a[0])} and ${f1(b[0])} m`,
+  );
+}
+if (mine()) {
+  // over the line where physics starts counting anew, with a load, a van and a friend
+  const s = flat(43),
+    { w, me } = s;
+  visit(s, 1990, 0, 3);
+  const v = L.van(w, { x: 1995, z: 6 }),
+    e = L.stranger(w, { x: 1992, z: 3 });
+  L.take(w, me, L.crate(w, { x: 1990, z: 1 }));
+  L.stow(v, L.crate(w, { x: 1990, z: 2 }));
+  s.step(120);
+  const y = v.body.pos.y;
+  let jump = 0,
+    last = me.body.pos.x;
+  s.step(600, () => {
+    want(w, { x: 1, z: 0, hurry: 0 })();
+    jump = Math.max(jump, Math.abs(me.body.pos.x - last));
+    last = me.body.pos.x;
+  });
+  ok(
+    'nothing moves when physics counts from somewhere else',
+    w.base.x > 0 &&
+      last > 2000 &&
+      jump < 0.1 &&
+      Math.abs(v.body.pos.y - y) < 0.05 &&
+      !e.dead &&
+      e.walker.falls === 0 &&
+      me.walker.load.length === 1,
+    `${f1(last)} m, largest step ${jump.toFixed(3)}`,
+  );
+}
+
+if (mine()) {
+  // people all over the place, each on their way somewhere else
+  const s = L.world(1, 'outside'),
+    { w } = s,
+    k = shelf(),
+    all = [];
+  for (let i = 0; i < 24; i++) {
+    const e = L.stranger(w, { x: Math.sin(i * 2.4) * (20 + i * 3), z: Math.cos(i * 2.4) * (20 + i * 3) });
+    L.warmTo(w, e, w.me, 0.9);
+    all.push(e.id);
+  }
+  s.step(60);
+  k.put(w);
+  const b = L.world(k.kept(), 'again');
+  b.step(5);
+  const there = v => all.filter(id => v.w.entities.has(id) || v.w.written.has(id)).length;
+  ok('nobody is lost in a save', there(b) === 24, `${there(b)} of 24`);
+  visit(b, 700, 0, 40);
+  for (const x of [0, 700, 60, 0]) visit(b, x, 0, 3);
+  ok('nor in coming and going', there(b) === 24, `${there(b)} of 24`);
+  k.put(b.w);
+  const c = L.world(k.kept(), 'again');
+  ok('nor the second time', there(c) === 24, `${there(c)} of 24`);
+  k.put(c.w);
+  const { head, recs } = k.kept(),
+    ids = [...head.near, ...recs].map(r => r.id);
+  ok('and nobody is kept twice', new Set(ids).size === ids.length, `${ids.length} kept`);
 }
 
 await L.close();

@@ -1,6 +1,7 @@
 // What has to be kept for a world to be there tomorrow: the seed, the time, you, and whatever is no longer as the seed made it.
 import { Vector3 } from 'three';
 import type { Entity } from './parts';
+import { regionOf } from './land';
 import { at, type World } from './world';
 import { read, type Rec, untouched, write } from './records';
 import { file } from './life';
@@ -107,22 +108,28 @@ export function restore(w: World, { head, recs, water }: Kept) {
   w.land.gone = new Set(head.trees);
   if (head.van)
     w.van = { id: head.van.id, name: 'van', look: 'van', dead: true, at: new Vector3(...head.van.at) } as Entity;
+  w.rebase({ x: head.me.at[0], z: head.me.at[2] });
   w.land.keep({ x: head.me.at[0], z: head.me.at[2] }, true);
   const { inside, ...me } = head.me;
   w.me = read(w, me);
-  for (const r of [...head.near, ...recs]) file(w, r);
+  for (const r of recs) file(w, r);
   for (const [key, l] of [...water, ...Object.entries(head.pools)]) {
     const n = w.notes.get(key);
     if (n) n.water = l;
     else w.notes.set(key, { recs: [], water: l });
   }
   regions(w, 999);
+  for (const r of head.near)
+    if (w.live.has(regionOf(r.at[0]) + ',' + regionOf(r.at[2]))) {
+      const e = read(w, r); // just as they were
+      if (w.van?.id === e.id) w.van = e;
+    } else file(w, r);
   const van = inside !== undefined ? w.entities.get(inside) : null;
   if (van?.van) {
     w.me.inside = van;
     van.van.driver = w.me;
     w.me.body!.rb.setEnabled(false);
   }
-  w.dirty.clear();
-  for (const r of head.near) w.dirty.add(r.id); // they may have a row of their own by now
+  // Rows of what is real again have to go, or there would be two of it next time.
+  w.dirty = new Set([...recs, ...head.near].map(r => r.id).filter(id => !w.filed.has(id)));
 }

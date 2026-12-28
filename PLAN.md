@@ -24,7 +24,7 @@ A new property works with every action. A new action can be used by everyone. A 
 | Path finding only works in the room. Outside, people steer by feel | A crew gets stuck on rivers and buildings | The same path finding on a patch of ground around whoever asks | 3 |
 | `w.nav` also means "we are in the room" | Rules behave differently per scene | Rules never ask which scene it is | 3 |
 | A place's shape is in `places.ts` and its contents in `residents.ts` | Hard to add many, impossible to combine | One table of pieces, each with its shape, prize and contents | 4 |
-| Far away characters freeze | Nobody has a life without you | A short record that moves on by the hour | 5 |
+| Far away people only see to themselves | They never join others, get caught or come after you | More plans in `life.ts` | 5 |
 
 ## Stages
 
@@ -43,6 +43,13 @@ You start alone, on foot, on high ground, with the thing on the horizon in view 
 - One brain. Goblins move over first, so the first crew can already be mixed. Then the others.
 
 *Done when* you can light a fire, meet a stranger, win them over and send them for wood, and two strangers do it noticeably differently.
+
+### The ground it stands on (built)
+
+- The world is made around you a region at a time and put away behind you. What you never touched is made again from the seed, and only what changed is written down.
+- People far away go on living in rough strokes. How many there are does not matter.
+- The world is kept in the browser.
+- It costs the same after ten kilometres, and works the same a thousand kilometres out. `tests/scale.mjs` holds the numbers.
 
 ### 2. Heavy things
 

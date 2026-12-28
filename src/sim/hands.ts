@@ -32,7 +32,7 @@ export function drop(w: World, item: Entity, p?: Vector3, v?: Vector3) {
   b.pos.y = Math.max(b.pos.y, w.land.y(b.pos.x, b.pos.z) + b.half.y + 0.05);
   const vel = v ?? holder.body!.vel;
   b.rb.setEnabled(true);
-  b.rb.setTranslation(b.pos, true);
+  w.put(item);
   b.rb.setRotation(b.q, true);
   b.rb.setLinvel(vel, true);
   b.rb.setAngvel({ x: rnd(-2, 2), y: rnd(-2, 2), z: rnd(-2, 2) }, true);
@@ -104,7 +104,7 @@ export function leave(w: World, who: Entity) {
     spots.find(
       p =>
         !w.phys.intersectionWithShape(
-          new Vector3(p.x, Math.max(p.y, w.land.y(p.x, p.z) + 0.8), p.z),
+          w.inner({ x: p.x, y: Math.max(p.y, w.land.y(p.x, p.z) + 0.8), z: p.z }),
           b.q,
           new w.R.Cuboid(b.half.x, b.half.y, b.half.z),
           undefined,
@@ -118,7 +118,7 @@ export function leave(w: World, who: Entity) {
   who.inside = null;
   v.van!.driver = null;
   b.rb.setEnabled(true);
-  b.rb.setTranslation(b.pos, true);
+  w.put(who);
   b.rb.setLinvel(v.body!.vel, true);
   b.vel.copy(v.body!.vel);
   b.out.copy(b.vel);

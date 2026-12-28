@@ -65,6 +65,10 @@ export class Water {
     for (const c of this.from(region)) this.lose(c);
     return this.stirred.delete(region) ? pools : null;
   }
+  /** Remember what is there, even if it is nothing. */
+  stir(region: string) {
+    this.stirred.add(region);
+  }
   /** Every region near you whose water is not as the seed poured it. */
   changedPools() {
     return [...this.stirred].map((r): [string, [number, number, number][]] => [r, this.pools(r)]);

@@ -1,10 +1,10 @@
 // Words that float over things.
 import { INK } from './blocks';
-import { camera, hud, THREE } from './engine';
+import { camera, hud, scene, THREE } from './engine';
 import { at, type World } from './sim/world';
 
 export function label(p: { x: number; y: number; z: number }, lines: string[]) {
-  const v = new THREE.Vector3(p.x, p.y, p.z).project(camera);
+  const v = new THREE.Vector3(p.x, p.y, p.z).add(scene.position).project(camera);
   if (v.z > 1) return;
   const x = ((v.x + 1) / 2) * innerWidth,
     y = ((1 - v.y) / 2) * innerHeight;

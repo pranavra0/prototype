@@ -173,7 +173,7 @@ function charging(w: World, me: With<'mind'>) {
       }
     const wall =
       b.jolt.length() > 5 &&
-      w.phys.castRay(new w.R.Ray(p, { x: m.dir.x, y: 0, z: m.dir.z }), 1.6, true, w.R.QueryFilterFlags.ONLY_FIXED);
+      w.phys.castRay(w.ray(p, { x: m.dir.x, y: 0, z: m.dir.z }), 1.6, true, w.R.QueryFilterFlags.ONLY_FIXED);
     if (wall) {
       const t = w.land.boxesNear({ x: p.x + m.dir.x, z: p.z + m.dir.z }, 1.5).find(c => c.tree);
       if (t) fell(w, t.tree!, m.dir, false);

@@ -24,7 +24,11 @@ sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.normalBias = 0.04;
 Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 160 });
 const ambient = new THREE.HemisphereLight('#ffffff', '#b9bec4', 2);
-scene.add(sun, sun.target, ambient);
+scene.add(sun, sun.target, ambient, camera);
+/** Draw as if this were the middle of the world. Graphics cards count in small numbers too. */
+export function centre(p: { x: number; z: number }) {
+  scene.position.set(-p.x, 0, -p.z);
+}
 const DAY = new THREE.Color(SKY),
   NIGHT = new THREE.Color('#14171c');
 /** 1 is day, 0 is night. */
@@ -135,9 +139,10 @@ function drawBits(dt: number) {
     b.life -= dt;
   }
   bits = bits.filter(b => b.life > 0);
+  dots.position.copy(scene.position).negate();
   bits.forEach((b, i) => {
     const s = b.size * Math.min(1, b.life * 4);
-    dots.setMatrixAt(i, m4.makeScale(s, s, s).setPosition(b.p));
+    dots.setMatrixAt(i, m4.makeScale(s, s, s).setPosition(b.p.x + scene.position.x, b.p.y, b.p.z + scene.position.z));
     dots.setColorAt(i, b.color);
   });
   dots.count = bits.length;

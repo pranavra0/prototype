@@ -36,11 +36,11 @@ export function rolling(w: World, dt: number) {
       else {
         const nx = dx / d,
           nz = dz / d,
-          hv = b.rb.velocityAtPoint(h),
+          hv = b.rb.velocityAtPoint(w.inner(h)),
           wv = wb.rb.linvel(),
           away = (wv.x - hv.x) * nx + (wv.z - hv.z) * nz,
           k = clamp((d - 0.7) * 1600 + away * 160, -500, 900) * dt;
-        b.rb.applyImpulseAtPoint({ x: nx * k, y: 0, z: nz * k }, h, true);
+        b.rb.applyImpulseAtPoint({ x: nx * k, y: 0, z: nz * k }, w.inner(h), true);
         wb.rb.applyImpulse({ x: -nx * k, y: 0, z: -nz * k }, true);
       }
     }

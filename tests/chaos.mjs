@@ -86,7 +86,7 @@ function trouble() {
   } else if (r < 0.6 && !me.inside && !me.item.in && w.van) {
     const v = w.van.body.pos;
     if (me.walker.state === 'up') {
-      me.body.rb.setTranslation({ x: v.x + 2.2, y: v.y + 1.5, z: v.z }, true);
+      me.body.rb.setTranslation(w.inner({ x: v.x + 2.2, y: v.y + 1.5, z: v.z }), true);
     }
   } else if (r < 0.65 && w.van?.bed.items.includes(null)) {
     const i = L.thing(w, pick(KINDS), near);

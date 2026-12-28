@@ -7,7 +7,7 @@ import { grudge } from './grudges';
 import { drop, letGo } from './hands';
 import { knock } from './harm';
 import { RULES } from './rules';
-import { flat, local, speed, type World } from './world';
+import { flat, local, speed, type World, seat } from './world';
 
 /** One end of a pull. Without a body it does not budge. */
 interface Side {
@@ -17,7 +17,7 @@ interface Side {
 
 /** Whoever or whatever takes the strain for this: the one holding it, or the vehicle they sit in. */
 export function bearer(e: Entity): Entity {
-  for (let o = e.inside ?? e.item?.in; o; o = e.inside ?? e.item?.in) e = o;
+  for (let o = seat(e) ?? e.item?.in; o; o = seat(e) ?? e.item?.in) e = o;
   return e;
 }
 
@@ -78,7 +78,7 @@ export function gripping(w: World, dt: number) {
       p = who.body!.pos,
       d = Math.hypot(at.x - p.x, at.z - p.z) || 1e-3;
     if (
-      who.inside ||
+      seat(who) ||
       who.item?.in ||
       s.state !== 'up' ||
       t.item?.in ||

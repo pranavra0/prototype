@@ -189,10 +189,10 @@ if (mine()) {
   v.body.out.set(12, 0, 0);
   v.body.rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
   s.step(1);
-  ok('a crash throws cargo off', v.bed.items.filter(Boolean).length < 6, `${v.bed.items.filter(Boolean).length} left`);
+  ok('a crash throws cargo off', L.cargo(v).filter(Boolean).length < 6, `${L.cargo(v).filter(Boolean).length} left`);
   L.leave(w, me);
   s.step(120);
-  ok('you can get out', !me.inside && me.walker.state === 'up' && me.body.pos.distanceTo(v.body.pos) < 5);
+  ok('you can get out', !L.seat(me) && me.walker.state === 'up' && me.body.pos.distanceTo(v.body.pos) < 5);
 }
 if (mine()) {
   // fire and cold
@@ -457,9 +457,7 @@ if (mine()) {
   ].map(([x, z]) => fire(w, x, z));
   s.step(30);
   const at0 = logs.map(l => l.body.pos.clone());
-  me.inside = v;
-  v.van.driver = me;
-  me.body.rb.setEnabled(false);
+  L.sit(v, me);
   s.step(5 * 120, () => {
     v.van.input.go = 1;
   });
@@ -469,8 +467,7 @@ if (mine()) {
   for (const x of [-0.6, 0, 0.6]) fire(w, x, 40);
   const c = L.wood(w, { x: 50, z: 50 });
   L.stow(v, c);
-  v.van.driver = null;
-  me.inside = null;
+  L.leave(w, me);
   put(w, me, 10, 0);
   s.step(8 * 120);
   ok(
@@ -1177,7 +1174,7 @@ if (mine()) {
   t.step(30);
   ok(
     'saved in the van, you wake up in it',
-    t.me.inside?.id === v.id && t.me.inside.van.driver === t.me && t.w.van === t.me.inside,
+    L.seat(t.me)?.id === v.id && L.driver(t.w.van) === t.me && t.w.van === L.seat(t.me),
   );
   ok('and the water is all there', Math.abs(t.w.water.total() - w.water.total()) < 0.05, f1(t.w.water.total()));
 }
@@ -1431,6 +1428,109 @@ if (mine()) {
   const b = L.world(kept.kept(), 'again'),
     q = b.w.with('rope').find(e => e.rope.b);
   ok('a knot is still tied when you come back', !!q && b.w.entities.get(q.rope.a.id)?.look === 'crate');
+}
+
+if (mine()) {
+  // three vehicles, one set of rules
+  const run = kind => {
+    const s = flat(80),
+      { w, me } = s,
+      v = L.vehicle(w, kind, { x: 0, z: 2 });
+    put(w, me, 0, 0);
+    L.sit(v, me);
+    s.step(120);
+    const y = v.body.pos.y;
+    s.step(480, () => Object.assign(v.van.input, { go: 1, turn: 0 }));
+    return { y, v: L.speed(v), up: L.tilt(v) < 0.4 };
+  };
+  const [van, bike, hauler] = ['van', 'bike', 'hauler'].map(run);
+  ok(
+    'all three float and stay upright',
+    [van, bike, hauler].every(r => r.up && r.y > 0.6),
+    `${f1(van.y)} ${f1(bike.y)} ${f1(hauler.y)}`,
+  );
+  ok(
+    'small is quick, big is slow',
+    bike.v > van.v * 1.2 && van.v > hauler.v * 1.2,
+    `${f1(bike.v)} ${f1(van.v)} ${f1(hauler.v)}`,
+  );
+}
+const pal = (w, x, z) => {
+  const p = L.stranger(w, { x, z }, undefined, 1);
+  L.warmTo(w, p, w.me, 1);
+  L.join(w, p, w.me);
+  return p;
+};
+if (mine()) {
+  // riding along, and being driven
+  const s = flat(81),
+    { w, me } = s,
+    v = w.van;
+  put(w, v, 0, 4);
+  const [a, b] = [pal(w, 3, 0), pal(w, -3, 0)];
+  s.step(60);
+  put(w, me, 1.4, 5);
+  s.step(5);
+  L.start(w, me, 'enter', v);
+  ok('you take the wheel', L.driver(v) === me);
+  s.step(8 * 120);
+  ok(
+    'and those with you get in as well',
+    L.seat(a) === v && L.seat(b) === v,
+    `${a.agent.task?.say} ${b.agent.task?.say}`,
+  );
+  s.step(6 * 120, () => Object.assign(v.van.input, { go: 1, turn: 0 }));
+  ok('they stay in on the way', L.seat(a) === v && v.body.pos.distanceTo(me.body.pos) < 3);
+  s.step(5 * 120, () => Object.assign(v.van.input, { go: 0, turn: 0 }));
+  L.leave(w, me);
+  s.step(6 * 120);
+  ok('and get out when you do', !L.seat(a) && !L.seat(b));
+  // the other way round
+  L.send(w, me, a, { target: v, tree: null, point: v.body.pos });
+  s.step(10 * 120);
+  ok('someone sent to it gets behind the wheel', L.driver(v) === a, a.agent.task?.say);
+  put(w, me, v.body.pos.x + 2.5, v.body.pos.z);
+  s.step(5);
+  for (const p of L.doors(v)) if (L.flat(p, me.body.pos) > 0) put(w, me, p.x, p.z);
+  s.step(5);
+  L.start(w, me, 'enter', v);
+  ok('you can sit next to them', L.seat(me) === v && L.driver(v) === a);
+  const to = { x: v.body.pos.x + 60, z: v.body.pos.z + 20 };
+  v.van.fuel = 1;
+  L.send(w, me, a, { target: null, tree: null, point: to });
+  s.step(20 * 120);
+  ok('and they drive where you say', L.flat(v.body.pos, to) < 8 && L.seat(me) === v, f1(L.flat(v.body.pos, to)));
+  L.leave(w, me);
+  put(w, me, to.x - 50, to.z);
+  L.call(w, me);
+  s.step(3);
+  put(w, me, v.body.pos.x - 20, v.body.pos.z);
+  L.call(w, me);
+  s.step(12 * 120);
+  ok('called, they bring it', L.flat(v.body.pos, me.body.pos) < 12, f1(L.flat(v.body.pos, me.body.pos)));
+}
+if (mine()) {
+  // a person at the wheel of something heavy, and a rope
+  const s = flat(82),
+    { w, me } = s,
+    h = L.hauler(w, { x: 0, z: 10 }),
+    v = w.van;
+  put(w, v, 0, 0);
+  put(w, me, 9, 5);
+  h.van.fuel = 1;
+  const p = pal(w, 4, 8);
+  L.sit(h, p);
+  roped(w, end(h, { x: 0, y: 0, z: -3.2 }), end(v, { x: 0, y: 0, z: 2.1 }));
+  L.send(w, me, p, { target: null, tree: null, point: { x: 0, z: 40 } });
+  s.step(20 * 120);
+  ok('a hauler tows a van that is switched off', v.body.pos.z > 15, f1(v.body.pos.z));
+  // a plank over a hole is a floor like any other
+  const b = L.beam(w, { x: 30, z: 0 });
+  s.step(60);
+  put(w, me, b.body.pos.x, b.body.pos.z);
+  me.body.rb.setTranslation(w.inner({ x: b.body.pos.x, y: 1.4, z: b.body.pos.z }), true);
+  s.step(120, want(w, { x: 0, z: 0 }));
+  ok('a beam can be stood on', me.walker.grounded && me.body.pos.y > 0.9, me.body.pos.y.toFixed(2));
 }
 
 await L.close();

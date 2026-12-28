@@ -146,7 +146,7 @@ export class World {
   /** No longer real, with everything it has. It is written down, or not worth it. */
   forget(e: Entity) {
     this.free(e);
-    for (const i of [...(e.walker?.load ?? []), ...(e.bed?.items ?? []), e.van?.driver]) if (i) this.forget(i);
+    for (const i of [...(e.walker?.load ?? []), ...(e.bed?.items ?? [])]) if (i) this.forget(i);
     this.discard(e);
   }
   private discard(e: Entity) {
@@ -249,7 +249,19 @@ export class World {
 
 const UP = new Vector3(0, 1, 0);
 
-export const at = (e: Entity): Vector3 => (e.inside ? e.inside.body!.pos : e.body ? e.body.pos : e.at!);
+export const at = (e: Entity): Vector3 => (e.body ? e.body.pos : e.at!);
+
+const firstSeat = (v: Entity) => v.bed!.slots.length - v.van!.seats;
+
+/** The vehicle someone sits in. Seats are the last places in it. */
+export const seat = (e: Entity | null | undefined): Entity | null => {
+  const v = e?.item?.in;
+  return v?.van && e!.item!.slot >= firstSeat(v) ? v : null;
+};
+export const riders = (v: Entity) => (v.van ? v.bed!.items.slice(firstSeat(v)) : []);
+export const cargo = (v: Entity) => (v.van ? v.bed!.items.slice(0, firstSeat(v)) : v.bed!.items);
+/** Whoever has the first seat drives. */
+export const driver = (v: Entity | null | undefined) => (v?.van && riders(v)[0]) || null;
 
 export const flat = (a: P2, b: P2) => Math.hypot(a.x - b.x, a.z - b.z);
 

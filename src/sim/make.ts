@@ -2,7 +2,7 @@
 import { Vector3, Quaternion } from 'three';
 import { rnd } from '../math';
 import type { P2, Body, Item, ItemKind, Temper, Walker, MonsterState, Mind, Agent, Entity, With } from './parts';
-import { RULES } from './rules';
+import { type V3, type Vehicle, type VehicleKind, RULES, VEHICLES } from './rules';
 import { type World, yawQ } from './world';
 
 export function body(
@@ -195,7 +195,6 @@ export function person(w: World, name: string, p: P2, size = 1) {
     }),
     walker: walker({ lift, walk: RULES.walk * size ** 0.4, run: RULES.run * size ** 0.4, strength: size }),
     item: item('living'),
-    inside: null,
   });
 }
 
@@ -266,29 +265,34 @@ export function stranger(w: World, p: P2, home: P2 = p, size = rnd(0, 1) < 0.3 ?
   return e;
 }
 
-export const HALF = new Vector3(1.05, 0.22, 2.1);
-
-export const SLOTS: [number, number, number][] = [
-  [-0.5, 0, -0.35],
-  [0.5, 0, -0.35],
-  [-0.5, 0, -1.05],
-  [0.5, 0, -1.05],
-  [-0.5, 0, -1.75],
-  [0.5, 0, -1.75],
-];
-
-export function van(w: World, p: P2, yaw = 0) {
-  const b = body(w, { x: p.x, y: w.land.y(p.x, p.z) + 0.6, z: p.z }, HALF.clone(), 620, { yaw, friction: 0.9 });
-  const cab = w.R.ColliderDesc.cuboid(1.05, 0.62, 0.95).setTranslation(0, 0.84, 1.1).setMass(60).setFriction(0.5);
-  w.phys.createCollider(cab, b.rb);
-  for (const x of [-1, 1])
-    w.phys.createCollider(w.R.ColliderDesc.cuboid(0.05, 0.2, 1.1).setTranslation(x, 0.42, -0.95).setMass(5), b.rb);
-  b.mass = 690;
-  return w.add('van', 'van', {
+/** The van, or anything else that floats: they differ only in their numbers. */
+export function vehicle(w: World, kind: VehicleKind, p: P2, yaw = 0) {
+  const V: Vehicle = VEHICLES[kind],
+    [x, y, z] = V.half,
+    extra = (V.cab ? 60 : 0) + (V.sides ? 10 : 0),
+    b = body(w, { x: p.x, y: w.land.y(p.x, p.z) + 0.6, z: p.z }, new Vector3(x, y, z), V.mass - extra, {
+      yaw,
+      friction: 0.9,
+    }),
+    part = (half: V3, at: V3, mass: number) =>
+      w.R.ColliderDesc.cuboid(...half)
+        .setTranslation(...at)
+        .setMass(mass);
+  let back = z;
+  if (V.cab) {
+    w.phys.createCollider(part(V.cab.half, V.cab.at, 60).setFriction(0.5), b.rb);
+    back = (V.cab.at[2] - V.cab.half[2] + z) / 2;
+  }
+  if (V.sides)
+    for (const s of [-1, 1])
+      w.phys.createCollider(part([0.05, 0.2, back], [s * (x - 0.05), y + 0.2, back - z], 5), b.rb);
+  b.mass = V.mass;
+  const slots = [...V.slots, ...V.seats];
+  return w.add(kind, kind, {
     body: b,
-    bed: { slots: SLOTS, items: SLOTS.map(() => null), hold: 5 },
+    bed: { slots, items: slots.map(() => null), hold: V.hold },
     van: {
-      driver: null,
+      seats: V.seats.length,
       fuel: 0.35,
       charge: 1,
       near: true,
@@ -298,6 +302,10 @@ export function van(w: World, p: P2, yaw = 0) {
     },
   });
 }
+
+export const van = (w: World, p: P2, yaw = 0) => vehicle(w, 'van', p, yaw),
+  bike = (w: World, p: P2, yaw = 0) => vehicle(w, 'bike', p, yaw),
+  hauler = (w: World, p: P2, yaw = 0) => vehicle(w, 'hauler', p, yaw);
 
 export const mind = (kind: Mind['kind'], state: MonsterState = 'idle'): Mind => ({
   kind,
@@ -335,7 +343,6 @@ const beast = (
     item: item('living'),
     mind: mind(name),
     agent: self,
-    inside: null,
   });
 };
 
@@ -366,7 +373,6 @@ export function goblin(w: World, p: P2, home: P2 = p) {
     walker: s,
     item: item('living'),
     agent: agent(home, { sight: 32, likes: 'food', fears: 'fire' }),
-    inside: null,
   });
 }
 

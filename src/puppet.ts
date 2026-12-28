@@ -5,7 +5,7 @@ import { mat as mark, THREE } from './engine';
 import { angleDiff, clamp, damp } from './math';
 import { gait } from './sim/walking';
 import type { Entity } from './sim/parts';
-import { at, leanQ, yawQ, type World } from './sim/world';
+import { at, leanQ, yawQ, type World, seat } from './sim/world';
 import { part, type Model } from './blocks';
 
 /** Wobbles past its target and settles. stiff: how fast. loose: 0 no overshoot, 1 rings for ages. */
@@ -140,7 +140,7 @@ export function creature(e: Entity): Model {
         k = M.zest * (0.75 + s.temper.haste * 0.6 - s.temper.care * 0.2),
         floor = up && s.grounded,
         step = gait(s.phase),
-        air = up && !s.grounded && !e.inside,
+        air = up && !s.grounded && !seat(e),
         load = s.load.length,
         l = Math.hypot(s.lean.x, s.lean.z),
         hot = !!e.stuff?.burning;
@@ -151,7 +151,7 @@ export function creature(e: Entity): Model {
         hop = 0;
         hopV = 0;
       }
-      const low = s.want.careful && up && !e.inside;
+      const low = s.want.careful && up && !seat(e);
       let goal = low ? 0.76 : m?.state === 'roar' ? 0.74 + Math.sin(w.t * 45) * 0.04 : 1;
       if (air) goal = 1 + clamp(Math.abs(b.vel.y) * 0.013, 0, 0.11);
       if (hot) goal += Math.sin(w.t * 38) * 0.07;
@@ -166,18 +166,19 @@ export function creature(e: Entity): Model {
       body.scale.set(fat, y, fat);
       swing = Math.max(0, swing - dt * 5);
       const lunge = Math.sin(swing * Math.PI) * 0.38;
-      if (e.inside) {
+      const ride = seat(e);
+      if (ride) {
         // sat in the van: thrown about by it
-        const q = e.inside.body!;
+        const q = ride.body!;
         body.position.set(0, foot + 0.12 + hop * 0.4 + Math.abs(Math.sin(w.t * 9)) * 0.02 * Math.min(1, v / 6), 0);
         const o = new THREE.Vector3(q.jolt.x, 0, q.jolt.z);
         lx.v -= o.x * 0.4;
         lz.v -= o.z * 0.4;
-        const turn = e.inside.van!.input.turn;
+        const turn = ride.van!.input.turn;
         root.quaternion
           .copy(q.q)
           .multiply(
-            leanQ(clamp(lx.to(turn * 0.2, dt), -0.4, 0.4), clamp(lz.to(e.inside.van!.throttle * -0.1, dt), -0.4, 0.4)),
+            leanQ(clamp(lx.to(turn * 0.2, dt), -0.4, 0.4), clamp(lz.to(ride.van!.throttle * -0.1, dt), -0.4, 0.4)),
           );
       } else if (up) {
         const tw = twist.to(0, dt);
@@ -202,7 +203,7 @@ export function creature(e: Entity): Model {
         glanceY = (Math.random() - 0.5) * 1.2;
       }
       if (w.t > blinkAt) blinkAt = w.t + (Math.random() < 0.2 ? 0.25 : 1.5 + Math.random() * 3.5);
-      let gx = v > 1 && !e.inside ? glance * 0.35 : glance,
+      let gx = v > 1 && !seat(e) ? glance * 0.35 : glance,
         gy = air ? clamp(b.vel.y * 0.15, -1, 1) : low ? -0.4 : glanceY * 0.5;
       const o = s.gaze,
         p = at(e);

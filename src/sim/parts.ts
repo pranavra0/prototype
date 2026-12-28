@@ -25,7 +25,18 @@ export type ItemKind = 'wood' | 'fuel' | 'food' | 'crate' | 'bucket' | 'mop' | '
 
 /** Which model it is drawn with, and which line of MATTER it follows. */
 export type Look =
-  Exclude<ItemKind, 'living'> | MonsterKind | 'person' | 'goblin' | 'van' | 'cart' | 'blaze' | 'trunk' | 'wet' | 'zone';
+  | Exclude<ItemKind, 'living'>
+  | MonsterKind
+  | 'person'
+  | 'goblin'
+  | 'van'
+  | 'bike'
+  | 'hauler'
+  | 'cart'
+  | 'blaze'
+  | 'trunk'
+  | 'wet'
+  | 'zone';
 
 export type ActionId =
   | 'pickup'
@@ -147,7 +158,7 @@ export interface Rope {
 }
 
 export interface Van {
-  driver: Entity | null;
+  seats: number; // how many of the places in it are seats. The first one drives
   fuel: number;
   charge: number;
   near: boolean;
@@ -282,7 +293,6 @@ export interface Entity {
   mind?: Mind;
   agent?: Agent;
   reserved?: { by: Entity; until: number };
-  inside?: Entity | null; // the van someone is sitting in
 }
 
 export type With<K extends keyof Entity> = Entity & Required<Pick<Entity, K>>;

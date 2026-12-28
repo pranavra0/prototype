@@ -1,13 +1,13 @@
 // One step of the world: the clock, what is awake, and the order the rules run in.
 import { RULES } from './rules';
 import { rnd } from '../math';
-import { type World, at, flat } from './world';
+import { type World, at, flat, seat } from './world';
 import { camps, firedBy, fireNear } from './fire';
 import { crew, part, trusts, warmTo } from './bonds';
 import { gripping, ropes } from './links';
 import { heat } from './heat';
 import { drop, letGo, leave } from './hands';
-import { carried, cargo } from './carried';
+import { carried, riding } from './carried';
 import { impacts } from './harm';
 import { walking } from './walking';
 import { feelings } from './senses';
@@ -23,7 +23,7 @@ import { driving } from './driving';
 function read(w: World) {
   for (const e of w.with('body')) {
     const b = e.body;
-    if (e.inside || e.item?.in || e.rope?.b) continue; // moved by whoever has them
+    if (e.item?.in || e.rope?.b) continue; // moved by whoever has them
     b.pos0.copy(b.pos);
     b.q0.copy(b.q);
     b.pos.copy(b.rb.translation() as any);
@@ -86,7 +86,7 @@ function living(w: World, dt: number) {
   }
   if (before < RULES.night && w.clock >= RULES.night) w.emit('say', { text: 'Night' });
   const p = at(w.me),
-    warm = fireNear(w, p, 4.5, w.me) && !w.me.inside;
+    warm = fireNear(w, p, 4.5, w.me) && !seat(w.me);
   if (w.blackout > 0) {
     w.blackout -= dt;
     if (w.blackout <= 0) {
@@ -132,7 +132,7 @@ function living(w: World, dt: number) {
     if (boss && (boss.dead || flat(at(e), at(boss)) > RULES.parted)) part(w, e, 'lost you');
   }
   if (warm) s.strength = Math.min(1, s.strength + dt * 0.02);
-  else if (w.night) s.strength -= dt * RULES.cold * (w.me.inside ? 0.5 : 1);
+  else if (w.night) s.strength -= dt * RULES.cold * (seat(w.me) ? 0.5 : 1);
   else s.strength = Math.min(1, s.strength + dt * 0.004);
   if (s.strength <= 0) {
     s.strength = 0;
@@ -167,9 +167,9 @@ export function update(w: World, dt: number, control?: () => void) {
   feelings(w);
   living(w, dt);
   carried(w);
-  cargo(w);
+  riding(w);
   for (const e of w.with('body'))
-    if (!e.item?.in && !e.inside && !e.dead && !e.rope?.b) {
+    if (!e.item?.in && !e.dead && !e.rope?.b) {
       const v = e.body.rb.linvel();
       e.body.out.set(v.x, v.y - RULES.gravity * dt, v.z);
     }

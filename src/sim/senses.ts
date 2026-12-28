@@ -2,7 +2,7 @@
 import { Vector3 } from 'three';
 import { rnd, clamp } from '../math';
 import type { Entity } from './parts';
-import { type World, at, flat, facing } from './world';
+import { type World, at, flat, facing, seat } from './world';
 import { fireNear } from './fire';
 
 const VIEW: Record<string, { r: number; cone: number }> = {
@@ -18,9 +18,8 @@ export function sees(w: World, me: Entity, o: Entity) {
     b = at(o),
     V = VIEW[me.mind!.kind],
     d = a.distanceTo(b),
-    lit = !!o.inside || !!fireNear(w, b, 5) || !!o.stuff?.burning;
-  const r =
-      V.r * (o.walker?.want.careful && !o.inside ? 0.45 : 1) * (w.night && !lit ? 0.65 : 1) * (o.inside ? 1.4 : 1),
+    lit = !!seat(o) || !!fireNear(w, b, 5) || !!o.stuff?.burning;
+  const r = V.r * (o.walker?.want.careful && !seat(o) ? 0.45 : 1) * (w.night && !lit ? 0.65 : 1) * (seat(o) ? 1.4 : 1),
     f = facing(me);
   if (d > r || (((b.x - a.x) * f.x + (b.z - a.z) * f.z) / (d || 1) < V.cone && d > 1.6)) return 0;
   const from = new Vector3(a.x, a.y + me.body!.half.y * 0.7, a.z),
@@ -58,7 +57,7 @@ export function feelings(w: World) {
       if (near < 0.25) continue;
       s.gaze = new Vector3(n.p.x, w.land.y(n.p.x, n.p.z) + 0.4, n.p.z);
       s.gazeUntil = w.t + 1.3;
-      if (near > 0.55 && n.r > 12.5 && !e.inside && n.by !== e.inside) {
+      if (near > 0.55 && n.r > 12.5 && !seat(e) && n.by !== seat(e)) {
         w.emit('startled', { who: e, hard: Math.min(2, n.r / 20) });
         if (e.agent && !s.acting) e.agent.freeze = w.t + rnd(0.2, 0.6) * (0.4 + s.temper.care);
       } // the careful ones stop for a moment

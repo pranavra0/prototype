@@ -3,8 +3,8 @@
 import { shove } from './harm';
 import { rnd } from '../math';
 import type { Acting, ActionId, Entity, P2, Wish, With } from './parts';
-import { type World, at, flat, speed, local, loadOf } from './world';
-import { drop, footloose, inHands, nearestHitch, wriggle } from './hands';
+import { type World, at, flat, speed, local, loadOf, driver, seat } from './world';
+import { drop, leave, footloose, inHands, nearestHitch, wriggle } from './hands';
 import { RULES } from './rules';
 import { trusts, warmTo } from './bonds';
 import { grudge } from './grudges';
@@ -14,7 +14,8 @@ import { knot } from './links';
 import { type Me, place, taken } from './planning';
 import { options } from './wants';
 import { habit } from './monsters';
-import { ACTIONS, reachOf, start, interrupt } from './actions';
+import { driveTo } from './driving';
+import { ACTIONS, doors, reachOf, start, interrupt } from './actions';
 
 export function look(w: World, me: Me) {
   const { seen } = me.agent,
@@ -131,12 +132,39 @@ function upThere(w: World, me: Me, by: Entity, dt: number) {
     if (s.out <= 0) footloose(me);
     return;
   }
+  if (seat(me)) {
+    aboard(w, me, by);
+    return;
+  }
   if (w.t < A.next) return;
   A.next = w.t + rnd(0.5, 1.1);
   if (by.walker && !trusts(me, by)) {
     grudge(w, me, by, 0.25, 'carrying them off');
     wriggle(w, me);
-  } else if (by.bed && speed(by) < 1 && !(A.boss?.inside === by)) drop(w, me, local(by, by.body!.half.x + 0.6, 0.6, 0));
+  } else if (by.bed && speed(by) < 1 && !(seat(A.boss) === by)) drop(w, me, local(by, by.body!.half.x + 0.6, 0.6, 0));
+}
+/** In a seat. Whoever drives goes where they are sent, or after whoever they follow. The rest get out when that one does. */
+function aboard(w: World, me: Me, v: Entity) {
+  const A = me.agent,
+    { boss, order: o } = A,
+    drives = driver(v) === me,
+    there = o?.target ? at(o.target) : o?.point;
+  if (v.stuff!.burning || !boss || (o?.tree && flat(o.point, at(v)) < 9)) {
+    leave(w, me);
+    return;
+  }
+  if (o && there && o.target !== v) {
+    // somewhere to go. If there is something to do there, they get out and do it
+    const near = o.target ? 4 + Math.max(o.target.body?.half.x ?? 0, o.target.body?.half.z ?? 0) : 2.5;
+    if (!drives || (driveTo(w, me, there, near) && o.target && speed(v) < 1.5)) leave(w, me);
+    return;
+  }
+  if (o || seat(boss) === v) {
+    if (drives) Object.assign(v.van!.input, { go: 0, turn: 0, up: false });
+    return;
+  }
+  if (drives) driveTo(w, me, at(boss), 8);
+  else if (speed(v) < 1 && !(driver(v)?.agent?.boss === boss)) leave(w, me);
 }
 /** Down again. They get on with whatever is there, if they are on speaking terms with whoever threw them. */
 function landed(w: World, me: Me, by: Entity) {
@@ -154,7 +182,7 @@ function landed(w: World, me: Me, by: Entity) {
     best = 2.6;
   for (const e of w.with('body')) {
     const d = flat(e.body.pos, p);
-    if (e === me || e === by || e.item?.in || e.inside || e.agent?.boss === by || d >= best) continue;
+    if (e === me || e === by || e.item?.in || e.agent?.boss === by || d >= best) continue;
     best = d;
     target = e;
   }
@@ -298,6 +326,7 @@ function standFor(w: World, me: Me, id: ActionId, target: Entity, point: P2 | nu
     const h = nearestHitch(me, target);
     return local(target, h.x * 1.35, h.y, h.z * 1.35);
   }
-  if (id === 'load' && target.van) return local(target, 0, 0, -2.9);
+  if (id === 'load' && target.van) return local(target, 0, 0, -target.body!.half.z - 0.8);
+  if (id === 'enter') return doors(target).sort((a, b) => flat(a, me.body.pos) - flat(b, me.body.pos))[0];
   return point ?? place(me, target);
 }

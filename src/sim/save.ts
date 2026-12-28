@@ -1,5 +1,7 @@
 // What has to be kept for a world to be there tomorrow: the seed, the time, you, and whatever is no longer as the seed made it.
 import { Vector3 } from 'three';
+import { sit } from './hands';
+import type { VehicleKind } from './rules';
 import type { Entity } from './parts';
 import { regionOf } from './land';
 import { at, type World } from './world';
@@ -8,7 +10,7 @@ import { file } from './life';
 import { regions } from './regions';
 
 /** Goes up when the seed starts making something else, or records change shape. Older worlds start over. */
-export const VERSION = 2;
+export const VERSION = 3;
 
 /** Kept as one row. Everything near you is in it, so it is written every time. */
 export interface Head {
@@ -19,7 +21,7 @@ export interface Head {
   days: number;
   next: number;
   me: Rec;
-  van: { id: number; at: [number, number, number] } | null;
+  van: { id: number; look: VehicleKind; at: [number, number, number] } | null;
   found: string[];
   trees: string[];
   gone: number[];
@@ -47,7 +49,7 @@ export function save(w: World): Save {
   const near: Rec[] = [],
     gone = new Set(w.gone);
   for (const e of w.entities.values()) {
-    if (e === w.me || !e.body || e.item?.in || e.inside || e.mind?.visitor || untouched(w, e)) continue;
+    if (e === w.me || !e.body || e.item?.in || e.mind?.visitor || untouched(w, e)) continue;
     if (e.trunk)
       for (const k of [-1, 0, 1])
         near.push({
@@ -81,7 +83,7 @@ export function save(w: World): Save {
       days: w.days,
       next: w.next,
       me: write(w, w.me),
-      van: w.van && { id: w.van.id, at: three(at(w.van)) },
+      van: w.van && { id: w.van.id, look: w.van.look as VehicleKind, at: three(at(w.van)) },
       found: [...w.found],
       trees: [...w.land.gone],
       gone: [...gone],
@@ -107,10 +109,16 @@ export function restore(w: World, { head, recs, water }: Kept) {
   w.gone = new Set(head.gone);
   w.land.gone = new Set(head.trees);
   if (head.van)
-    w.van = { id: head.van.id, name: 'van', look: 'van', dead: true, at: new Vector3(...head.van.at) } as Entity;
+    w.van = {
+      id: head.van.id,
+      name: head.van.look,
+      look: head.van.look,
+      dead: true,
+      at: new Vector3(...head.van.at),
+    } as Entity;
   w.rebase({ x: head.me.at[0], z: head.me.at[2] });
   w.land.keep({ x: head.me.at[0], z: head.me.at[2] }, true);
-  const { inside, ...me } = head.me;
+  const { inside, seat: n, ...me } = head.me;
   w.me = read(w, me);
   for (const r of recs) file(w, r);
   for (const [key, l] of [...water, ...Object.entries(head.pools)]) {
@@ -125,11 +133,7 @@ export function restore(w: World, { head, recs, water }: Kept) {
       if (w.van?.id === e.id) w.van = e;
     } else file(w, r);
   const van = inside !== undefined ? w.entities.get(inside) : null;
-  if (van?.van) {
-    w.me.inside = van;
-    van.van.driver = w.me;
-    w.me.body!.rb.setEnabled(false);
-  }
+  if (van?.van) sit(van, w.me, n);
   // Rows of what is real again have to go, or there would be two of it next time.
   w.dirty = new Set([...recs, ...head.near].map(r => r.id).filter(id => !w.filed.has(id)));
 }

@@ -35,18 +35,17 @@ for (let i = 0; i < min * 7200; i++) {
   }
   step(1, () => {
     const o = i % 30 === 0 ? L.available(w, me, L.facing(me), 'E')[0] : null;
-    if (van && !me.inside && !s.load.length) {
+    if (van && !L.seat(me) && !s.load.length) {
       if (i % 1200 === 0) {
         {
-          me.inside = w.van;
-          w.van.van.driver = me;
+          L.sit(w.van, me);
           me.body.rb.setEnabled(false);
         }
       }
-    } else if (!van && me.inside) L.leave(w, me);
+    } else if (!van && L.seat(me)) L.leave(w, me);
     else if (o && o.id === 'pickup' && !van) L.start(w, me, o.id, o.target);
     else if (van && s.load.length) L.drop(w, s.load[0]);
-    if (me.inside) {
+    if (L.seat(me)) {
       const f = new L.w3(0, 0, 1).applyQuaternion(w.van.body.q);
       Object.assign(w.van.van.input, { go: 1, turn: Math.sin(a - Math.atan2(f.x, f.z)), up: i % 900 < 120 });
       if (w.van.van.fuel < 0.05) w.van.van.fuel = 0.5;

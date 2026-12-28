@@ -40,7 +40,7 @@ interface Stride {
 
 export function walking(w: World, dt: number) {
   for (const e of w.with('walker')) {
-    if (e.inside || e.item?.in) continue;
+    if (e.item?.in) continue;
     e.walker.t += dt;
     const step = footing(w, e);
     if (e.walker.state !== 'up') e.walker.bob = 0;
@@ -63,7 +63,7 @@ export function walking(w: World, dt: number) {
 }
 
 /** Something that could be stood on from there. */
-const under = (o: Entity, p: Vector3) => !o.item?.in && !o.inside && flat(o.body!.pos, p) < o.body!.half.length() + 0.4;
+const under = (o: Entity, p: Vector3) => !o.item?.in && flat(o.body!.pos, p) < o.body!.half.length() + 0.4;
 
 /** What is under the feet, and whether they are on it. */
 function footing(w: World, e: With<'walker'>): Stride {

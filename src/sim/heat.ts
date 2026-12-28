@@ -4,7 +4,7 @@ import { Vector3 } from 'three';
 import { rnd, clamp } from '../math';
 import type { Entity, With } from './parts';
 import { BURNT, COOKED, MATTER, stuff } from './matter';
-import { type World, at, flat, speed } from './world';
+import { type World, at, flat, speed, seat } from './world';
 import { light, putOut, burning } from './fire';
 import { push, knock, hurt, open, fell } from './harm';
 import { nearestOn } from './links';
@@ -27,7 +27,7 @@ function gap(a: Entity, b: Entity) {
 function touching(a: Entity, b: Entity) {
   const x = a.body,
     y = b.body;
-  if (!x || !y || a.inside || b.inside) return false;
+  if (!x || !y || seat(a) || seat(b)) return false;
   const skin = RULES.heatContact,
     reach = x.half.length() + y.half.length() + skin;
   return (
@@ -81,7 +81,7 @@ function soak(w: World, e: With<'stuff'>, h: number) {
   const s = e.stuff,
     p = at(e),
     foot = p.y - (e.body?.half.y ?? 0) - (e.walker?.lift ?? 0);
-  const dry = e.item?.in || e.inside || e.tree || foot > w.land.y(p.x, p.z) + 0.3,
+  const dry = e.item?.in || e.tree || foot > w.land.y(p.x, p.z) + 0.3,
     floor = dry ? 0 : w.water.at(p);
   s.wet = Math.max(floor, s.wet - h * 0.012);
   if (s.burning) {
@@ -188,7 +188,7 @@ export function explode(w: World, e: Entity, power: number) {
   w.noise(p, 65, null);
   w.emit('boom', { at: p });
   for (const o of w.with('body')) {
-    if (o === e || o.inside || o.dead) continue;
+    if (o === e || seat(o) || o.dead) continue;
     const d = at(o).distanceTo(p) - (o.van ? 1.5 : 0),
       k = 1 - Math.max(0, d) / r;
     if (k <= 0) continue;
@@ -209,7 +209,7 @@ export function explode(w: World, e: Entity, power: number) {
 /** Moving air: pushes light things about, and blows small fires out if it is strong enough. */
 export function wind(w: World, from: Vector3, r: number, power: number, dt: number, by: Entity) {
   for (const o of w.with('body')) {
-    if (o === by || o.inside || o.item?.in || o.body.pos.y > from.y + 0.5 || from.y - o.body.pos.y > 7) continue;
+    if (o === by || o.item?.in || o.body.pos.y > from.y + 0.5 || from.y - o.body.pos.y > 7) continue;
     const dx = o.body.pos.x - from.x,
       dz = o.body.pos.z - from.z,
       d = Math.hypot(dx, dz) || 0.1,

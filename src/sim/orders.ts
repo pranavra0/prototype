@@ -1,7 +1,7 @@
 // Call and send. Whoever gives an order only says who and where. What to do there is up to the target, and how is up to them.
 import type { Entity, P2, P3 } from './parts';
 import { RULES } from './rules';
-import { type World, at, flat, carriedBy } from './world';
+import { type World, at, flat, carriedBy, seat, driver } from './world';
 import { crew, join, trusts } from './bonds';
 import { drop, inHands } from './hands';
 import { interrupt } from './actions';
@@ -26,7 +26,7 @@ export function call(w: World, who: Entity, one: Entity | null = null) {
     e.walker!.gaze = at(who).clone();
     e.walker!.gazeUntil = w.t + 1.5;
     if (!trusts(e, who)) continue;
-    if (e.item?.in?.bed) drop(w, e);
+    if (e.item?.in?.bed && !seat(e)) drop(w, e);
     interrupt(w, e);
     join(w, e, who);
     came.push(e);
@@ -41,6 +41,7 @@ export function ready(w: World, boss: Entity, aim: Aim): Entity | null {
         !e.agent.order &&
         e.walker!.state === 'up' &&
         !carriedBy(e) &&
+        (!seat(e) || driver(seat(e)) === e) &&
         e !== aim.target &&
         flat(at(e), at(boss)) < HEARD,
     ),
@@ -64,14 +65,17 @@ export function send(w: World, boss: Entity, e: Entity, aim: Aim) {
 
 /** What someone would do there, in a word or two. */
 export function job(e: Entity, { target: t, tree }: Aim) {
+  const v = seat(e);
+  if (v && t !== v && !tree) return t ? `drive to the ${t.name}` : 'drive there';
   if (tree) return 'knock it down';
   if (!t) return 'stay there';
   if (t.stuff?.burning && !(t.stuff.kindling && t.item)) return 'put it out';
   if (t.stuff?.burning) return 'feed the fire';
   if (t.walker) return inHands(e)?.item ? `give it to ${t.name}` : `hit ${t.name}`;
   if (inHands(e)?.rope && !(t.item && canLift(e, t))) return `tie rope to the ${t.name}`;
-  if (t.van || t.bed)
-    return inHands(e)?.item ? `load the ${t.name}` : t.cart ? 'bring the cart' : `wait by the ${t.name}`;
+  if (t.van && !inHands(e)?.item)
+    return driver(t) || t.grips?.length ? `help with the ${t.name}` : `get in the ${t.name}`;
+  if (t.bed) return inHands(e)?.item ? `load the ${t.name}` : 'bring the cart';
   return t.item ? (canLift(e, t) ? `fetch the ${t.name}` : `help with the ${t.name}`) : 'stay there';
 }
 
@@ -91,7 +95,7 @@ export function aimAt(w: World, who: Entity, from: P3, dir: P3, range = 45): Aim
   let target: Entity | null = null,
     best = 0.09; // about five degrees
   for (const e of w.entities.values()) {
-    if (e === who || !e.body || e.item?.in || e.inside || e.trunk || e.agent?.boss === who) continue;
+    if (e === who || !e.body || e.item?.in || e.trunk || e.agent?.boss === who) continue;
     const d = { x: e.body.pos.x - from.x, y: e.body.pos.y - from.y, z: e.body.pos.z - from.z },
       along = d.x * dir.x + d.y * dir.y + d.z * dir.z;
     if (along < 1 || along > far + 1.5) continue;

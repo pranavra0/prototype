@@ -12,7 +12,7 @@ import { again, outside, room } from './sim/scenes';
 import { Storage } from './storage';
 import { update } from './sim/update';
 import type { Entity } from './sim/parts';
-import { at, flat, speed, type World } from './sim/world';
+import { at, flat, speed, type World, carriedBy, driver, seat } from './sim/world';
 import { label, thoughts } from './labels';
 import { View } from './view';
 
@@ -41,17 +41,15 @@ function control() {
   first = second = null;
   aim = next = null;
   if (w.blackout > 0) return;
-  if (me.item!.in) {
+  if (carriedBy(me)) {
     // on somebody's head
     if (pressed('Space')) wriggle(w, me);
     return;
   }
   company(me);
-  if (me.inside) {
-    const v = me.inside.van!.input;
-    v.go = -a.y;
-    v.turn = -a.x;
-    v.up = held('Space');
+  const ride = seat(me);
+  if (ride) {
+    if (driver(ride) === me) Object.assign(ride.van!.input, { go: -a.y, turn: -a.x, up: held('Space') });
     i.x = i.z = 0;
     i.careful = false;
     if (pressed('KeyE')) leave(w, me);
@@ -89,9 +87,11 @@ function company(me: Entity) {
     calling = -1;
     call(w, me, one);
   }
-  if (me.inside || !crew(w, me).length) return;
+  const ride = seat(me),
+    by = driver(ride);
+  if (ride ? by?.agent?.boss !== me : !crew(w, me).length) return; // from the next seat you say where to
   aim = aimAt(w, me, camera.position, dir);
-  next = aim && ready(w, me, aim);
+  next = aim && (ride ? by : ready(w, me, aim));
   const again = held('KeyG') && w.t - sentAt > 0.35;
   if (aim && next && (pressed('KeyG') || again)) {
     sentAt = w.t;
@@ -116,7 +116,7 @@ const ball = new RAPIER.Ball(0.2),
   noTurn = { x: 0, y: 0, z: 0, w: 1 };
 function moveCamera(dt: number) {
   const { dx, dy } = takeLook(),
-    inside = w.me.inside;
+    inside = seat(w.me);
   cam.yaw -= dx * 0.0024;
   cam.pitch = clamp(cam.pitch + dy * 0.0022, -0.5, 1.4);
   if (pressed('WheelUp')) cam.dist = Math.max(3, cam.dist * 0.88);
@@ -203,7 +203,7 @@ launch({
       if (name === 'say') say(d.text);
       if (name === 'passedOut') say('You passed out', 5);
       if (name === 'woke') say('That was not a crate');
-      if (name === 'lost' && w.me.inside) say('Cargo fell off', 2);
+      if (name === 'lost' && seat(w.me)) say('Cargo fell off', 2);
       if (name === 'won' && d.to === w.me) say(`${d.who.name} likes you. Hold R to call`);
       if (name === 'joined' && d.to === w.me) say(`${d.who.name} comes along`, 2);
       if (name === 'parted' && d.from === w.me) say(`${d.who.name} went their own way: ${d.why}`);
@@ -226,7 +226,7 @@ launch({
       c = w.clock,
       H = innerHeight,
       W = innerWidth,
-      van = me.inside?.van,
+      van = seat(me)?.van,
       lines: string[] = [];
     if (showing) thoughts(w);
     link.parentElement!.style.display = captured() ? 'none' : '';
@@ -244,7 +244,7 @@ launch({
       if (t !== first?.target && t !== second?.target)
         label({ x: p.x, y: p.y + (t?.body?.half.y ?? 0) + 0.4, z: p.z }, [`G  ${next.name}: ${job(next, aim)}`]);
     }
-    if (captured() && !me.inside) {
+    if (captured() && !seat(me)) {
       hud.fillStyle = 'rgba(34,37,44,.5)';
       hud.fillRect(W / 2 - 2, H / 2 - 2, 4, 4);
     }
@@ -281,7 +281,7 @@ launch({
         'right',
       );
     const d = w.van ? flat(at(w.van), at(me)) : 0;
-    if (!me.inside && d > 25) box(`van ${Math.round(d)} m`, W - 20, 48, 'right');
+    if (!seat(me) && d > 25) box(`${w.van!.name} ${Math.round(d)} m`, W - 20, 48, 'right');
     const mine = crew(w, me);
     if (mine.length)
       box(
@@ -295,7 +295,7 @@ launch({
     box(
       !captured()
         ? 'Click to start. WASD move, Shift run, right mouse careful, Space jump, left mouse throw or shove, E, F, Q put down, R call, G send, T thoughts'
-        : me.inside
+        : seat(me)
           ? 'WASD drive   Space burst   E get out   T thoughts'
           : 'Shift run   right mouse careful   left mouse throw or shove   Q put down   R call (hold: everyone)   G send   T thoughts',
       20,

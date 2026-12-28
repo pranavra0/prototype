@@ -1,5 +1,6 @@
 // Things on paper. What is far away is kept as a short note of what it is and what happened to it, and made real again from that.
 import { Quaternion } from 'three';
+import { seat, riders } from './world';
 import type { Agent, End, Entity, ItemKind, Look, Mind, P2, P3, Temper } from './parts';
 import type { World } from './world';
 import type { Plan } from './life';
@@ -29,6 +30,7 @@ export interface Rec {
   bed?: (Rec | null)[];
   rope?: { a: End; b?: End; long: number }; // what it is tied to
   tied?: boolean; // on a rope, and going nowhere
+  seat?: number;
   inside?: number; // the id of what they sit in
   size?: number;
   walker?: {
@@ -104,12 +106,15 @@ export function write(w: World, e: Entity): Rec {
   if (s && s.left !== s.lasts) r.left = r2(s.left);
   if (s?.done) r.done = r2(s.done);
   if (s && s.wet > 0.01) r.wet = r2(s.wet);
-  if (e.bed?.items.some(i => i)) r.bed = e.bed.items.map(i => i && write(w, i));
+  if (e.bed?.items.some(i => i)) r.bed = e.bed.items.map(i => (i && i !== w.me ? write(w, i) : null));
   if (k && w.with('rope').some(o => o.rope.a && o.rope.b && (o.rope.a.id === e.id || o.rope.b.id === e.id)))
     r.tied = true;
   if (e.rope?.a) r.rope = { a: knotted(e.rope.a), long: r2(e.rope.long) };
   if (e.rope?.b) r.rope!.b = knotted(e.rope.b);
-  if (e.inside) r.inside = e.inside.id;
+  if (seat(e)) {
+    r.inside = seat(e)!.id;
+    r.seat = riders(seat(e)!).indexOf(e);
+  }
   if (k && m?.kind !== 'mimic') {
     if (e.look === 'person') r.size = Math.round((e.body!.half.y / 0.42) * 1e6) / 1e6;
     if (k.load.length) r.load = k.load.map(i => write(w, i));
@@ -140,7 +145,9 @@ function body(w: World, r: Rec): Entity {
     case 'goblin':
       return make.goblin(w, p);
     case 'van':
-      return make.van(w, p);
+    case 'bike':
+    case 'hauler':
+      return make.vehicle(w, r.look, p);
     case 'cart':
       return make.cart(w, p);
     case 'bucket':

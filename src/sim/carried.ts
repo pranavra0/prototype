@@ -1,7 +1,7 @@
 // What is held goes where its holder goes: on a back, at the side, or in the bed of something with wheels or lifters.
 import { Vector3, Quaternion } from 'three';
 import { rnd } from '../math';
-import { type World, yawQ, leanQ, local } from './world';
+import { type World, yawQ, leanQ, local, seat, cargo, driver } from './world';
 import { drop } from './hands';
 import { fell } from './harm';
 import { ACTIONS } from './actions';
@@ -13,7 +13,7 @@ export function carried(w: World) {
       h = e.body!.half;
     let y = -h.y * 0.35,
       over = h.y + 0.06;
-    if (e.inside) continue;
+    if (seat(e)) continue;
     s.load.forEach((i, n) => {
       const b = i.body!;
       b.pos0.copy(b.pos);
@@ -65,13 +65,13 @@ export function carried(w: World) {
 }
 
 /** Cargo rides in the bed, until something stops the van harder than the straps can take. */
-export function cargo(w: World) {
+export function riding(w: World) {
   for (const e of w.with('bed')) {
     const b = e.body!,
       hard = b.jolt.length();
     if (hard > 3) {
       w.emit('crash', { who: e, hard });
-      w.noise(b.pos, 12 + hard * 2, e.van?.driver ?? null);
+      w.noise(b.pos, 12 + hard * 2, driver(e));
       const v = Math.hypot(b.out.x, b.out.z) || 1,
         d = { x: b.out.x / v, z: b.out.z / v };
       if (v > 4)
@@ -79,7 +79,7 @@ export function cargo(w: World) {
           if (t.tree) fell(w, t.tree, d, false);
     }
     const over = new Vector3(0, 1, 0).applyQuaternion(b.q).y < 0.35;
-    for (const c of [...e.bed!.items])
+    for (const c of [...cargo(e)])
       if (c && (over || (hard > e.bed.hold && rnd(0, 1) < (hard - 1.5) / 6))) {
         drop(w, c, c.body!.pos.clone().add(new Vector3(0, 0.4, 0)), new Vector3(b.out.x * 0.8, 3.5, b.out.z * 0.8));
         w.emit('lost', { item: c });
@@ -90,6 +90,13 @@ export function cargo(w: World) {
         [x, y, z] = e.bed.slots[n];
       o.pos0.copy(o.pos);
       o.q0.copy(o.q);
+      if (seat(c)) {
+        o.pos.copy(local(e, x, y, z));
+        o.q.copy(b.q);
+        o.vel.copy(b.vel);
+        c.walker!.yaw = Math.atan2(2 * (b.q.x * b.q.z + b.q.w * b.q.y), 1 - 2 * (b.q.x ** 2 + b.q.y ** 2));
+        return;
+      }
       o.pos.copy(local(e, x, y + b.half.y + 0.03 + o.half.y, z));
       o.q.copy(b.q);
       if (c.walker) {
@@ -98,12 +105,5 @@ export function cargo(w: World) {
         c.walker.q.copy(b.q);
       }
     });
-    if (e.van?.driver) {
-      const d = e.van.driver.body!;
-      d.pos0.copy(d.pos);
-      d.pos.copy(local(e, 0, 0.92, 1.1));
-      d.vel.copy(b.vel);
-      e.van.driver.walker!.yaw = Math.atan2(2 * (b.q.x * b.q.z + b.q.w * b.q.y), 1 - 2 * (b.q.x ** 2 + b.q.y ** 2));
-    }
   }
 }

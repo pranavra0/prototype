@@ -1,7 +1,8 @@
 // Getting from one place to another, round walls, drops and other people.
+import { Vector3 } from 'three';
 import { rnd, angleDiff } from '../math';
 import type { P2, Entity } from './parts';
-import { type World, flat, speed } from './world';
+import { type World, flat, local, speed, seat } from './world';
 import { route } from './route';
 
 /** Heads for a point, round walls and away from drops. */
@@ -44,7 +45,7 @@ export function go(w: World, me: Entity, to: P2, hurry: number, near = 0.5, mind
   }
   if (w.t >= m.next) {
     m.next = w.t + rnd(0.18, 0.28);
-    const via = wayRound(w, me, to, d),
+    const via = past(w, me, wayRound(w, me, to, d)),
       straight = Math.atan2(via.x - b.pos.x, via.z - b.pos.z),
       was = Math.atan2(m.x, m.z);
     const lying = w
@@ -97,6 +98,53 @@ export function go(w: World, me: Entity, to: P2, hurry: number, near = 0.5, mind
   return false;
 }
 
+/** Round the corner of anything big that stands in between, rather than up against its side. */
+function past(w: World, me: Entity, to: P2): P2 {
+  const p = me.body!.pos,
+    r = me.body!.half.x;
+  for (const o of w.near(p, 7)) {
+    if (!o.van || me.item!.in || o === me.walker!.towing) continue;
+    const { half } = o.body!,
+      turn = o.body!.q.clone().invert(),
+      here = p.clone().sub(o.body!.pos).applyQuaternion(turn),
+      there = new Vector3(to.x, o.body!.pos.y, to.z).sub(o.body!.pos).applyQuaternion(turn),
+      X = half.x + r * 0.6,
+      Z = half.z + r * 0.6;
+    if (Math.abs(here.y) > half.y + 1.5 || (Math.abs(there.x) < X && Math.abs(there.z) < Z)) continue;
+    const through = (a: Vector3, b: Vector3) => {
+      let from = 0,
+        until = 1;
+      for (const [s, e, H] of [
+        [a.x, b.x, X],
+        [a.z, b.z, Z],
+      ]) {
+        const v = e - s;
+        if (Math.abs(v) < 1e-6) {
+          if (Math.abs(s) >= H) return false;
+          continue;
+        }
+        from = Math.max(from, Math.min((-H - s) / v, (H - s) / v));
+        until = Math.min(until, Math.max((-H - s) / v, (H - s) / v));
+      }
+      return from < until;
+    };
+    if (!through(here, there)) continue;
+    let best = to,
+      least = 1e9;
+    for (const x of [-1, 1])
+      for (const z of [-1, 1]) {
+        const c = new Vector3(x * (half.x + r + 0.3), 0, z * (half.z + r + 0.3)),
+          far = flat(here, c) + flat(c, there) + (through(here, c) ? 50 : 0) + (flat(here, c) < 0.35 ? 9 : 0);
+        if (far < least) {
+          least = far;
+          best = local(o, c.x, 0, c.z);
+        }
+      }
+    return best;
+  }
+  return to;
+}
+
 /** No closer for a while: something is in the way. Look for the way round it, and follow that for a time. */
 function wayRound(w: World, me: Entity, to: P2, d: number): P2 {
   const m = me.walker!.legs,
@@ -124,7 +172,7 @@ function keepRight(w: World, me: Entity) {
   const i = me.walker!.want,
     p = me.body!.pos;
   for (const o of w.near(p, 0.8 + me.body!.half.x + me.walker!.temper.care * 0.7)) {
-    if (o === me || !o.walker || o.inside) continue;
+    if (o === me || !o.walker || seat(o)) continue;
     const dx = o.body!.pos.x - p.x,
       dz = o.body!.pos.z - p.z,
       d = Math.hypot(dx, dz),

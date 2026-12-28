@@ -13,6 +13,8 @@ export const MATTER: Partial<Record<Look, Matter>> & { tree: Matter } = {
   slab: { catches: 99, lasts: 0, size: 0, slow: 9 },
   cart: { catches: 1, lasts: 25, size: 1.5, slow: 5 },
   van: { catches: 1.1, lasts: 12, size: 1.6, slow: 2.5 },
+  bike: { catches: 1, lasts: 8, size: 0.8, slow: 1.5 },
+  hauler: { catches: 1.3, lasts: 20, size: 2.2, slow: 4 },
   tree: { catches: 0.8, lasts: 24, size: 2.4, slow: 4 },
   trunk: { catches: 0.8, lasts: 60, size: 1.8, slow: 4 },
   person: { catches: 1.5, lasts: 6, size: 0.8, slow: 1.1 },

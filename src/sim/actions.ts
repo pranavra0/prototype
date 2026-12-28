@@ -3,9 +3,9 @@
 import { BURNT, COOKED } from './matter';
 import { Vector3, Quaternion } from 'three';
 import type { P2, ActionId, Acting, Entity } from './parts';
-import { type World, at, flat, yawQ, leanQ, local, tilt, carriedBy } from './world';
+import { type World, at, flat, yawQ, leanQ, local, tilt, seat, cargo, carriedBy, riders } from './world';
 import { light } from './fire';
-import { canLift, inHands, take, drop, stow, nearestHitch, grab, letGo } from './hands';
+import { canLift, inHands, take, drop, sit, stow, nearestHitch, grab, letGo } from './hands';
 import { knot, loosen, peg, surface, tie } from './links';
 import { trusts, warmTo } from './bonds';
 import { grudge } from './grudges';
@@ -57,7 +57,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     range: 0.95,
     dur: 0,
     need: { hands: 'room' },
-    offers: t => !!t.item && !!t.body && !t.inside && !held(t) && !t.rope?.b,
+    offers: t => !!t.item && !!t.body && !seat(t) && !held(t) && !t.rope?.b,
     done: (w, who, a) => {
       const from = a.target.item!.in;
       take(w, who, a.target);
@@ -92,7 +92,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     range: 1.15,
     dur: 0,
     need: { hands: 'full' },
-    offers: t => !!t.bed && t.bed.items.includes(null),
+    offers: t => !!t.bed && cargo(t).includes(null),
     fits: (_t, h) => !!h.item && !h.tool,
     done: (w, who, a) => {
       const i = who.walker!.load.at(-1)!;
@@ -108,18 +108,15 @@ export const ACTIONS: Record<ActionId, Action> = {
     range: 1,
     dur: 0,
     need: { hands: 'any' },
-    offers: (t, w, who) => !!t.van && !t.van.driver && who === w.me,
+    offers: t => riders(t).includes(null),
     done: (w, who, a) => {
-      a.target.touched = true;
       while (who.walker!.load.length) {
         const i = who.walker!.load.at(-1)!;
         drop(w, i);
         if (!i.tool) stow(a.target, i);
       }
-      who.inside = a.target;
-      a.target.van!.driver = who;
+      sit(a.target, who);
       if (who === w.me) w.van = a.target;
-      who.body!.rb.setEnabled(false);
       w.noise(at(who), 14, who);
     },
   },
@@ -133,7 +130,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     offers: (t, _w, who) =>
       !!t.body &&
       !t.trunk &&
-      !t.inside &&
+      !seat(t) &&
       !t.item?.in &&
       (!!t.cart || (!!who && !canLift(who, t))) &&
       (!t.walker || t.walker.state === 'down') &&
@@ -157,7 +154,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     range: 1.1,
     dur: 0.4,
     need: { hands: 'full', tool: t => !!t.rope },
-    offers: (t, _w, who) => !!t.body && !t.rope && !t.trunk && !t.inside && !(t.item?.in && t.item.in === who),
+    offers: (t, _w, who) => !!t.body && !t.rope && !t.trunk && !seat(t) && !(t.item?.in && t.item.in === who),
     fits: (t, h) => h.rope!.a?.id !== t.id,
     done: (w, who, a) => {
       const { target: t } = a,
@@ -434,6 +431,12 @@ function eaten(w: World, who: Entity, food: Entity) {
   w.emit('pleased', { who });
 }
 
+/** Beside the seat of the driver. */
+export const doors = (v: Entity) => {
+  const n = v.bed!.slots.length - v.van!.seats;
+  return [-1, 1].map(s => local(v, s * (v.body!.half.x + 0.25), 0, v.bed!.slots[n][2] + 0.2));
+};
+
 /** Metres between the actor and the near edge of the target, for this action. */
 export function reachOf(w: World, who: Entity, id: ActionId, t: Entity) {
   const me = who.body!.pos;
@@ -442,13 +445,14 @@ export function reachOf(w: World, who: Entity, id: ActionId, t: Entity) {
     const h = nearestHitch(who, t);
     return flat(me, local(t, h.x, h.y, h.z));
   }
-  if (id === 'enter') return Math.min(...[-1.3, 1.3].map(x => flat(me, local(t, x, 0, 1.3))));
-  if (t.van && id === 'load')
+  if (id === 'enter') return Math.min(...doors(t).map(p => flat(me, p)));
+  if (t.van && id === 'load') {
+    const { x, z } = t.body!.half;
     return Math.min(
-      flat(me, local(t, 0, 0, -2.6)),
-      flat(me, local(t, -1.3, 0, -1.1)),
-      flat(me, local(t, 1.3, 0, -1.1)),
+      flat(me, local(t, 0, 0, -z - 0.5)),
+      ...[-1, 1].map(s => flat(me, local(t, s * (x + 0.25), 0, -z * 0.52))),
     );
+  }
   const h = t.body?.half;
   if (!h) return flat(me, at(t));
   if (h.x < 0.5 && h.z < 0.5) return flat(me, at(t)) - Math.min(h.x, h.z);
@@ -461,11 +465,13 @@ export function blocked(w: World, who: Entity, id: ActionId, t: Entity): string 
   const a = ACTIONS[id],
     s = who.walker!,
     h = s.load.at(-1) ?? (id === 'release' ? s.towing : null);
-  if (who.inside || s.state !== 'up' || carriedBy(who)) return 'not on their feet';
+  if (who.item?.in || s.state !== 'up') return 'not on their feet';
   if (t.dead || !a.offers(t, w, who)) return 'not possible now';
   if (a.need.hands === 'room' && (s.load.length >= s.carry || s.towing)) return 'hands are full';
   if (a.need.hands === 'full' && !h) return 'nothing in hand';
   if (id === 'pickup' && !canLift(who, t)) return 'too heavy';
+  if (id === 'enter' && (who.body!.half.x > 0.6 || s.towing))
+    return who.body!.half.x > 0.6 ? 'too big' : 'hands are full';
   if (id === 'untie' && knot(w, t, who.body!.pos)?.end.id === who.id) return 'cannot reach the knot';
   if (id === 'grab' && (s.towing || s.load.length)) return 'hands are full';
   if (a.need.tool && !a.need.tool(h!)) return 'wrong tool';
@@ -534,7 +540,7 @@ export function available(w: World, who: Entity, look: P2, key?: string): Offer[
   const out: (Offer & { d: number })[] = [],
     p = who.body!.pos,
     top = inHands(who);
-  if (who.inside || carriedBy(who)) return [];
+  if (who.item?.in) return [];
   for (const t of w.entities.values()) {
     if (
       t === who ||
@@ -552,7 +558,7 @@ export function available(w: World, who: Entity, look: P2, key?: string): Offer[
       if (
         id === 'pickup' &&
         t.item!.in &&
-        ((top && t.item!.in.bed && !top.tool) || t !== t.item!.in.bed!.items.filter(Boolean).at(-1))
+        ((top && t.item!.in.bed && !top.tool) || t !== cargo(t.item!.in).filter(Boolean).at(-1))
       )
         continue; // off a van or cart: the last one first
       const living = id === 'pickup' && t.walker ? (t.walker.out > 0 ? 0 : 0.6) : 0; // things first, then people

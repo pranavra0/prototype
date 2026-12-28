@@ -3,7 +3,7 @@ import { BURNT } from './matter';
 import { Vector3 } from 'three';
 import { rnd, clamp } from '../math';
 import type { P2, Mind, Temper, Wish, Entity } from './parts';
-import { type World, at, flat, local, tilt } from './world';
+import { type World, at, flat, local, tilt, seat, driver, riders, speed } from './world';
 import { burning, fireNear } from './fire';
 import { inHands } from './hands';
 import { type Me, type Step, place, known, taken, shunned, first, nearest, openFloor, berth } from './planning';
@@ -124,6 +124,9 @@ function ordered(m: Mull) {
     d = flat(p, here),
     settled = w.camps.some(c => flat(c.p, p) < 9),
     room = settled ? 11 : 3.5; // round a fire they do as they please
+  const ride = seat(boss);
+  if (ride && riders(ride).includes(null) && speed(ride) < 2 && d < 14)
+    wish(m, 'ride', 1.3 + temper.obey * 0.5, first(w, me, 'enter', ride), 'go along', true);
   if (d < room) return;
   const a = me.id * 2.4,
     r = 1.1 + me.body.half.x * 1.8 + (me.id % 3) * 0.6; // the big ones further out
@@ -140,6 +143,7 @@ function ordered(m: Mull) {
 /** The target decides the job. True once there is nothing left to do. */
 function doTo(m: Mull, o: Order, t: Entity, value: number): boolean {
   const { w, me, here, held, temper } = m,
+    boss = me.agent.boss!,
     run = temper.haste > 0.6;
   if (t.dead) return true;
   if (t.stuff?.burning && !(t.stuff.kindling && t.item)) {
@@ -154,7 +158,7 @@ function doTo(m: Mull, o: Order, t: Entity, value: number): boolean {
       wish(m, 'order', value, first(w, me, 'give', t), `give it to ${t.name}`);
       return false;
     }
-    if (o.had || t.walker.out > 0 || t.inside || t.item?.in) return true;
+    if (o.had || t.walker.out > 0 || t.item?.in) return true;
     if (t.walker.state === 'up') hitOut(m, 'order', value, t, `hit ${t.name}`);
     else stay(m, { ...o, point: beside(at(t), here, 2) }, value);
     return false;
@@ -171,6 +175,15 @@ function doTo(m: Mull, o: Order, t: Entity, value: number): boolean {
     o.had = true;
     wish(m, 'order', value, first(w, me, 'load', t), 'load it up');
     return false;
+  }
+  if (t.van) {
+    // Get in. Once someone is at the wheel, or you have hold of it, it wants pulling
+    const by = driver(t);
+    if (t.grips?.includes(boss) || (by && seat(boss) !== t)) return haul(m, o, t, value);
+    if (riders(t).includes(null)) {
+      wish(m, 'order', value, first(w, me, 'enter', t), `get in the ${t.name}`);
+      return false;
+    }
   }
   if (t.bed || !t.item) return o.had || stay(m, { ...o, point: beside(at(t), here, 3) }, value);
   return fetch(m, o, t, value, run);
@@ -314,7 +327,7 @@ function strangers(m: Mull) {
   const { w, me, here, temper, held } = m;
   if (temper.shy <= 0) return;
   for (const o of w.near(here, 1.6 + temper.shy * 2.4)) {
-    if (o === me || !o.walker || o.mind || o.look === me.look || o.inside || o.item?.in || likes(me, o) > 0.3) continue;
+    if (o === me || !o.walker || o.mind || o.look === me.look || o.item?.in || likes(me, o) > 0.3) continue;
     if (o.agent?.boss && o.agent.boss === me.agent.boss) continue;
     if (o.walker.load.some(i => i.item && !i.walker) || flat(at(o), here) > 1.6 + temper.shy * 2.4) continue;
     goThere(
@@ -381,7 +394,7 @@ function grudges(m: Mull) {
       mood.delete(id);
       continue;
     }
-    if (cross <= 0.4 || o.inside || (o.walker.state !== 'up' && o !== m.held) || flat(at(o), here) >= 14) continue;
+    if (cross <= 0.4 || seat(o) || (o.walker.state !== 'up' && o !== m.held) || flat(at(o), here) >= 14) continue;
     if (o === m.held) {
       hitOut(m, 'toss' + id, 9, o, `throw ${o.name}`);
       continue;
@@ -618,7 +631,7 @@ function somewhere(w: World, me: Me): P2 {
       o =>
         o !== me &&
         ((o.agent && (!o.mind || o.agent.boss)) || o === w.me) &&
-        !o.inside &&
+        !seat(o) &&
         (me.walker.mood.get(o.id) ?? 0) < 0.3 &&
         flat(at(o), me.agent.home) < 20,
     );

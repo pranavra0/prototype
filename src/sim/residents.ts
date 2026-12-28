@@ -2,7 +2,23 @@
 import type { P2 } from './parts';
 import type { World } from './world';
 import { CHUNK, regionOf } from './land';
-import { wood, fuel, food, crate, bucket, cart, van, stranger, guard, brute, goblin, mimic } from './make';
+import {
+  wood,
+  fuel,
+  food,
+  crate,
+  bucket,
+  cart,
+  vehicle,
+  rope,
+  beam,
+  slab,
+  stranger,
+  guard,
+  brute,
+  goblin,
+  mimic,
+} from './make';
 import { type Place, placesNear } from './places';
 
 const ROAM = 70; // metres between people out on their own, more or less
@@ -40,6 +56,7 @@ function fill(w: World, p: Place, poured: boolean) {
     const a = h(n) * 6.283;
     return { x: p.x + Math.sin(a) * d, z: p.z + Math.cos(a) * d };
   };
+  const floats = (q: P2) => vehicle(w, h(39) < 0.45 ? 'van' : h(39) < 0.75 ? 'bike' : 'hauler', q, h(38) * 6);
   const loot = (n: number, d: number, traps: number) => {
     for (let i = 0; i < n; i++) {
       const q = spot(d + h(i + 40), i * 7 + 1);
@@ -52,7 +69,9 @@ function fill(w: World, p: Place, poured: boolean) {
     const a = spot(6.5, 90);
     fuel(w, a);
     loot(3, 7.5, 0.3);
-    if (h(36) < 0.5) van(w, spot(12, 37), h(38) * 6);
+    if (h(36) < 0.5) floats(spot(12, 37));
+    for (let i = 0; i < 1 + h(41) * 2; i++) (h(42 + i) < 0.6 ? beam : slab)(w, spot(10, i * 9 + 44)); // fallen off the ruins
+    if (h(43) < 0.6) rope(w, spot(6, 45));
     if (far > 0.4) brute(w, spot(20, 95));
   }
   if (p.kind === 'stash') loot(2 + Math.floor(h(3) * 3), 2, 0.3);
@@ -75,7 +94,9 @@ function fill(w: World, p: Place, poured: boolean) {
   if (p.kind === 'shelter') {
     for (let i = 0; i < 3; i++) wood(w, spot(1.3, i + 9));
     food(w, spot(0.8, 30));
-    if (h(36) < 0.6) van(w, spot(7, 37), h(38) * 6);
+    if (h(36) < 0.6) floats(spot(7, 37));
+    rope(w, spot(1.8, 45));
+    if (h(41) < 0.5) beam(w, spot(4.5, 46));
     if (h(31) < 0.6) for (let i = 0; i < 2; i++) stranger(w, spot(3.8, 33 + i), { x: p.x, z: p.z + 5 });
   }
   if (p.kind === 'pool') {

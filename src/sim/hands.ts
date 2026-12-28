@@ -4,7 +4,7 @@ import { rnd } from '../math';
 import type { Entity } from './parts';
 import { surface } from './links';
 import { RULES } from './rules';
-import { flat, local, type World } from './world';
+import { cargo, flat, local, riders, seat, type World } from './world';
 
 /** Anyone can pick up what is light enough for them. Whether it is alive does not come into it. */
 export const canLift = (who: Entity, t: Entity) => t.body!.mass <= who.body!.mass * RULES.lift;
@@ -42,9 +42,19 @@ export function drop(w: World, item: Entity, p?: Vector3, v?: Vector3) {
   b.jolt.set(0, 0, 0);
 }
 
-export function stow(v: Entity, item: Entity) {
-  const n = v.bed!.items.indexOf(null);
+/** Into the back of something, if there is room. */
+export const stow = (v: Entity, item: Entity) => put(v, item, cargo(v).indexOf(null));
+
+/** Into the first seat that is free, or a certain one. */
+export function sit(v: Entity, who: Entity, n = riders(v).indexOf(null)) {
+  if (!put(v, who, n < 0 ? n : n + cargo(v).length)) return false;
+  who.body!.pos.copy(v.body!.pos);
+  return true;
+}
+
+function put(v: Entity, item: Entity, n: number) {
   if (n < 0) return false;
+  v.touched = true;
   v.bed!.items[n] = item;
   item.item!.in = v;
   item.item!.slot = n;
@@ -118,10 +128,14 @@ export function letGo(who: Entity) {
 }
 
 export function leave(w: World, who: Entity) {
-  const v = who.inside;
+  const v = seat(who);
   if (!v) return;
   const b = who.body!,
-    spots = [local(v, -1.7, 0, 1.2), local(v, 1.7, 0, 1.2), local(v, 0, 0, -3.1), local(v, 0, 2.2, 0)];
+    h = v.body!.half,
+    door = v.bed!.slots[who.item!.slot][2],
+    x = h.x + b.half.x + 0.35,
+    spots = [local(v, -x, 0, door), local(v, x, 0, door), local(v, 0, 0, -h.z - 1), local(v, 0, 2.2, 0)];
+  if (v.bed!.slots[who.item!.slot][0] > 0) spots.unshift(spots.splice(1, 1)[0]); // their own side first
   const free =
     spots.find(
       p =>
@@ -135,15 +149,8 @@ export function leave(w: World, who: Entity) {
           v.body!.rb,
         ),
     ) ?? spots[3];
-  b.pos.set(free.x, Math.max(free.y, w.land.y(free.x, free.z) + b.half.y + 0.3), free.z);
+  b.q.identity();
+  drop(w, who, free.setY(Math.max(free.y, w.land.y(free.x, free.z) + b.half.y + 0.3)));
   b.pos0.copy(b.pos);
-  who.inside = null;
-  v.van!.driver = null;
-  b.rb.setEnabled(true);
-  w.put(who);
-  b.rb.setLinvel(v.body!.vel, true);
-  b.vel.copy(v.body!.vel);
-  b.out.copy(b.vel);
-  b.jolt.set(0, 0, 0);
   who.walker!.yaw = Math.atan2(v.body!.pos.x - b.pos.x, v.body!.pos.z - b.pos.z) + Math.PI;
 }

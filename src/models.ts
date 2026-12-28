@@ -5,13 +5,105 @@ import { burst, mat, scene, THREE } from './engine';
 import { clamp, damp } from './math';
 import { creature } from './puppet';
 import type { Entity, Look } from './sim/parts';
-import { RULES } from './sim/rules';
-import type { World } from './sim/world';
+import { RULES, VEHICLES, type Vehicle, type VehicleKind } from './sim/rules';
+import { driver, type World } from './sim/world';
 
 /** Shared by every van and always there: when the number of lights changes, everything on screen has to be prepared again. */
 const beam = new THREE.SpotLight('#fff3d6', 0, 60, 0.55, 0.5, 1.2);
 let beamOf = 0;
 scene.add(beam, beam.target);
+
+/** Anything that floats: a box with a cab or without, from its numbers. */
+const floats = (kind: VehicleKind) => (): Model => {
+  const root = new THREE.Group(),
+    box = new THREE.Group(),
+    { half, cab, sides, color: c }: Vehicle = VEHICLES[kind],
+    [X, Y, Z] = half;
+  root.add(box);
+  part(box, c, [0, 0, 0], [X * 2, Y * 2, Z * 2]);
+  const top = cab ? cab.at[1] + cab.half[1] + 0.16 : Y,
+    loose = [part(box, INK, [0, 0.05, -Z - 0.04], [0.6 * X, 0.16, 0.05])]; // bits that rattle
+  let back = Z;
+  if (cab) {
+    const [, , z] = cab.at,
+      d = cab.half[2];
+    part(box, c, [0, Y + 0.2, z], [X * 2, 0.42, d * 2]);
+    part(box, c, [0, top, z], [X * 2, 0.12, d * 2]); // the cab is open, so you can see who is driving
+    for (const x of [-X + 0.07, X - 0.07])
+      for (const k of [-1, 1]) part(box, c, [x, (top + Y + 0.4) / 2, z + k * (d - 0.07)], [0.12, top - Y - 0.4, 0.12]);
+    loose.push(part(box, INK, [0.7, top + 0.12, z - 0.5], [0.3, 0.12, 0.4]));
+    back = (z - d + Z) / 2;
+  } else {
+    part(box, INK, [0, Y + 0.08, -0.2], [X * 1.3, 0.16, 1.1]); // a long saddle, and something to hold on to
+    part(box, c, [0, Y + 0.35, Z * 0.62], [0.12, 0.7, 0.12]);
+    loose.push(part(box, INK, [0, Y + 0.72, Z * 0.6], [X * 2.4, 0.09, 0.09]));
+  }
+  if (sides) for (const x of [-X + 0.03, X - 0.03]) part(box, c, [x, Y + 0.2, back - Z], [0.1, 0.4, back * 2]);
+  const rest = loose.map(l => l.position.y);
+  let dip = 0,
+    dipV = 0,
+    jx = 0,
+    jz = 0;
+  const pads = [
+    [-1, 1],
+    [1, 1],
+    [-1, -1],
+    [1, -1],
+  ].map(([x, z]) =>
+    part(root, INK, [x * (X - Math.min(0.25, X / 2)), -Y - 0.08, z * (Z - 0.5)], [X * 0.43, 0.2, Z / 3]),
+  );
+  for (const x of [-1, 1]) part(box, '#ffffff', [x * X * 0.7, 0.05, Z + 0.01], [X * 0.28, 0.18, 0.04]);
+  return {
+    root,
+    tick(e, dt, w) {
+      const v = e.van!,
+        on = !!driver(e),
+        b = e.body!,
+        q = b.q.clone().invert(),
+        hit = b.jolt.clone().applyQuaternion(q),
+        shake = on ? 0.006 + Math.abs(v.throttle) * 0.01 + (v.bursting ? 0.03 : 0) : 0;
+      // A tired body on soft springs: squats before it heaves, rocks when knocked, and rattles all the time it runs.
+      dipV +=
+        ((v.bursting ? 0.1 : on ? Math.sin(w.t * 5) * 0.012 : 0) - dip) * 260 * dt -
+        dipV * 9 * dt +
+        clamp(hit.y, -4, 4) * 0.12;
+      dip = clamp(dip + dipV * dt, -0.2, 0.25);
+      jx = damp(jx, 0, 7, dt) + clamp(hit.x, -5, 5) * 0.012;
+      jz = damp(jz, 0, 7, dt) + clamp(hit.z, -5, 5) * 0.012;
+      box.position.y = dip + Math.sin(w.t * 53) * shake;
+      box.scale.y = 1 + dip * 0.5;
+      box.rotation.set(jz + Math.sin(w.t * 47) * shake * 0.4, 0, -jx + Math.sin(w.t * 41) * shake * 0.5);
+      loose.forEach((l, i) => {
+        l.rotation.z = Math.sin(w.t * (31 + i * 9)) * shake * 9;
+        l.position.y = rest[i] + Math.abs(Math.sin(w.t * 37 + i)) * shake * 1.6;
+      });
+      if (on) beamOf = e.id;
+      if (beamOf === e.id) {
+        beam.position
+          .set(0, 0.6, Z + 0.1)
+          .applyQuaternion(root.quaternion)
+          .add(root.position);
+        beam.target.position.set(0, -1.5, 14).applyQuaternion(root.quaternion).add(root.position);
+        beam.intensity = damp(beam.intensity, on && dark(w) < 0.6 ? 160 : 0, 6, dt);
+      }
+      pads.forEach((p, i) => {
+        p.position.y = -Y - 0.08 + (on ? Math.sin(w.t * 40 + i * 2) * 0.015 : 0);
+        p.material = mat(v.bursting ? '#ffab3d' : INK);
+      });
+      if (on && Math.random() < dt * (v.bursting ? 90 : 14)) {
+        const x = (Math.random() < 0.5 ? -1 : 1) * X * 0.76,
+          z = (Math.random() < 0.5 ? -1 : 1) * (Z - 0.5),
+          q = new THREE.Vector3(x, -0.4, z).applyQuaternion(b.q).add(b.pos);
+        burst(
+          { x: q.x, y: v.bursting ? q.y : w.land.y(q.x, q.z) + 0.1, z: q.z },
+          1,
+          2.5,
+          v.bursting ? '#ffab3d' : '#9ea4aa',
+        );
+      }
+    },
+  };
+};
 
 export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
   person: creature,
@@ -206,81 +298,9 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
     return { root };
   },
   blaze: () => ({ root: new THREE.Group() }), // a standing tree on fire: the flames are drawn like any others
-  van: () => {
-    const root = new THREE.Group(),
-      box = new THREE.Group(),
-      c = '#e8e6df';
-    root.add(box);
-    part(box, c, [0, 0, 0], [2.1, 0.44, 4.2]);
-    part(box, c, [0, 0.42, 1.1], [2.1, 0.42, 1.9]);
-    part(box, c, [0, 1.62, 1.1], [2.1, 0.12, 1.9]); // the cab is open, so you can see who is driving
-    for (const x of [-0.98, 0.98]) {
-      for (const z of [0.22, 1.98]) part(box, c, [x, 1.1, z], [0.12, 1, 0.12]);
-      part(box, c, [x * 1.02, 0.42, -0.95], [0.1, 0.4, 2.2]);
-    }
-    const loose = [
-      part(box, INK, [0.7, 1.74, 0.6], [0.3, 0.12, 0.4]),
-      part(box, INK, [0, 0.05, -2.14], [0.6, 0.16, 0.05]),
-    ]; // two bits that rattle
-    let dip = 0,
-      dipV = 0,
-      jx = 0,
-      jz = 0;
-    const pads = [
-      [-0.8, 1.6],
-      [0.8, 1.6],
-      [-0.8, -1.6],
-      [0.8, -1.6],
-    ].map(([x, z]) => part(root, INK, [x, -0.3, z], [0.45, 0.2, 0.7]));
-    for (const x of [-0.75, 0.75]) part(box, '#ffffff', [x, 0.05, 2.11], [0.3, 0.18, 0.04]);
-    return {
-      root,
-      tick(e, dt, w) {
-        const v = e.van!,
-          on = !!v.driver,
-          b = e.body!,
-          q = b.q.clone().invert(),
-          hit = b.jolt.clone().applyQuaternion(q),
-          shake = on ? 0.006 + Math.abs(v.throttle) * 0.01 + (v.bursting ? 0.03 : 0) : 0;
-        // A tired body on soft springs: squats before it heaves, rocks when knocked, and rattles all the time it runs.
-        dipV +=
-          ((v.bursting ? 0.1 : on ? Math.sin(w.t * 5) * 0.012 : 0) - dip) * 260 * dt -
-          dipV * 9 * dt +
-          clamp(hit.y, -4, 4) * 0.12;
-        dip = clamp(dip + dipV * dt, -0.2, 0.25);
-        jx = damp(jx, 0, 7, dt) + clamp(hit.x, -5, 5) * 0.012;
-        jz = damp(jz, 0, 7, dt) + clamp(hit.z, -5, 5) * 0.012;
-        box.position.y = dip + Math.sin(w.t * 53) * shake;
-        box.scale.y = 1 + dip * 0.5;
-        box.rotation.set(jz + Math.sin(w.t * 47) * shake * 0.4, 0, -jx + Math.sin(w.t * 41) * shake * 0.5);
-        loose.forEach((l, i) => {
-          l.rotation.z = Math.sin(w.t * (31 + i * 9)) * shake * 9;
-          l.position.y = (i ? 0.05 : 1.74) + Math.abs(Math.sin(w.t * 37 + i)) * shake * 1.6;
-        });
-        if (on) beamOf = e.id;
-        if (beamOf === e.id) {
-          beam.position.set(0, 0.6, 2.2).applyQuaternion(root.quaternion).add(root.position);
-          beam.target.position.set(0, -1.5, 14).applyQuaternion(root.quaternion).add(root.position);
-          beam.intensity = damp(beam.intensity, on && dark(w) < 0.6 ? 160 : 0, 6, dt);
-        }
-        pads.forEach((p, i) => {
-          p.position.y = -0.3 + (on ? Math.sin(w.t * 40 + i * 2) * 0.015 : 0);
-          p.material = mat(v.bursting ? '#ffab3d' : INK);
-        });
-        if (on && Math.random() < dt * (v.bursting ? 90 : 14)) {
-          const x = Math.random() < 0.5 ? -0.8 : 0.8,
-            z = Math.random() < 0.5 ? -1.6 : 1.6,
-            q = new THREE.Vector3(x, -0.4, z).applyQuaternion(b.q).add(b.pos);
-          burst(
-            { x: q.x, y: v.bursting ? q.y : w.land.y(q.x, q.z) + 0.1, z: q.z },
-            1,
-            2.5,
-            v.bursting ? '#ffab3d' : '#9ea4aa',
-          );
-        }
-      },
-    };
-  },
+  van: floats('van'),
+  bike: floats('bike'),
+  hauler: floats('hauler'),
 };
 
 /** 1 by day, down to 0.0 at night. */

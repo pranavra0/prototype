@@ -253,7 +253,7 @@ export function catchUp(w: World, r: Rec): boolean {
     const m = MATTER[r.look]!;
     r.left = (r.left ?? m.lasts) - secs;
     if (r.left <= 0) {
-      if (!r.walker && r.look !== 'van') return false; // burned to nothing
+      if (!r.walker && r.fuel === undefined) return false; // burned to nothing
       delete r.burning;
       delete r.left;
     }

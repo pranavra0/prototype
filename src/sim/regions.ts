@@ -4,7 +4,8 @@ import { seeded } from '../math';
 import type { Entity, P2 } from './parts';
 import { CHUNK, regionOf } from './land';
 import { RULES } from './rules';
-import { type World, at, flat } from './world';
+import { type World, at, flat, seat, riders } from './world';
+import { leave } from './hands';
 import { forEachRec, move, read, type Rec, untouched, write } from './records';
 import { catchUp, file, sinceDawn, unfile } from './life';
 import { light } from './fire';
@@ -104,6 +105,7 @@ function putAway(w: World, e: Entity) {
     w.forget(e);
     return;
   }
+  for (const r of riders(e)) if (r) leave(w, r); // they get by on their own
   if (e.agent?.boss) part(w, e, 'lost you');
   const same = untouched(w, e),
     r = write(w, e);
@@ -130,8 +132,7 @@ export function regions(w: World, most = 1) {
     };
   fade(w);
   for (const e of [...w.entities.values()]) {
-    if (e.dead || e === w.me || e === w.me.inside || e.item?.in || e.inside || e.wet || e.zone || !gone(at(e)))
-      continue;
+    if (e.dead || e === w.me || e === seat(w.me) || e.item?.in || e.wet || e.zone || !gone(at(e))) continue;
     if (e.tree) {
       // it burns down while nobody is near
       w.land.gone.add(e.tree[0].tree!);

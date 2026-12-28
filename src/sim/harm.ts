@@ -2,7 +2,7 @@
 import { Vector3 } from 'three';
 import { rnd, clamp } from '../math';
 import type { P2, Entity } from './parts';
-import { facing, flat, type World } from './world';
+import { facing, flat, type World, seat } from './world';
 import { light } from './fire';
 import { body, thing, wood, fuel, food, crate } from './make';
 import { drop } from './hands';
@@ -22,7 +22,7 @@ export function knock(e: Entity, d: P2, by: number) {
 
 export function hurt(w: World, e: Entity, amount: number, by: Entity | null) {
   const s = e.walker;
-  if (!s || amount <= 0 || e.inside) return;
+  if (!s || amount <= 0 || seat(e)) return;
   s.strength -= amount;
   if (by) s.hurtBy = by;
   w.emit('hurt', { who: e, by, amount });
@@ -143,7 +143,7 @@ export function impacts(w: World) {
         if (
           o !== e &&
           o.walker &&
-          !o.inside &&
+          !seat(o) &&
           !o.item?.in &&
           !(t && o === t.by && w.t - t.t < 0.4) &&
           Math.hypot(o.body!.pos.x - b.pos.x, o.body!.pos.z - b.pos.z) < o.body!.half.x + b.half.x + 0.3 &&
@@ -164,7 +164,7 @@ export function impacts(w: World) {
 export function shove(w: World, who: Entity, dir: P2 = facing(who)) {
   const s = who.walker!,
     b = who.body!;
-  if (who.inside || who.item?.in || s.state !== 'up' || s.acting || w.t - s.hitAt < 0.45) return;
+  if (who.item?.in || s.state !== 'up' || s.acting || w.t - s.hitAt < 0.45) return;
   s.hitAt = w.t;
   s.yaw = Math.atan2(dir.x, dir.z);
   w.emit('swung', { who });
@@ -201,7 +201,7 @@ export function shove(w: World, who: Entity, dir: P2 = facing(who)) {
     if (
       e !== who &&
       !e.van &&
-      !e.inside &&
+      !seat(e) &&
       !e.item?.in &&
       e !== s.towing &&
       flat(e.body.pos, m) < reach * 0.6 + e.body.half.x &&

@@ -44,9 +44,7 @@ function check() {
       !(finite(e.walker.lean) && Number.isFinite(e.walker.strength) && e.walker.strength <= e.walker.whole + 1e-6)
     )
       report(`${e.name} has broken balance or strength`);
-    if (e.van?.driver && (e.van.driver.dead || e.van.driver.inside !== e))
-      report('the van has a driver who is not in it');
-    if (e.inside && e.inside.van.driver !== e) report(`${e.name} sits in a van that does not know it`);
+    if (L.riders(e).some(r => r && !r.walker)) report(`something sits in a ${e.name} that is not alive`);
     if (e.liquid && !(e.liquid.amount >= -1e-6 && e.liquid.amount <= e.liquid.capacity + 1e-6))
       report(`${e.name} holds ${e.liquid.amount.toFixed(2)} litres`);
     if (e.wet && !(e.wet.amount > 0)) report('a wet patch without water');
@@ -75,6 +73,7 @@ function trouble() {
     return;
   }
   if (r < 0.25 && inside && w.with('item').length < 60) make(w, pick(KINDS), near);
+  else if (r < 0.27 && w.with('van').length < 4) w.van = L.vehicle(w, pick(['van', 'bike', 'hauler']), near);
   else if (r < 0.4) {
     const e = pick([...me.walker.load, ...w.with('stuff')]);
     if (e) L.light(w, e);
@@ -85,12 +84,12 @@ function trouble() {
   } else if (r < 0.54) {
     const e = pick(w.with('stuff').filter(e => e.item?.kind === 'fuel'));
     if (e) L.explode(w, e, 1);
-  } else if (r < 0.6 && !me.inside && !me.item.in && w.van) {
+  } else if (r < 0.6 && !L.seat(me) && !me.item.in && w.van) {
     const v = w.van.body.pos;
     if (me.walker.state === 'up') {
       me.body.rb.setTranslation(w.inner({ x: v.x + 2.2, y: v.y + 1.5, z: v.z }), true);
     }
-  } else if (r < 0.65 && w.van?.bed.items.includes(null)) {
+  } else if (r < 0.65 && w.van && L.cargo(w.van).includes(null)) {
     const i = make(w, pick(KINDS), near);
     L.stow(w.van, i);
     if (random() < 0.5) L.light(w, i);
@@ -103,8 +102,8 @@ function control() {
     Object.assign(intent, { x: Math.sin(a), z: Math.cos(a), hurry: random() < 0.5 ? 1 : 0 });
   }
   Object.assign(me.walker.want, intent, { careful: random() < 0.1, jump: random() < 0.004 });
-  if (me.inside) {
-    Object.assign(me.inside.van.input, { go: 1, turn: intent.x, up: random() < 0.5 });
+  if (L.seat(me)) {
+    Object.assign(L.seat(me).van.input, { go: 1, turn: intent.x, up: random() < 0.5 });
     if (random() < 0.003) L.leave(w, me);
     return;
   }

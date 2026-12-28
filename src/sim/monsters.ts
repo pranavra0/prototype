@@ -6,7 +6,7 @@ import { Vector3 } from 'three';
 import { rnd, clamp } from '../math';
 import type { MonsterState, Mind, Entity, With } from './parts';
 import { stuff } from './matter';
-import { type World, at, flat, speed } from './world';
+import { type World, at, flat, speed, cargo } from './world';
 import { agent, item, walker, brute } from './make';
 import { drop, letGo } from './hands';
 import { push, knock, hurt, fell } from './harm';
@@ -120,7 +120,7 @@ function charging(w: World, me: Monster): boolean {
     i.hurry = 1;
     if (speed(me) > 3)
       for (const o of w.with('body')) {
-        if (o === me || o.inside || o.item?.in || (o.walker && w.t - o.walker.hitAt < -1)) continue;
+        if (o === me || o.item?.in || (o.walker && w.t - o.walker.hitAt < -1)) continue;
         const dx = o.body.pos.x - p.x,
           dz = o.body.pos.z - p.z,
           d = Math.hypot(dx, dz);
@@ -132,7 +132,7 @@ function charging(w: World, me: Monster): boolean {
           continue;
         if (o.van) {
           push(o, m.dir, 4, 2);
-          for (const c of o.bed!.items)
+          for (const c of cargo(o))
             if (c && rnd(0, 1) < 0.5) {
               drop(w, c, c.body!.pos.clone().setY(c.body!.pos.y + 0.5), new Vector3(m.dir.x * 5, 4, m.dir.z * 5));
             }

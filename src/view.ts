@@ -6,7 +6,7 @@ import { dark, MODELS } from './models';
 import { AROUND, CHUNK, type Chunk } from './sim/land';
 import { placesNear, type Place } from './sim/places';
 import type { Entity, EventArgs, Look, P3 } from './sim/parts';
-import { at, yawQ, type World } from './sim/world';
+import { at, yawQ, type World, seat } from './sim/world';
 
 const GROUND = ['#c3c8cd', '#8b9198', '#d08a48'].map(c => new THREE.Color(c)); // firm, loose, steep
 const grid = await new THREE.TextureLoader().loadAsync(new URL('./textures/light.png', import.meta.url).href);
@@ -67,7 +67,7 @@ export class View {
   }
   /** Where something is on screen, between two physics steps. */
   at(e: Entity) {
-    const o = e.inside ?? e;
+    const o = seat(e) ?? e;
     if (!o.body) return o.at!.clone();
     return o.body!.pos0.clone().lerp(o.body!.pos, this.k);
   }

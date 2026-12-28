@@ -44,12 +44,12 @@ function shift(w: World, { e, at }: Side, n: Vector3, f: number, dt: number) {
   for (const k of ['x', 'y', 'z'] as const) e.walker.pull[k] += (n[k] * f) / mass;
 }
 
-/** A spring from a to b. quick: how stiff. least and most: newtons it can push and pull with. Gives back how hard it pulls. */
+/** A spring between two points, each drawn its own way, which is straight at the other unless a rope lies over an edge. quick: how stiff. least and most: newtons it can push and pull with. Gives back how hard it pulls. */
 function pull(
   w: World,
   a: Side,
   b: Side,
-  n: Vector3,
+  [na, nb]: [Vector3, Vector3],
   over: number,
   quick: number,
   least: number,
@@ -57,10 +57,10 @@ function pull(
   dt: number,
 ) {
   const m = 1 / (inertia(a) + inertia(b) || 1),
-    apart = moving(w, b).sub(moving(w, a)).dot(n),
+    apart = -moving(w, a).dot(na) - moving(w, b).dot(nb),
     f = clamp(m * (over * quick * quick + apart * quick * 1.1), least, most);
-  shift(w, a, n, f, dt);
-  shift(w, b, n, -f, dt);
+  shift(w, a, na, f, dt);
+  shift(w, b, nb, f, dt);
   return f;
 }
 
@@ -92,7 +92,7 @@ export function gripping(w: World, dt: number) {
       me = { e: who, at: p },
       it = { e: t, at },
       n = new Vector3((at.x - p.x) / d, 0, (at.z - p.z) / d);
-    pull(w, me, it, n, d - who.body!.half.x - 0.42, 10, -strong * 0.5, strong, dt);
+    pull(w, me, it, [n, n.clone().negate()], d - who.body!.half.x - 0.42, 10, -strong * 0.5, strong, dt);
     if (t.cart || !s.grounded) continue;
     // Everybody takes as much of the weight as they can, and feels what they take.
     const most = who.body!.mass * RULES.lift * RULES.gravity * 1.1,
@@ -125,27 +125,46 @@ export function ropes(w: World, dt: number) {
     const a = side(w, r.a),
       b = r.b ? side(w, r.b) : { e: bearer(e), at: e.body!.pos.clone() };
     if (!a || !b) continue; // the other end is far away
-    r.line = [a.at, b.at];
-    if (r.b) rest(e, a.at, b.at);
-    const n = b.at.clone().sub(a.at),
-      d = n.length(),
+    const edge = bend(w, a.at, b.at),
+      na = (edge ?? b.at).clone().sub(a.at),
+      nb = (edge ?? a.at).clone().sub(b.at),
+      d = edge ? na.length() + nb.length() : na.length(),
       over = d - r.long;
-    if (r.b) trips(w, e as With<'rope'>, d);
+    r.line = edge ? [a.at, edge, b.at] : [a.at, b.at];
+    if (r.b) rest(e, a.at, b.at);
+    if (r.b && !edge) trips(w, e as With<'rope'>, d);
     if (over <= 0 || a.e === b.e) {
       r.strain *= Math.exp(-dt * 20);
       continue;
     }
-    n.divideScalar(d);
-    const f = pull(w, a, b, n, over, 22, 0, RULES.rope * 4, dt);
+    na.normalize();
+    nb.normalize();
+    const f = pull(w, a, b, [na, nb], over, 22, 0, RULES.rope * 4, dt);
     r.strain += (f - r.strain) * Math.min(1, dt * 20);
-    tug(a, n, f, dt);
-    tug(b, n.clone().negate(), f, dt);
+    tug(a, na, f, dt);
+    tug(b, nb, f, dt);
     if (r.strain > RULES.rope || over > 4) {
       w.noise(e.body!.pos, 14, null);
       w.emit('snapped', { rope: e });
       w.remove(e);
     } else if (!r.b && b.e?.walker && e.item!.in === b.e && f > b.e.body!.mass * RULES.grasp) drop(w, e); // out of their hands
   }
+}
+
+/** Where a rope lies over the edge of the ground, if it does. */
+function bend(w: World, a: Vector3, b: Vector3): Vector3 | null {
+  const n = Math.min(12, Math.ceil(flat(a, b) * 2));
+  let edge: Vector3 | null = null,
+    most = 0.02;
+  for (let i = 1; i < n; i++) {
+    const p = a.clone().lerp(b, i / n),
+      over = w.land.y(p.x, p.z) - p.y;
+    if (over > most) {
+      most = over;
+      edge = p.setY(p.y + over + 0.25);
+    }
+  }
+  return edge;
 }
 
 /** A tied rope is wherever its middle is. */
@@ -160,7 +179,7 @@ function rest(e: Entity, a: Vector3, b: Vector3) {
 /** A hard pull takes people off their feet. */
 function tug({ e }: Side, n: Vector3, f: number, dt: number) {
   if (!e?.walker || e.walker.state !== 'up') return;
-  const hard = f / e.body!.mass - 16;
+  const hard = f / e.body!.mass - 22; // more than legs can hold
   if (hard > 0) knock(e, n, Math.min(hard, 60) * dt * 0.22);
 }
 
@@ -186,7 +205,14 @@ function trips(w: World, e: With<'rope'>, d: number) {
   }
 }
 
-export function nearestOn([a, b]: [Vector3, Vector3], p: P3) {
+/** The place on a rope nearest to something. */
+export function nearestOn(line: Vector3[], p: P3) {
+  if (line.length < 3) return between(line[0], line[1], p);
+  const [q, o] = [between(line[0], line[1], p), between(line[1], line[2], p)];
+  return flat(q, p) < flat(o, p) ? q : o;
+}
+
+function between(a: Vector3, b: Vector3, p: P3) {
   const ab = b.clone().sub(a),
     k = clamp(new Vector3(p.x - a.x, 0, p.z - a.z).dot(ab) / (ab.lengthSq() || 1), 0, 1);
   return ab.multiplyScalar(k).add(a);

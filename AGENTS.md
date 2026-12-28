@@ -23,7 +23,8 @@ If it changes what's on screen, look at it in the browser too.
 - Entities are bags of parts (`parts.ts`). Rules check for parts, not names. Only what makes each monster itself may be special.
 - Prefer a new line in `matter.ts`, `actions.ts` or `make.ts` over a special case.
 - The player and people act through `start()` and `shove()`.
-- Remove things with `World.remove()`. Take them out of hands or a vehicle with `drop()` or `World.detach()`.
+- Remove things with `World.remove()`. Take them out of hands or a vehicle with `drop()`, `leave()` or `World.detach()`.
+- Two things pulling on each other go through `links.ts`. A new vehicle is a line in `VEHICLES` in `rules.ts`.
 - Nothing may cost more because the world is big. Ask `w.near()` or `w.with()`, never go through everybody.
 - Only what is near you is real. The rest is records (`records.ts`), and a new part that can change has to be written and read there. Never hold on to an entity that may be put away: keep its id.
 - Changed how the world is made, or what a record looks like? Raise `VERSION` in `save.ts`. Old worlds then start over.

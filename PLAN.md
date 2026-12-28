@@ -16,10 +16,7 @@ A new property works with every action. A new action can be used by everyone. A 
 
 | Today | Problem | Change | Stage |
 |---|---|---|---|
-| People choose from `wants.ts`. Monsters run their own state machines in `monsters.ts` and skip `start()` | A goblin cannot follow, take an order or use most actions | One brain for everyone. A kind of creature is a body plus how strong each want is | 1 |
 | Actions ask for `kind === 'wood'`, `'food'`, `'fuel'` | Every new object needs code in many places | Ask for properties: burns, edible, fuels | 1 |
-| `w.van` is the only vehicle, and only `w.me` can get in | No other vehicles, no passengers | Vehicles are parts. Anyone can ride or drive | 2 |
-| Held, loaded, towed and seated are four separate mechanisms | Carrying together and ropes would make six | One kind of link between two things, in one file | 2 |
 | One ground height per spot, and water, dropping and footing all use it | Nothing can lie, flow or be found on an upper floor or under a roof | Ask "what is under this point?" instead | 3 |
 | Path finding only works in the room. Outside, people steer by feel | A crew gets stuck on rivers and buildings | The same path finding on a patch of ground around whoever asks | 3 |
 | `w.nav` also means "we are in the room" | Rules behave differently per scene | Rules never ask which scene it is | 3 |
@@ -30,7 +27,7 @@ A new property works with every action. A new action can be used by everyone. A 
 
 ### 1. Company (built)
 
-Left over: guards, brutes and mimics still run on habit in `monsters.ts`, so they can be lured and carried but not won over. Moving them to the one brain comes first in stage 2. The horizon and route finding in the open were brought forward from stage 3, in a simple form.
+Guards, brutes and mimics moved to the one brain in stage 2. The horizon and route finding in the open were brought forward from stage 3, in a simple form.
 
 You start alone, on foot, on high ground, with the thing on the horizon in view and a few logs. No van, no camp, no friends.
 
@@ -51,7 +48,10 @@ You start alone, on foot, on high ground, with the thing on the horizon in view 
 - The world is kept in the browser.
 - It costs the same after ten kilometres, and works the same a thousand kilometres out. `tests/scale.mjs` holds the numbers.
 
-### 2. Heavy things
+### 2. Heavy things (built)
+
+Left over: held, loaded and seated are now one mechanism, in `hands.ts`. Hands on something heavy and rope are the other, in `links.ts`. So two, not one. There are no doors to hold yet, and nobody ties a rope or takes a vehicle unless you send them.
+
 
 - Links. Then carrying together: the weight is shared, and one falling makes it everybody's problem.
 - **Rope**, tied between any two things, or a thing and the ground. Tow, haul up, lower down, hold a door, trip someone, tie up a goblin. It burns and it snaps.

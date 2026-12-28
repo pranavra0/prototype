@@ -296,7 +296,9 @@ launch({
       !captured()
         ? 'Click to start. WASD move, Shift run, right mouse careful, Space jump, left mouse throw or shove, E, F, Q put down, R call, G send, T thoughts'
         : seat(me)
-          ? 'WASD drive   Space burst   E get out   T thoughts'
+          ? driver(seat(me)) === me
+            ? 'WASD drive   Space burst   E get out   T thoughts'
+            : 'E get out   G say where to   T thoughts'
           : 'Shift run   right mouse careful   left mouse throw or shove   Q put down   R call (hold: everyone)   G send   T thoughts',
       20,
       H - 44,

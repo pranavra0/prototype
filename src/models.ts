@@ -160,12 +160,18 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
         coil.forEach(c => (c.visible = !b));
         bits.forEach(m => (m.visible = !!line));
         if (!line) return;
-        // It hangs, the more the looser it is.
-        const [from, to] = line,
-          sag = Math.min(1.2, Math.sqrt(Math.max(0, long ** 2 - from.distanceToSquared(to))) * 0.35),
+        // It hangs, the more the looser it is, unless it lies over an edge.
+        const from = line[0],
+          to = line.at(-1)!,
+          edge = line.length > 2 ? line[1] : null,
+          sag = edge ? 0 : Math.min(1.2, Math.sqrt(Math.max(0, long ** 2 - from.distanceToSquared(to))) * 0.35),
           turn = root.quaternion.clone().invert(),
           at = (k: number) => {
-            const p = from.clone().lerp(to, k);
+            const p = !edge
+              ? from.clone().lerp(to, k)
+              : k < 0.5
+                ? from.clone().lerp(edge, k * 2)
+                : edge.clone().lerp(to, k * 2 - 1);
             p.y -= sag * 4 * k * (1 - k);
             return p.sub(root.position).applyQuaternion(turn);
           };

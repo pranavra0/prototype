@@ -12,18 +12,18 @@ npm run dev
 
 ## Controls
 
-| | On foot | In the van |
+| | On foot | In a vehicle |
 |---|---|---|
 | WASD | move | drive |
 | Space | jump | burst upwards |
 | Shift | run | |
 | Right mouse / C | careful | |
 | Left mouse | throw or shove. Works on anyone you can lift | |
-| E | take, load, pull, get in | get out |
-| F | use what you hold or face | |
-| Q | put down | |
+| E | take, load, get in, take hold of what is too heavy | get out |
+| F | use what you hold or face, tie and untie rope | |
+| Q | put down, let go | |
 | R | call the one you look at. Hold: everyone near | |
-| G | send one where you look. Hold: more | |
+| G | send one where you look. Hold: more | tell whoever drives where to go |
 | T | show thoughts | show thoughts |
 
 ## More

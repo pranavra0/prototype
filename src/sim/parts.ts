@@ -154,7 +154,7 @@ export interface Rope {
   b: End | null;
   long: number;
   strain: number; // newtons
-  line: [Vector3, Vector3] | null; // where it runs
+  line: Vector3[] | null; // where it runs: its ends, and the edge it lies over
 }
 
 export interface Van {

@@ -1599,6 +1599,39 @@ if (mine()) {
   );
 }
 
+if (mine()) {
+  // over the edge of a cliff
+  const { shape } = L.Land.prototype;
+  L.Land.prototype.shape = function (x, z) {
+    return this.plain ? (z > 21 ? -4 : 0) : shape.call(this, x, z);
+  };
+  const s = flat(91),
+    { w, me } = s,
+    c = L.crate(w, { x: 0, z: 24 }),
+    r = L.rope(w, { x: 0, z: 19 });
+  L.Land.prototype.shape = shape;
+  put(w, me, 0, 19);
+  s.step(60);
+  const low = c.body.pos.y;
+  L.tie(w, r, end(c, { x: 0, y: 0.25, z: 0 }));
+  L.take(w, me, r);
+  s.step(330, want(w, { x: 0, z: -1 }));
+  const hung = c.body.pos.y;
+  let fast = 0;
+  s.step(400, () => {
+    Object.assign(me.walker.want, { x: 0, z: me.body.pos.z < 18.5 ? 1 : 0, careful: true });
+    fast = Math.min(fast, c.body.vel.y);
+  });
+  ok(
+    'a crate is let down a cliff on a rope',
+    hung > low + 1.5 && c.body.pos.y < hung - 1.5 && fast > -6, // falling, it would be 10
+
+    `${f1(hung)} to ${f1(c.body.pos.y)} at ${f1(fast)}`,
+  );
+  s.step(1000, want(w, { x: 0, z: -1 }));
+  ok('and hauled up it', c.body.pos.y > -0.5 && r.item.in === me && !me.walker.falls, f1(c.body.pos.y));
+}
+
 await L.close();
 console.log(bad ? `${bad} failed` : 'all passed');
 process.exit(bad ? 1 : 0);

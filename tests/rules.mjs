@@ -248,8 +248,7 @@ if (mine()) {
       { w, me } = s;
     const g = L.guard(w, { x: 0, z: 14 });
     g.walker.yaw = Math.PI / 2;
-    g.mind.goal = { x: 25, z: 14 };
-    g.mind.until = 99;
+    g.agent.home = { x: 40, z: 14 };
     w.nextVisitor = 1e9;
     let seen = false;
     w.listeners.push(n => {
@@ -490,7 +489,7 @@ if (mine()) {
   fire(w, 0, 0);
   L.fuel(w, { x: 0.6, z: 0 });
   L.fuel(w, { x: 3, z: 0 });
-  const g = L.guard(w, { x: 0, z: 2.5 }),
+  const g = L.person(w, 'Other', { x: 0, z: 2.5 }),
     v = w.van;
   put(w, v, -5, 0);
   const x = v.body.pos.x;
@@ -533,8 +532,10 @@ if (mine()) {
   put(w, me, 0, -25);
   const m = L.mimic(w, { x: 0, z: 0 });
   fire(w, 0.7, 0);
+  let woke = false;
+  w.listeners.push(n => (woke ||= n === 'woke'));
   s.step(8 * 120);
-  ok('a crate that is not a crate does not stay by a fire', m.look === 'mimic' || m.dead);
+  ok('a crate that is not a crate does not stay by a fire', woke);
   const g = L.goblin(w, { x: 20, z: 20 }),
     l = L.wood(w, { x: 22, z: 20 });
   L.light(w, g);
@@ -1263,6 +1264,55 @@ if (mine()) {
   const { head, recs } = k.kept(),
     ids = [...head.near, ...recs].map(r => r.id);
   ok('and nobody is kept twice', new Set(ids).size === ids.length, `${ids.length} kept`);
+}
+
+if (mine()) {
+  // monsters think like anyone else, so they can be won over, called and sent
+  const s = flat(50),
+    { w, me } = s;
+  for (const [make, gift, say] of [
+    [L.guard, 'fuel', 'a guard'],
+    [L.brute, 'food', 'a brute'],
+  ]) {
+    const g = make(w, { x: me.body.pos.x, z: me.body.pos.z + (gift === 'fuel' ? 1.2 : 1.7) });
+    g.walker.yaw = 0; // looking the other way
+    s.step(3, want(w, { x: 0, z: 0, careful: true }));
+    L.take(w, me, L.thing(w, gift, { x: 5, z: 5 }));
+    const why = L.start(w, me, 'give', g);
+    s.step(60, want(w, { x: 0, z: 0, careful: true }));
+    L.call(w, me);
+    ok(`${say} is won over with the right present, and comes along`, g.agent.boss === me, `${why}`);
+    const l = L.wood(w, { x: 9, z: 2 });
+    s.step(30);
+    L.send(w, me, g, { target: l, tree: null, point: { x: 9, z: 2 } });
+    s.step(20 * 120, want(w, { x: 0, z: 0, careful: false }));
+    ok('and fetches what it is sent for', L.flat(l.body.pos, me.body.pos) < 5, f1(L.flat(l.body.pos, me.body.pos)));
+    ok('without turning on you', me.walker.strength > 0.95 && !me.walker.falls);
+    w.remove(l);
+    w.remove(g);
+  }
+  const m = L.mimic(w, { x: 0, z: 1 }),
+    was = m.mind;
+  L.open(w, m, null);
+  s.step(5);
+  L.warmTo(w, m, me, 0.9);
+  L.join(w, m, me);
+  s.step(12 * 120, want(w, { x: 1, z: 0 }));
+  ok('a mimic with company stays up', m.look === 'mimic' && L.flat(m.body.pos, me.body.pos) < 8 && m.mind === was);
+}
+if (mine()) {
+  // a guard on your side
+  const s = flat(51),
+    { w, me } = s,
+    g = L.guard(w, { x: 2, z: 0 }),
+    o = L.stranger(w, { x: 4, z: 3 }),
+    b = L.guard(w, { x: 0, z: 9 }),
+    m = L.goblin(w, { x: -3, z: 3 });
+  L.warmTo(w, g, me, 1);
+  L.join(w, g, me);
+  ok('it leaves strangers alone', !L.against(g, me) && !L.against(g, o) && !L.against(g, m));
+  ok('until one is trouble', (L.grudge(w, g, m, 0.8, 'test'), L.against(g, m)));
+  ok('others still mind you', L.against(b, me) && L.against(L.brute(w, { x: 20, z: 20 }), g));
 }
 
 await L.close();

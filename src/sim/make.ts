@@ -47,7 +47,7 @@ export function body(
   };
 }
 
-const item = (kind: ItemKind): Item => ({ kind, in: null, slot: 0, thrown: null, last: null, owner: null });
+export const item = (kind: ItemKind): Item => ({ kind, in: null, slot: 0, thrown: null, last: null, owner: null });
 
 const KINDS: Record<Exclude<ItemKind, 'living'>, { half: [number, number, number]; mass: number }> = {
   wood: { half: [0.45, 0.13, 0.13], mass: 8 },
@@ -161,6 +161,7 @@ export const walker = (o: Partial<Walker> = {}): Walker => ({
   out: 0,
   hitAt: -9,
   hurtBy: null,
+  might: 1,
   chill: 1,
   ...o,
 });
@@ -280,9 +281,8 @@ export function van(w: World, p: P2, yaw = 0) {
   });
 }
 
-export const mind = (kind: Mind['kind'], home: P2, state: MonsterState): Mind => ({
+export const mind = (kind: Mind['kind'], state: MonsterState = 'idle'): Mind => ({
   kind,
-  home: { x: home.x, z: home.z },
   state,
   until: 0,
   goal: null,
@@ -295,34 +295,45 @@ export const mind = (kind: Mind['kind'], home: P2, state: MonsterState): Mind =>
   visitor: false,
   kept: 0,
   heard: -99,
+  self: null,
 });
 
 const beast = (
   w: World,
   name: Mind['kind'],
   p: P2,
-  home: P2,
   half: [number, number, number],
   mass: number,
   legs: Parameters<typeof walker>[0],
-  state: MonsterState,
+  self: Agent,
 ) => {
   const h = new Vector3(...half),
-    s = walker(legs);
+    s = walker({ chill: 0, ...legs });
   s.yaw = rnd(0, 6.28);
+  Object.assign(s.temper, { work: 0, tidy: 0 }); // they help when told to
   return w.add(name, name, {
     body: body(w, { x: p.x, y: w.land.y(p.x, p.z) + h.y + s.lift, z: p.z }, h, mass, { upright: true, friction: 0 }),
     walker: s,
     item: item('living'),
-    mind: mind(name, home, state),
+    mind: mind(name),
+    agent: self,
+    inside: null,
   });
 };
 
 export const guard = (w: World, p: P2, home: P2 = p) =>
-  beast(w, 'guard', p, home, [0.38, 0.62, 0.32], 110, { walk: 1.7, run: 4.5, strength: 1 }, 'round');
+  beast(w, 'guard', p, [0.38, 0.62, 0.32], 110, { walk: 1.7, run: 4.5 }, agent(home, { likes: 'fuel' }));
 
 export const brute = (w: World, p: P2, home: P2 = p) =>
-  beast(w, 'brute', p, home, [0.85, 0.85, 0.7], 420, { walk: 1.5, run: 8.6, lift: 0.5, strength: 2.2 }, 'idle');
+  beast(
+    w,
+    'brute',
+    p,
+    [0.85, 0.85, 0.7],
+    420,
+    { walk: 1.5, run: 8.6, lift: 0.5, strength: 2.2 },
+    agent(home, { likes: 'food' }),
+  );
 
 /** Small and quick, with an eye for other people's things. Otherwise like anyone else. */
 export function goblin(w: World, p: P2, home: P2 = p) {
@@ -343,6 +354,6 @@ export function goblin(w: World, p: P2, home: P2 = p) {
 
 export function mimic(w: World, p: P2) {
   const e = thing(w, 'crate', p) as Entity;
-  e.mind = mind('mimic', p, 'crate');
+  e.mind = mind('mimic', 'crate');
   return e;
 }

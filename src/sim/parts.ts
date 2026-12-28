@@ -120,6 +120,7 @@ export interface Walker {
   out: number; // out: seconds left of being knocked out
   hitAt: number;
   hurtBy: Entity | null;
+  might: number; // how hard they hit for their weight
 }
 
 export interface Van {
@@ -208,14 +209,14 @@ export interface Order {
 
 export type MonsterKind = 'guard' | 'brute' | 'mimic';
 
-export type MonsterState = 'round' | 'look' | 'hunt' | 'idle' | 'roar' | 'charge' | 'dizzy' | 'crate';
+export type MonsterState = 'idle' | 'look' | 'hunt' | 'roar' | 'charge' | 'dizzy' | 'crate';
 
+/** What a monster has besides what everyone has. */
 export interface Mind {
   kind: MonsterKind;
-  home: P2;
   state: MonsterState;
   until: number;
-  goal: P2 | null;
+  goal: P2 | null; // what they are having a look at
   foe: Entity | null;
   alarm: number; // 0 calm, 1 certain
   seenAt: number;
@@ -225,6 +226,7 @@ export interface Mind {
   visitor: boolean; // came out at night, gone in the morning
   kept: number; // seconds a mimic has been carried about
   heard: number;
+  self: Agent | null; // who a mimic is, while it is a crate
 }
 
 export interface Entity {

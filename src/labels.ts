@@ -30,7 +30,7 @@ export function thoughts(w: World) {
           ? 'getting up'
           : e.stuff?.burning
             ? 'on fire'
-            : e.mind
+            : e.mind && ['roar', 'charge', 'dizzy'].includes(e.mind.state)
               ? e.mind.state
               : s.acting
                 ? s.acting.id

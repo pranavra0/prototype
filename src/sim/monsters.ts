@@ -1,6 +1,5 @@
-// Monsters that still go by habit alone. Goblins already think like people do, in people.ts, and the rest should follow.
-// Each has one plain habit. They walk, slip, carry and get hurt by the same rules as the player.
-//   guard   walks a round, looks into noises, chases what it sees. Leaves its post for a while, not for good
+// What makes each monster itself. They think, follow and take orders like anyone else, in people.ts. Here is only what comes on top:
+//   guard   looks into noises and hunts what it sees. Leaves its post for a while, not for good
 //   brute   ignores you until something is loud, then charges at the sound and flattens whatever is in between
 //   mimic   is a crate. Wakes when opened, hit, or late at night
 import { Vector3 } from 'three';
@@ -8,126 +7,103 @@ import { rnd, clamp } from '../math';
 import type { MonsterState, Mind, Entity, With } from './parts';
 import { stuff } from './matter';
 import { type World, at, flat, speed } from './world';
-import { walker, brute } from './make';
-import { drop } from './hands';
+import { agent, item, walker, brute } from './make';
+import { drop, letGo } from './hands';
 import { push, knock, hurt, fell } from './harm';
 import { sees, hears } from './senses';
-import { go, around } from './steering';
+import { against } from './bonds';
 import { RULES } from './rules';
 
-const become = (m: Mind, w: World, state: MonsterState, secs: number) => {
+type Monster = With<'mind' | 'agent' | 'walker' | 'body'>;
+
+const become = (m: Mind, w: World, state: MonsterState, secs = 0) => {
   m.state = state;
   m.until = w.t + secs;
   m.next = 0;
 };
 
-function strike(w: World, me: Entity, o: Entity, dmg: number, shove: number) {
-  const s = me.walker!,
-    d = flat(me.body!.pos, at(o)) || 1,
-    dir = { x: (at(o).x - me.body!.pos.x) / d, z: (at(o).z - me.body!.pos.z) / d };
-  if (w.t - s.hitAt < 1.1) return;
-  s.hitAt = w.t;
-  w.emit('swung', { who: me });
-  if (o.inside) {
-    push(o.inside, dir, 1.2, 0.5);
-    return;
+/** What they notice, and what it does to them. True while their body is not theirs to command. */
+export function habit(w: World, me: Monster, dt: number): boolean {
+  const m = me.mind;
+  if (m.state === 'dizzy') {
+    if (w.t > m.until) become(m, w, 'idle');
+    return true;
   }
-  push(o, dir, shove, 1);
-  knock(o, dir, shove * 0.16);
-  hurt(w, o, dmg, me);
+  if (m.kind === 'brute') return charging(w, me);
+  if (m.kind === 'mimic') return pretending(w, me);
+  watching(w, me, dt);
+  return false;
 }
 
-const within = (me: Entity, o: Entity) =>
-  flat(me.body!.pos, at(o)) < me.body!.half.x + (o.inside ? 2 : o.body!.half.x) + 0.7 &&
-  Math.abs(me.body!.pos.y - at(o).y) < 1.8;
+/** The one they are after, and where they last saw them. */
+function spot(w: World, m: Mind, foe: Entity) {
+  m.foe = foe;
+  m.last = { x: at(foe).x, z: at(foe).z };
+  m.seenAt = w.t;
+}
 
-function guarding(w: World, me: With<'mind'>, dt: number) {
+function watching(w: World, me: Monster, dt: number) {
   const m = me.mind,
-    p = me.body!.pos,
-    i = me.walker!.want;
-  if (m.state === 'dizzy') {
-    if (w.t > m.until) become(m, w, 'round', 0);
-    return;
-  }
+    A = me.agent,
+    p = me.body.pos;
   let best = 0,
     foe: Entity | null = null;
   for (const o of w.with('walker'))
-    if (o.name !== 'guard') {
+    if (against(me, o)) {
       const s = sees(w, me, o);
       if (s > best) {
         best = s;
         foe = o;
       }
     }
-  if (foe) {
-    m.foe = foe;
-    m.last = { x: at(foe).x, z: at(foe).z };
-    m.seenAt = w.t;
-  }
+  if (foe) spot(w, m, foe);
   const was = m.alarm;
   m.alarm = clamp(
     m.alarm +
-      (best ? best * (1.1 + me.walker!.temper.haste * 0.8 + (foe ? (me.walker!.mood.get(foe.id) ?? 0) : 0)) : -0.25) *
-        dt,
+      (best ? best * (1.1 + me.walker.temper.haste * 0.8 + (foe ? (me.walker.mood.get(foe.id) ?? 0) : 0)) : -0.25) * dt,
     0,
     1,
   );
-  if (m.alarm >= 1 && m.state !== 'hunt') {
+  if (m.state === 'hunt') {
+    const post = A.boss ? at(A.boss) : A.home;
+    if (m.foe && !m.foe.dead && against(me, m.foe) && w.t - m.seenAt <= 5 && flat(p, post) <= 60) return;
+    m.foe = null;
+    m.alarm = 0.25;
+    m.goal = m.last;
+    become(m, w, 'look', 6);
+    return;
+  }
+  if (m.alarm >= 1) {
     become(m, w, 'hunt', 99);
+    A.next = 0;
     w.noise(p, 16, me);
     w.emit('alarmed', { who: me });
-  } else if (was < 0.3 && m.alarm >= 0.3 && m.state === 'round') {
-    m.goal = m.last;
-    become(m, w, 'look', 7);
-  }
-  if (m.state === 'hunt') {
-    if (!m.foe || m.foe.dead || w.t - m.seenAt > 5 || flat(p, m.home) > 60) {
-      m.foe = null;
-      m.alarm = 0.25;
-      m.goal = m.last;
-      become(m, w, 'look', 6);
-      return;
-    }
-    if (within(me, m.foe)) {
-      i.face = at(m.foe);
-      strike(w, me, m.foe, 0.22, 4.5);
-    } else go(w, me, m.last, 1);
     return;
   }
   const n = hears(w, me);
-  if (n && n.by?.look !== 'guard') {
+  if (n && (!n.by || against(me, n.by))) {
     m.goal = n.p;
     become(m, w, 'look', 8);
-  }
-  if (m.state === 'look') {
-    if (!m.goal || go(w, me, m.goal, 0.25)) {
-      i.face = {
-        x: p.x + Math.sin(me.walker!.yaw + Math.sin(w.t * 1.7) * 1.2),
-        z: p.z + Math.cos(me.walker!.yaw + Math.sin(w.t * 1.7) * 1.2),
-      };
-    }
-    if (w.t > m.until) {
-      m.goal = null;
-      become(m, w, 'round', 0);
-    }
-    return;
-  }
-  if (!m.goal || go(w, me, m.goal, 0)) {
-    if (!m.goal || w.t > m.until) {
-      m.goal = around(m.home, 15);
-      m.until = w.t + rnd(1, 3) + flat(p, m.goal) / 1.6;
-    }
-  }
+  } else if (was < 0.3 && m.alarm >= 0.3 && m.state === 'idle') {
+    m.goal = m.last;
+    become(m, w, 'look', 7);
+  } else if (m.state === 'look' && w.t > m.until) become(m, w, 'idle');
 }
 
-function charging(w: World, me: With<'mind'>) {
+function charging(w: World, me: Monster): boolean {
   const m = me.mind,
-    b = me.body!,
+    b = me.body,
     p = b.pos,
-    i = me.walker!.want;
-  if (m.state === 'dizzy') {
-    if (w.t > m.until) become(m, w, 'idle', 0);
-    return;
+    i = me.walker.want;
+  if (me.stuff?.burning) {
+    // on fire: runs about, and takes it with it
+    if (w.t > m.next) {
+      const a = Math.atan2(m.dir.x, m.dir.z) + rnd(-1.6, 1.6);
+      m.dir = { x: Math.sin(a), z: Math.cos(a) };
+      if (m.state !== 'charge') become(m, w, 'charge', 3);
+      m.next = w.t + rnd(0.3, 0.8);
+    }
+    for (const l of [...me.walker.load]) drop(w, l);
   }
   if (m.state === 'roar') {
     i.face = m.last;
@@ -136,7 +112,7 @@ function charging(w: World, me: With<'mind'>) {
       m.dir = { x: (m.last.x - p.x) / d, z: (m.last.z - p.z) / d };
       become(m, w, 'charge', clamp(d / 7 + 0.6, 1, 3));
     }
-    return;
+    return true;
   }
   if (m.state === 'charge') {
     i.x = m.dir.x;
@@ -182,42 +158,73 @@ function charging(w: World, me: With<'mind'>) {
       w.emit('crash', { who: me, hard: 8 });
       if (!me.dead) become(m, w, 'dizzy', 4);
     } else if (w.t > m.until) become(m, w, 'dizzy', 1.5);
-    return;
+    return true;
   }
   const n = hears(w, me),
-    foe = w
-      .with('walker')
-      .find(
-        o => o.name !== 'brute' && sees(w, me, o) + (me.walker!.mood.get(o.id) ?? 0) * 0.4 > 0.45 && sees(w, me, o),
-      );
-  if ((n && 1 - flat(n.p, p) / n.r > 0.12 && flat(n.p, p) < 38) || foe) {
-    m.last = foe ? { x: at(foe).x, z: at(foe).z } : n!.p;
-    become(m, w, 'roar', 0.95);
-    w.noise(p, 24, me);
-    w.emit('alarmed', { who: me });
-    return;
-  }
-  if (!m.goal || go(w, me, m.goal, 0)) {
-    if (w.t > m.until) {
-      m.goal = around(m.home, 7);
-      m.until = w.t + rnd(3, 8);
-    }
-  }
+    foe = w.with('walker').find(o => {
+      if (!against(me, o)) return false;
+      const s = sees(w, me, o);
+      return s > 0 && s + (me.walker.mood.get(o.id) ?? 0) * 0.4 > 0.45;
+    }),
+    loud = n && (n.by ? against(me, n.by) : !me.agent.boss) && 1 - flat(n.p, p) / n.r > 0.12 && flat(n.p, p) < 38;
+  if (!loud && !foe) return false;
+  if (foe) spot(w, m, foe);
+  else m.last = n!.p;
+  if (me.walker.towing) letGo(me.walker.towing);
+  become(m, w, 'roar', 0.95);
+  w.noise(p, 24, me);
+  w.emit('alarmed', { who: me });
+  return true;
 }
 
-function pretending(w: World, me: With<'mind'>, dt: number) {
+/** Whoever is nearest that it has something against. */
+const prey = (w: World, me: Entity) =>
+  w
+    .with('walker')
+    .filter(o => (o === w.me || o.agent) && !o.mind && against(me, o))
+    .sort((a, b) => flat(at(a), me.body!.pos) - flat(at(b), me.body!.pos))[0] as Entity | undefined;
+
+/** Up and about. Not for long, unless it has found company. */
+function pretending(w: World, me: Monster): boolean {
   const m = me.mind,
-    b = me.body!,
-    it = me.item;
-  if (it && !me.walker) {
-    // still a crate
-    const p = b.pos,
-      near =
-        w
-          .with('walker')
-          .filter(o => o === w.me || o.agent)
-          .sort((a, b) => flat(at(a), p) - flat(at(b), p))[0] ?? w.me,
-      d = flat(p, at(near));
+    b = me.body;
+  if (m.foe && (m.foe.dead || !against(me, m.foe))) m.foe = null;
+  const foe = m.foe ?? (me.agent.boss ? null : prey(w, me));
+  if (foe && sees(w, me, foe)) spot(w, m, foe);
+  m.state = m.foe && w.t - m.seenAt < 6 ? 'hunt' : 'idle';
+  if (m.state === 'hunt') {
+    me.walker.want.jump = Math.sin(w.t * 5 + me.id) > 0.7;
+    return false;
+  }
+  if (me.agent.boss || w.t - m.seenAt < 6) return false;
+  if (speed(me) > 0.3) return true;
+  for (const i of [...me.walker.load]) drop(w, i);
+  if (me.walker.towing) letGo(me.walker.towing);
+  m.self = me.agent;
+  m.state = 'crate';
+  const e: Entity = me;
+  delete e.walker;
+  delete e.agent;
+  w.changed();
+  e.name = e.look = 'crate';
+  e.stuff = stuff('crate');
+  e.item = item('crate');
+  b.rb.setEnabledRotations(true, true, true, true);
+  b.col.setFriction(0.7);
+  m.foe = null;
+  return true;
+}
+
+/** Still a crate, as far as anyone can tell. */
+export function crates(w: World, dt: number) {
+  for (const me of w.with('mind')) {
+    if (me.walker) continue;
+    const m = me.mind,
+      b = me.body!,
+      p = b.pos,
+      it = me.item!,
+      near = prey(w, me),
+      d = near ? flat(p, at(near)) : 1e9;
     if (it.in) m.kept += dt;
     else if (d < 25 && w.t > m.next) {
       m.next = w.t + rnd(3, 7);
@@ -226,100 +233,50 @@ function pretending(w: World, me: With<'mind'>, dt: number) {
     } // the giveaway
     if (w.night && m.kept > 20 && d < 9 && rnd(0, 1) < dt * 0.12) {
       m.alarm = 1;
-      m.foe = near;
+      m.foe = near ?? null;
     }
-    if (m.alarm < 1) return;
-    if (it.in) drop(w, me, p.clone().setY(p.y + 0.5), new Vector3(rnd(-1, 1), 5, rnd(-1, 1)));
-    it.kind = 'living';
-    me.name = me.look = 'mimic';
-    me.stuff = { ...stuff('mimic')!, heat: me.stuff!.heat };
-    me.walker = walker({
-      walk: 2,
-      run: 5.2,
-      lift: 0.12,
-      strength: 0.7,
-      yaw: Math.atan2(at(near).x - p.x, at(near).z - p.z),
-      state: 'rising',
-      from: b.q.clone(),
-    });
-    w.changed();
-    b.rb.setEnabledRotations(false, false, false, true);
-    b.col.setFriction(0);
-    m.seenAt = w.t;
-    m.alarm = 0;
-    m.kept = 0;
-    w.noise(p, 14, me);
-    w.emit('woke', { who: me });
-    return;
-  }
-  const foe =
-    m.foe && !m.foe.dead
-      ? m.foe
-      : (w
-          .with('walker')
-          .filter(o => o === w.me || o.agent)
-          .sort((a, b) => flat(at(a), me.body!.pos) - flat(at(b), me.body!.pos))[0] ?? w.me);
-  if (sees(w, me, foe)) {
-    m.seenAt = w.t;
-    m.last = { x: at(foe).x, z: at(foe).z };
-  }
-  if (w.t - m.seenAt > 6) {
-    // lost interest: a crate again
-    if (speed(me) > 0.3) return;
-    delete me.walker;
-    w.changed();
-    me.name = me.look = 'crate';
-    me.stuff = stuff('crate');
-    me.item = { kind: 'crate', in: null, slot: 0, thrown: null, last: null, owner: null };
-    b.rb.setEnabledRotations(true, true, true, true);
-    b.col.setFriction(0.7);
-    m.foe = null;
-    return;
-  }
-  if (within(me, foe)) {
-    me.walker!.want.face = at(foe);
-    strike(w, me, foe, 0.16, 3.4);
-  } else {
-    go(w, me, m.last, 1);
-    me.walker!.want.jump = Math.sin(w.t * 5 + me.id) > 0.7;
+    if (m.alarm >= 1) wake(w, me, m.foe ?? near ?? null);
   }
 }
 
-export function minds(w: World, dt: number) {
-  for (const me of w.with('mind')) {
-    const i = me.walker?.want;
-    if (me.item?.in && me.walker) continue; // in somebody's arms, there is not much to be done
-    if (i) {
-      i.x = i.z = i.hurry = 0;
-      i.face = null;
-      i.jump = false;
-      i.careful = false;
-      if (me.walker!.state !== 'up') continue;
-    }
-    if (me.stuff?.burning && i) {
-      // on fire: run about, and take it with you
-      const m = me.mind;
-      if (w.t > m.next) {
-        m.next = w.t + rnd(0.3, 0.8);
-        const a = Math.atan2(m.dir.x, m.dir.z) + rnd(-1.6, 1.6);
-        m.dir = { x: Math.sin(a), z: Math.cos(a) };
-      }
-      i.x = m.dir.x;
-      i.z = m.dir.z;
-      i.hurry = 1;
-      for (const l of [...me.walker!.load]) drop(w, l);
-      if (m.kind === 'brute' && m.state !== 'charge') become(m, w, 'charge', 3);
-      if (m.kind !== 'brute') continue;
-    }
-    if (me.mind.kind === 'guard') guarding(w, me, dt);
-    else if (me.mind.kind === 'brute') charging(w, me);
-    else pretending(w, me, dt);
-  }
+function wake(w: World, me: With<'mind'>, foe: Entity | null) {
+  const m = me.mind,
+    b = me.body!,
+    p = b.pos,
+    to = foe ? at(foe) : p;
+  if (me.item!.in) drop(w, me, p.clone().setY(p.y + 0.5), new Vector3(rnd(-1, 1), 5, rnd(-1, 1)));
+  me.item!.kind = 'living';
+  me.name = me.look = 'mimic';
+  me.stuff = { ...stuff('mimic')!, heat: me.stuff!.heat };
+  me.walker = walker({
+    walk: 2,
+    run: 5.2,
+    lift: 0.12,
+    strength: 0.7,
+    might: 4, // it bites
+    chill: 0,
+    yaw: Math.atan2(to.x - p.x, to.z - p.z),
+    state: 'rising',
+    from: b.q.clone(),
+  });
+  Object.assign(me.walker.temper, { work: 0, tidy: 0 });
+  me.agent = m.self ??= agent(p, { likes: 'food' });
+  w.changed();
+  b.rb.setEnabledRotations(false, false, false, true);
+  b.col.setFriction(0);
+  become(m, w, 'idle');
+  m.foe = foe && against(me, foe) ? foe : null;
+  m.last = { x: to.x, z: to.z };
+  m.seenAt = w.t;
+  m.alarm = 0;
+  m.kept = 0;
+  w.noise(p, 14, me);
+  w.emit('woke', { who: me });
 }
 
 /** At night, a big fire or a great noise brings something big to see what it was. A small fire does not. */
 export function visitors(w: World) {
-  const all = w.with('mind').filter(e => e.mind.visitor),
+  const all = w.with('mind').filter(e => e.mind.visitor && !e.agent?.boss),
     p = at(w.me);
   if (!w.night) {
     for (const e of all)
@@ -342,7 +299,7 @@ export function visitors(w: World) {
     if (!w.land.chunkAt(q) || w.land.surface(q.x, q.z).kind === 2) continue;
     const e = brute(w, q);
     e.mind!.visitor = true;
-    e.mind!.home = { x: lure.x + rnd(-14, 14), z: lure.z + rnd(-14, 14) };
+    e.agent!.home = { x: lure.x + rnd(-14, 14), z: lure.z + rnd(-14, 14) };
     return;
   }
 }

@@ -2,7 +2,7 @@
 // They never touch the world except through start() and shove(), the same as the player.
 import { shove } from './harm';
 import { rnd } from '../math';
-import type { Acting, ActionId, Entity, P2, Wish } from './parts';
+import type { Acting, ActionId, Entity, P2, Wish, With } from './parts';
 import { type World, at, flat, speed, local, loadOf } from './world';
 import { drop, footloose, inHands, nearestHitch, wriggle } from './hands';
 import { RULES } from './rules';
@@ -12,6 +12,7 @@ import { send } from './orders';
 import { go } from './steering';
 import { type Me, place, taken } from './planning';
 import { options } from './wants';
+import { habit } from './monsters';
 import { ACTIONS, reachOf, start, interrupt } from './actions';
 
 export function look(w: World, me: Me) {
@@ -94,6 +95,10 @@ export function people(w: World, dt: number) {
       continue;
     }
     if (e.item?.thrown && s.grounded && s.t > 0.3) landed(w, me, e.item.thrown.by);
+    if (e.mind && habit(w, me as Me & With<'mind'>, dt)) {
+      A.task = null;
+      continue;
+    }
     if (me.stuff!.burning) {
       panic(w, me);
       continue;
@@ -196,8 +201,12 @@ function pursue(w: World, me: Me, task: Wish) {
   if (id === 'shove' && target) hitBack(w, me, target);
   else if (id === 'shove' && point) chop(w, me, point);
   else if (id && id !== 'shove' && target) work(w, me, task, id, target);
-  else if (
+  else if (point && task.key === 'look' && go(w, me, point, 0.25)) {
+    const a = me.walker.yaw + Math.sin(w.t * 1.7) * 1.2; // this way and that
+    me.walker.want.face = { x: me.body.pos.x + Math.sin(a), z: me.body.pos.z + Math.cos(a) };
+  } else if (
     point &&
+    task.key !== 'look' &&
     go(w, me, point, task.run ? 1 : 0, task.key === 'stay' ? 0.3 : 0.7, () => costs(w, me, null)) &&
     target
   )

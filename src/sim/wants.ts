@@ -2,13 +2,13 @@
 import { BURNT } from './matter';
 import { Vector3 } from 'three';
 import { rnd, clamp } from '../math';
-import type { P2, Temper, Wish, Entity } from './parts';
+import type { P2, Mind, Temper, Wish, Entity } from './parts';
 import { type World, at, flat, tilt } from './world';
 import { burning, fireNear } from './fire';
 import { inHands } from './hands';
 import { type Me, type Step, place, known, taken, shunned, first, nearest, openFloor, berth } from './planning';
 import { inZone } from './systems';
-import { likes } from './bonds';
+import { against, likes } from './bonds';
 import { canLift } from './hands';
 import { campFor, patience } from './orders';
 import type { Order } from './parts';
@@ -81,7 +81,8 @@ export function options(w: World, me: Me): Wish[] {
     wishes: [],
   };
   ordered(m);
-  danger(m);
+  if (me.mind) habits(m, me.mind);
+  else danger(m);
   strangers(m);
   grudges(m);
   stopFires(m);
@@ -119,7 +120,7 @@ function ordered(m: Mull) {
     room = settled ? 11 : 3.5; // round a fire they do as they please
   if (d < room) return;
   const a = me.id * 2.4,
-    r = 1.6 + (me.id % 3) * 0.6;
+    r = 1.1 + me.body.half.x * 1.8 + (me.id % 3) * 0.6; // the big ones further out
   goThere(
     m,
     'follow',
@@ -270,7 +271,7 @@ function strangers(m: Mull) {
 /** A light in the distance. Somebody must have made it. */
 function curious(m: Mull) {
   const { w, me, here, temper } = m;
-  if (w.nav || me.agent.boss) return;
+  if (w.nav || me.agent.boss || me.mind) return;
   for (const c of w.camps) {
     const d = flat(c.p, here);
     if (d > c.seen || d < 7 || c.by === me) continue;
@@ -280,14 +281,33 @@ function curious(m: Mull) {
   }
 }
 
+/** What a monster is after. Someone who follows you hears you over it. */
+function habits(m: Mull, mind: Mind) {
+  const { w, me, here } = m,
+    { foe, goal, last } = mind,
+    keen = me.agent.boss ? 1.9 : 3;
+  if (mind.state === 'hunt' && foe) {
+    const down = foe.walker?.state === 'down';
+    if (w.t - mind.seenAt > 0.5 || down)
+      goThere(m, 'hunt', keen, down ? beside(last, here, 1.6) : last, `after ${foe.name}`, true, foe);
+    else hitOut(m, 'hunt', keen, foe, `get ${foe.name}`);
+  }
+  if (mind.state === 'look' && goal) goThere(m, 'look', me.agent.boss ? 0.6 : 1.2, goal, 'see what that was');
+}
+
 /** The careful run early, the rash hit back. */
 function danger(m: Mull) {
   const { w, here, temper } = m;
   for (const o of w.with('mind')) {
     const angry = o.walker && ['hunt', 'charge', 'roar'].includes(o.mind.state);
-    if ((!angry && o.look !== 'mimic') || flat(at(o), here) >= 5 + temper.care * 6) continue;
+    if (
+      (!angry && (o.look !== 'mimic' || o.agent?.boss)) ||
+      !against(o, m.me) ||
+      flat(at(o), here) >= 5 + temper.care * 6
+    )
+      continue;
     goThere(m, 'flee', 2.2 + temper.care, awayFrom(at(o), here, 7), 'get away', true);
-    if (temper.haste > 0.55 && o.name !== 'brute')
+    if (temper.haste > 0.55 && o.look !== 'brute')
       hitOut(m, 'fight' + o.id, 1.6 + temper.haste * 1.8, o, `hit the ${o.name}`);
   }
 }
@@ -504,27 +524,30 @@ function idling(m: Mull) {
 function somewhere(w: World, me: Me): P2 {
   const { boss } = me.agent;
   if (boss && !w.camps.some(c => flat(c.p, at(boss)) < 9)) {
-    const a = rnd(0, 6.28); // shuffle about, not far
-    return { x: at(boss).x + Math.sin(a) * 2.4, z: at(boss).z + Math.cos(a) * 2.4 };
+    const r = 1.8 + me.body.half.x * 2,
+      from = Math.atan2(me.body.pos.x - at(boss).x, me.body.pos.z - at(boss).z),
+      a = from + rnd(-0.7, 0.7); // shuffle about, not far, and not through whoever it is
+    return { x: at(boss).x + Math.sin(a) * r, z: at(boss).z + Math.cos(a) * r };
   }
   const friend = w
     .with('walker')
     .filter(
       o =>
         o !== me &&
-        (o.agent || o === w.me) &&
+        ((o.agent && (!o.mind || o.agent.boss)) || o === w.me) &&
         !o.inside &&
         (me.walker.mood.get(o.id) ?? 0) < 0.3 &&
         flat(at(o), me.agent.home) < 20,
     );
-  if (friend.length && rnd(0, 1) < 0.35) {
+  if (friend.length && (!me.mind || boss) && rnd(0, 1) < 0.35) {
     const f = at(friend[Math.floor(rnd(0, friend.length))]);
     return { x: f.x + rnd(-1.4, 1.4), z: f.z + rnd(-1.4, 1.4) };
   }
+  const far = me.mind?.kind === 'guard' ? 15 : 9; // a round, or a stroll
   for (let i = 0; i < 40; i++) {
     const p = w.nav
       ? { x: rnd(-w.nav.halfX, w.nav.halfX), z: rnd(-w.nav.halfZ, w.nav.halfZ) }
-      : { x: me.agent.home.x + rnd(-9, 9), z: me.agent.home.z + rnd(-9, 9) };
+      : { x: me.agent.home.x + rnd(-far, far), z: me.agent.home.z + rnd(-far, far) };
     if ((w.nav?.clearance(p) ?? 1) > 0.8 && !w.land.boxesNear(p, 1.5).length) return p;
   }
   return me.agent.home;

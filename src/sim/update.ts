@@ -10,7 +10,7 @@ import { carried, cargo } from './carried';
 import { impacts } from './harm';
 import { walking } from './walking';
 import { feelings } from './senses';
-import { minds, visitors } from './monsters';
+import { crates, visitors } from './monsters';
 import { people } from './people';
 import { placesNear } from './places';
 import { regions } from './regions';
@@ -113,7 +113,7 @@ function living(w: World, dt: number) {
       for (const e of w.with('mind')) {
         e.mind.alarm = 0;
         e.mind.foe = null;
-        if (e.walker) e.mind.state = e.mind.kind === 'guard' ? 'round' : 'idle';
+        if (e.walker) e.mind.state = 'idle';
       }
     }
     return;
@@ -147,7 +147,7 @@ export function update(w: World, dt: number, control?: () => void) {
   w.noises = w.noises.filter(n => w.t - n.t < 0.5);
   read(w);
   wake(w);
-  minds(w, dt);
+  crates(w, dt);
   if (!w.nav) visitors(w);
   people(w, dt);
   control?.();

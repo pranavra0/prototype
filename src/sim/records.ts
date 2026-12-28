@@ -49,7 +49,7 @@ export interface Rec {
     yours?: boolean;
   };
   plan?: Plan; // what they are up to, far away
-  mind?: { kind: Mind['kind']; home: P2; visitor: boolean; kept: number };
+  mind?: { kind: Mind['kind']; visitor: boolean; kept: number };
 }
 
 /** This, and everything it holds. */
@@ -76,7 +76,7 @@ export function write(w: World, e: Entity): Rec {
   const { pos, q } = e.body!,
     s = e.stuff,
     k = e.walker,
-    a = e.agent,
+    a = e.agent ?? e.mind?.self,
     m = e.mind;
   const r: Rec = {
     id: e.id,
@@ -119,13 +119,13 @@ export function write(w: World, e: Entity): Rec {
   }
   if (a) r.agent = { home: spot(a.home), sight: a.sight, bond: pairs(a.bond), likes: a.likes, fears: a.fears };
   if (a?.boss) r.agent!.yours = true;
-  if (m) r.mind = { kind: m.kind, home: spot(m.home), visitor: m.visitor, kept: r2(m.kept) };
+  if (m) r.mind = { kind: m.kind, visitor: m.visitor, kept: r2(m.kept) };
   return r;
 }
 
 function body(w: World, r: Rec): Entity {
   const p = { x: r.at[0], z: r.at[2] };
-  if (r.mind) return { mimic: make.mimic, guard: make.guard, brute: make.brute }[r.mind.kind](w, p, r.mind.home);
+  if (r.mind) return { mimic: make.mimic, guard: make.guard, brute: make.brute }[r.mind.kind](w, p);
   switch (r.look) {
     case 'person':
       return make.person(w, r.name, p, r.size);
@@ -175,7 +175,12 @@ export function read(w: World, r: Rec): Entity {
   }
   if (r.agent) {
     const { home, bond, yours, ...rest } = r.agent;
-    e.agent = make.agent(home, { ...rest, bond: new Map(bond), boss: yours ? w.me : null });
+    const self = make.agent(home, { ...rest, bond: new Map(bond), boss: yours ? w.me : null });
+    if (r.mind?.kind !== 'mimic') e.agent = self;
+    else {
+      e.mind!.self = self;
+      if (yours) e.mind!.alarm = 1; // no pretending among friends
+    }
   }
   if (r.mind) Object.assign(e.mind!, { visitor: r.mind.visitor, kept: r.mind.kept });
   const [x, y, z] = r.at;

@@ -10,6 +10,16 @@ const cross = (e: Entity, o: Entity) => e.walker?.mood.get(o.id) ?? 0;
 /** They would come along, or do not mind being carried about. */
 export const trusts = (e: Entity, o: Entity) => likes(e, o) >= RULES.trust && cross(e, o) < 0.6;
 
+/** Whether this one would go for that one, given the chance. Those who follow someone only mind their enemies. */
+export function against(me: Entity, o: Entity) {
+  if (o === me || o.look === me.look || trusts(me, o)) return false;
+  const boss = me.agent?.boss,
+    theirs = o.agent?.boss;
+  if (theirs && (theirs === me || trusts(me, theirs))) return false;
+  if (!boss) return true;
+  return o !== boss && theirs !== boss && (!!o.mind || cross(me, o) > 0.4);
+}
+
 /** Something nice, or not. What someone's follower does counts for whoever they follow. */
 export function warmTo(w: World, e: Entity, by: Entity | null, k: number) {
   if (!e.agent || !by || by === e) return;
@@ -28,6 +38,7 @@ export function join(w: World, e: Entity, boss: Entity) {
   A.next = 0;
   if (A.boss === boss) return;
   A.boss = boss;
+  if (e.mind) e.mind.visitor = false;
   w.emit('joined', { who: e, to: boss });
 }
 

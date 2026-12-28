@@ -26,7 +26,7 @@ export function hurt(w: World, e: Entity, amount: number, by: Entity | null) {
   s.strength -= amount;
   if (by) s.hurtBy = by;
   w.emit('hurt', { who: e, by, amount });
-  if (s.strength <= 0 && e.agent) {
+  if (s.strength <= 0 && e.agent && !e.mind) {
     s.strength = 0;
     if (s.state === 'up' && s.out <= 0) {
       knock(e, { x: rnd(-1, 1), z: rnd(-1, 1) }, 3);
@@ -40,8 +40,8 @@ export function hurt(w: World, e: Entity, amount: number, by: Entity | null) {
     const p = e.body!.pos.clone();
     w.emit('died', { who: e });
     w.remove(e);
-    if (e.name === 'mimic') open(w, crate(w, p, p.y - 0.3), by);
-    else if (e.name === 'guard') fuel(w, p, p.y - 0.3);
+    if (e.mind?.kind === 'mimic') open(w, crate(w, p, p.y - 0.3), by);
+    else if (e.mind?.kind === 'guard') fuel(w, p, p.y - 0.3);
     else food(w, p, p.y - 0.2);
   }
 }
@@ -195,7 +195,8 @@ export function shove(w: World, who: Entity, dir: P2 = facing(who)) {
     return;
   }
   const reach = b.half.x + 0.95,
-    m = { x: b.pos.x + dir.x * reach * 0.6, z: b.pos.z + dir.z * reach * 0.6 };
+    m = { x: b.pos.x + dir.x * reach * 0.6, z: b.pos.z + dir.z * reach * 0.6 },
+    weight = Math.min(180, b.mass) * s.might; // no blow has more than so much behind it
   for (const e of w.with('body'))
     if (
       e !== who &&
@@ -210,11 +211,11 @@ export function shove(w: World, who: Entity, dir: P2 = facing(who)) {
         open(w, e, who);
         continue;
       }
-      push(e, dir, 4 * Math.min(1.6, b.mass / e.body.mass), 1.2);
+      push(e, dir, 4 * Math.min(1.6, (b.mass * s.might) / e.body.mass), 1.2);
       if (e.item) e.item.last = who;
       if (e.walker) {
-        knock(e, dir, (0.75 * b.mass) / e.body.mass);
-        hurt(w, e, (0.13 * b.mass) / 60, who);
+        knock(e, dir, (0.75 * weight) / e.body.mass);
+        hurt(w, e, (0.13 * weight) / 60, who);
       }
     }
   for (const c of w.land.boxesNear(m, 0.8))

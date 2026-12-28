@@ -210,7 +210,7 @@ function plan(w: World, r: Alive) {
       if (thing) want('gather', 0.42 * work + grab * 0.8, () => spotOf(thing), rnd(5, 20), { thing: thing.id });
       else if (rnd(0, 1) < 0.5) want('gather', 0.42 * work + grab * 0.8, () => about(a.home, 30), rnd(5, 20));
       // Nothing keeps them. Those you have never met stay near home, so that they are there when you come.
-      if (met && rnd(0, 1) < haste * RULES.restless) want('move on', 1, () => about(here, 150), rnd(20, 60));
+      if (met && !r.mind && rnd(0, 1) < haste * RULES.restless) want('move on', 1, () => about(here, 150), rnd(20, 60));
     }
     const to = best.to();
     if (best.say === 'move on') a.home = { ...to };
@@ -262,12 +262,6 @@ export function catchUp(w: World, r: Rec): boolean {
     weather(r.walker, w.t - r.t, !!p.fire && there, nightAt(w, w.t));
     r.at = [q.x, 0, q.z];
     if (!there) delete p.fire;
-  } else if (r.mind && r.mind.kind !== 'mimic' && secs > 60) {
-    // back at their post, or about it
-    const q = seeded(w.land.hash(r.id, Math.floor(w.t), 911) * 2 ** 32, () =>
-      firm(w, r.mind!.home, r.mind!.kind === 'guard' ? 13 : 6),
-    );
-    r.at = [q.x, 0, q.z];
   }
   r.t = w.t;
   return true;

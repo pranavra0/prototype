@@ -26,5 +26,6 @@ npm run dev
 
 ## More
 
-- [DIRECTION.md](DIRECTION.md): what the game is and what comes next
+- [DIRECTION.md](DIRECTION.md): what the game is
+- [PLAN.md](PLAN.md): how we get there, in stages
 - [AGENTS.md](AGENTS.md): how to work on the code

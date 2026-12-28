@@ -1533,6 +1533,72 @@ if (mine()) {
   ok('a beam can be stood on', me.walker.grounded && me.body.pos.y > 0.9, me.body.pos.y.toFixed(2));
 }
 
+// a van without fuel at the bottom of a ditch that is too steep for it. True once it is out
+const ditch = help => {
+  const { shape } = L.Land.prototype;
+  L.Land.prototype.shape = function (x, z) {
+    return this.plain ? -Math.max(0, Math.min(1.5, (3.6 - Math.abs(z - 40)) * 0.7)) : shape.call(this, x, z);
+  };
+  const s = flat(90),
+    { w, me } = s,
+    v = w.van;
+  L.Land.prototype.shape = shape;
+  v.van.fuel = 0;
+  put(w, me, 3, 32);
+  s.step(30);
+  put(w, v, 0, 40);
+  v.body.rb.setRotation({ x: 0, y: 1, z: 0, w: 0 }, true);
+  s.step(60);
+  const each = help(s, w, me, v);
+  for (let i = 0; i < 45; i++) {
+    s.step(120, each);
+    if (v.body.pos.z < 36.5 && v.body.pos.y > 0) return true;
+  }
+  return false;
+};
+if (mine()) {
+  // nobody wrote any of these down: they come out of weight, hands, rope and somebody at the wheel
+  const away = { target: null, tree: null, point: { x: 0, z: 0 } },
+    at = v => ({ target: v, tree: null, point: { x: v.body.pos.x, z: v.body.pos.z } });
+  ok(
+    'a dead van does not get out of a ditch by itself',
+    !ditch((s, w, me, v) => {
+      L.sit(v, me);
+      return () => Object.assign(v.van.input, { go: 1, turn: 0 });
+    }),
+  );
+  ok(
+    'three get it out with their hands',
+    ditch((s, w, me, v) => {
+      const a = pal(w, 2, 36),
+        b = pal(w, -2, 36);
+      L.sit(v, a);
+      put(w, me, 0.5, 37.3);
+      s.step(5);
+      L.start(w, me, 'grab', v);
+      L.send(w, me, a, away);
+      L.send(w, me, b, at(v));
+      return want(w, { x: 0, z: -1 });
+    }),
+  );
+}
+if (mine()) {
+  ok(
+    'or with a rope and something that pulls',
+    ditch((s, w, me, v) => {
+      const h = L.hauler(w, { x: 0, z: 28 }, Math.PI),
+        a = pal(w, 4, 30);
+      h.van.fuel = 1;
+      L.sit(h, a);
+      L.sit(v, me);
+      s.step(30);
+      roped(w, end(h, { x: 0, y: 0, z: -3.2 }), end(v, { x: 0, y: 0, z: 2.1 }));
+      L.send(w, me, a, { target: null, tree: null, point: { x: 0, z: -20 } });
+      return () => Object.assign(v.van.input, { go: 1, turn: 0 });
+    }),
+  );
+}
+
 await L.close();
 console.log(bad ? `${bad} failed` : 'all passed');
 process.exit(bad ? 1 : 0);

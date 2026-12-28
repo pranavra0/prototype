@@ -179,7 +179,7 @@ function doTo(m: Mull, o: Order, t: Entity, value: number): boolean {
   if (t.van) {
     // Get in. Once someone is at the wheel, or you have hold of it, it wants pulling
     const by = driver(t);
-    if (t.grips?.includes(boss) || (by && seat(boss) !== t)) return haul(m, o, t, value);
+    if (t.grips?.includes(boss) || (by && seat(boss) !== t) || me.body.half.x > 0.6) return haul(m, o, t, value);
     if (riders(t).includes(null)) {
       wish(m, 'order', value, first(w, me, 'enter', t), `get in the ${t.name}`);
       return false;

@@ -140,7 +140,7 @@ export function creature(e: Entity): Model {
         k = M.zest * (0.75 + s.temper.haste * 0.6 - s.temper.care * 0.2),
         floor = up && s.grounded,
         step = gait(s.phase),
-        air = up && !s.grounded && !seat(e),
+        air = up && !s.grounded && !seat(e) && b.sub < 0.2,
         load = s.load.length,
         l = Math.hypot(s.lean.x, s.lean.z),
         hot = !!e.stuff?.burning;
@@ -215,7 +215,7 @@ export function creature(e: Entity): Model {
       const px = ex.to(gx, dt),
         py = ey.to(gy, dt),
         shut = blinkAt - w.t < 0.1,
-        worry = alarm > 0 || l > 0.3 || air || hot,
+        worry = alarm > 0 || b.sub > 0.95 || l > 0.3 || air || hot,
         lid = !up
           ? 0.18
           : shut

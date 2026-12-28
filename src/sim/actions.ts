@@ -22,8 +22,8 @@ export interface Need {
 
 export interface Action {
   label: string;
-  key: 'E' | 'F' | 'Q' | null;
-  noun?: boolean; // key: how the player asks for it
+  key: 'tap' | 'hold' | 'Q' | null; // how the player asks for it: E tapped or held, see press.ts
+  noun?: boolean;
   offers(target: Entity, w: World, who?: Entity): boolean; // does this target allow it at all, now?
   need: Need;
   fits?(target: Entity, held: Entity): boolean;
@@ -50,10 +50,29 @@ export const front = (who: Entity, d: number): P2 => ({
 
 export const loose = (t: Entity) => !!t.item && !!t.body && !t.walker && !t.item.in;
 
+/** Where someone holds a bucket that is not full to let water in: down on its side, and coming level as it fills. */
+export function dipped(w: World, e: Entity, i: Entity) {
+  const s = e.walker!,
+    l = i.liquid;
+  if (!i.pail || !l || space(i) < 0.3) return null;
+  const h = e.body!.half,
+    p = [0.2, 0.45, 0.7] // the deepest they can reach
+      .map(d => local(e, 0, 0, h.z + i.body!.half.z + d))
+      .reduce((a, b) => (w.land.depth(b.x, b.z) > w.land.depth(a.x, a.z) + 0.05 ? b : a)),
+    level = w.land.level(p.x, p.z),
+    ground = w.land.y(p.x, p.z);
+  if (level < ground + 0.1) return null;
+  const turn = 1 - l.amount / l.capacity,
+    rim = (Math.cos(turn) * i.pail.height) / 2 - Math.sin(turn) * i.pail.rim, // how high its low side is
+    arms = e.body!.pos.y - h.y - s.lift - 0.6; // no lower than they can reach
+  p.y = Math.max(level - 0.12 - rim, ground + 0.2, arms);
+  return { at: p, q: yawQ(s.yaw).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), turn)) };
+}
+
 export const ACTIONS: Record<ActionId, Action> = {
   pickup: {
     label: 'take',
-    key: 'E',
+    key: 'tap',
     range: 0.95,
     dur: 0,
     need: { hands: 'room' },
@@ -88,7 +107,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   load: {
     label: 'load',
-    key: 'E',
+    key: 'tap',
     range: 1.15,
     dur: 0,
     need: { hands: 'full' },
@@ -104,7 +123,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   enter: {
     label: 'get in',
-    key: 'E',
+    key: 'tap',
     range: 1,
     dur: 0,
     need: { hands: 'any' },
@@ -123,7 +142,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   /** Hands on something too heavy to pick up. The more there are, the more of it comes off the ground. */
   grab: {
     label: 'take hold of',
-    key: 'E',
+    key: 'tap',
     range: 0.95,
     dur: 0,
     need: { hands: 'any' },
@@ -150,7 +169,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   /** One end, then the other. */
   tie: {
     label: 'tie rope to',
-    key: 'F',
+    key: 'hold',
     range: 1.1,
     dur: 0.4,
     need: { hands: 'full', tool: t => !!t.rope },
@@ -167,7 +186,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   peg: {
     label: 'tie rope to the ground',
-    key: 'F',
+    key: 'hold',
     noun: false,
     range: 9,
     dur: 0.4,
@@ -183,7 +202,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   /** The rest of it comes away in your hands. */
   untie: {
     label: 'untie',
-    key: 'F',
+    key: 'hold',
     range: 1.2,
     dur: 1,
     need: { hands: 'any' },
@@ -198,7 +217,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   upright: {
     label: 'stand up',
-    key: 'F',
+    key: 'hold',
     range: 0.8,
     dur: 0,
     need: { hands: 'any' },
@@ -231,7 +250,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   absorb: {
     label: 'mop up',
-    key: 'F',
+    key: 'hold',
     range: 1.15,
     dur: 12,
     hold: true,
@@ -241,12 +260,11 @@ export const ACTIONS: Record<ActionId, Action> = {
     begin: (_w, _who, a) => {
       a.point = { x: at(a.target).x, z: at(a.target).z };
     },
-    tick: (w, who, a, dt) => {
-      const t = who.walker!.load.at(-1)!,
-        got = w.water.take(a.point!, t.tool!.radius, Math.min(t.tool!.rate * dt, space(t)));
-      t.liquid!.amount += got;
+    // it only moves the mop about: see filling() in systems.ts
+    tick: (w, who, a) => {
+      const t = who.walker!.load.at(-1)!;
       if (space(t) < 0.01) return true;
-      if (a.t < 0.5 || (got && w.water.near(a.point!, t.tool!.radius).length)) return false;
+      if (a.t < 0.5 || w.water.near(a.point!, t.tool!.radius * 0.7).length) return false;
       const next = w.water.near(who.body!.pos, 1.5).sort((p, q) => flat(p.at, a.point!) - flat(q.at, a.point!))[0];
       if (!next) return true;
       a.point = { x: next.at.x, z: next.at.z };
@@ -267,7 +285,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   transfer: {
     label: 'wring into',
-    key: 'F',
+    key: 'hold',
     range: 0.9,
     dur: 4,
     hold: true,
@@ -294,31 +312,37 @@ export const ACTIONS: Record<ActionId, Action> = {
     },
   },
   scoop: {
-    label: 'fill from',
-    key: 'F',
+    label: 'fill',
+    key: 'hold',
+    noun: false,
     range: 1.2,
     dur: 1,
     hold: true,
     freedom: 0.2,
     need: { hands: 'full', tool: t => !!t.pail && space(t) > 0.3 },
-    offers: (t, w) => !!t.wet && w.water.near(at(t), 0.9).reduce((n, c) => n + c.wet.amount, 0) > 0.5,
-    begin: (_w, _who, a) => {
-      a.point = { x: at(a.target).x, z: at(a.target).z };
+    offers: (t, w, who) =>
+      t.wet
+        ? w.water.near(at(t), 0.9).reduce((n, c) => n + c.wet.amount, 0) > 0.5
+        : !!t.pail && !!who && t.item!.in === who && !!dipped(w, who, t), // at a river, simply dip it in
+    begin: (_w, who, a) => {
+      a.point = a.target.pail ? front(who, 0.6) : { x: at(a.target).x, z: at(a.target).z };
     },
     tick: (w, who, a, dt) => {
       const t = who.walker!.load.at(-1)!;
-      t.liquid!.amount += w.water.take(a.point!, 1.1, Math.min(space(t), 7 * dt));
+      if (a.target.pail) return a.t > 2.5 || !dipped(w, who, t); // the river does the rest
+      t.liquid!.amount += w.water.take(a.point!, 1.1, Math.min(space(t), 7 * dt)); // a puddle is too thin to dip into: by hand
       return space(t) < 0.05;
     },
-    pose: (w, who, a, i) => ({
-      at: new Vector3(a.point!.x, w.land.y(a.point!.x, a.point!.z) + i.body!.half.y, a.point!.z),
-      q: yawQ(who.walker!.yaw),
-    }),
+    pose: (w, who, a, i) =>
+      (a.target.pail && dipped(w, who, i)) || {
+        at: new Vector3(a.point!.x, w.land.y(a.point!.x, a.point!.z) + i.body!.half.y, a.point!.z),
+        q: yawQ(who.walker!.yaw),
+      },
   },
   /** Throws what is in the bucket at something, or just out in front. */
   douse: {
     label: 'throw water',
-    key: 'F',
+    key: 'hold',
     noun: false,
     range: 2.3,
     dur: 0.35,
@@ -343,7 +367,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   light: {
     label: 'light',
-    key: 'F',
+    key: 'hold',
     range: 9,
     dur: 0.25,
     need: { hands: 'full' },
@@ -359,7 +383,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   eat: {
     label: 'eat',
-    key: 'F',
+    key: 'hold',
     range: 9,
     dur: 0.3,
     need: { hands: 'full' },
@@ -369,7 +393,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   give: {
     label: 'give it to',
-    key: 'F',
+    key: 'hold',
     range: 1.3,
     dur: 0.2,
     need: { hands: 'full' },
@@ -394,7 +418,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   refuel: {
     label: 'refuel',
-    key: 'F',
+    key: 'hold',
     range: 1.4,
     dur: 0,
     need: { hands: 'full', tool: t => !!t.stuff?.fuels },
@@ -409,7 +433,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   open: {
     label: 'open',
-    key: 'F',
+    key: 'hold',
     range: 9,
     dur: 0,
     need: { hands: 'full' },
@@ -536,7 +560,7 @@ export interface Offer {
 }
 
 /** Everything someone could start doing this moment, best first. look: which way they are looking. */
-export function available(w: World, who: Entity, look: P2, key?: string): Offer[] {
+export function available(w: World, who: Entity, look: P2, key?: Action['key']): Offer[] {
   const out: (Offer & { d: number })[] = [],
     p = who.body!.pos,
     top = inHands(who);

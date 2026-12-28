@@ -1,6 +1,7 @@
 // One step of the world: the clock, what is awake, and the order the rules run in.
 import { RULES } from './rules';
 import { rnd } from '../math';
+import type { Entity } from './parts';
 import { type World, at, flat, seat } from './world';
 import { camps, firedBy, fireNear } from './fire';
 import { crew, part, trusts, warmTo } from './bonds';
@@ -19,6 +20,7 @@ import { farLife, weather } from './life';
 import { acting } from './actions';
 import { rolling, spilling, orders } from './systems';
 import { driving } from './driving';
+import { floating, soaking } from './floating';
 
 function read(w: World) {
   for (const e of w.with('body')) {
@@ -62,18 +64,22 @@ function wake(w: World) {
 
 /** Somewhere to stand, a short way off. */
 function nearby(w: World, p: { x: number; z: number }) {
-  for (let k = 0; k < 20; k++) {
+  for (let k = 0; k < 60; k++) {
     const a = rnd(0, 6.28),
-      d = rnd(10, 22),
+      d = rnd(10, 22 + k),
       q = { x: p.x + Math.sin(a) * d, z: p.z + Math.cos(a) * d };
-    if (
-      w.nav
-        ? w.nav.clearance(q) > 0.8
-        : w.land.chunkAt(q) && w.land.surface(q.x, q.z).kind !== 2 && !w.land.boxesNear(q, 3).length
-    )
+    if (w.nav ? w.nav.clearance(q) > 0.8 : w.land.chunkAt(q) && w.land.firm(q) && !w.land.boxesNear(q, 3).length)
       return q;
   }
   return { x: p.x, z: p.z };
+}
+
+/** What the weather does to someone this step. Gives back the fire they sit by. */
+function outdoors(w: World, e: Entity, dt: number) {
+  const seated = !!seat(e),
+    fire = seated ? undefined : fireNear(w, at(e), 4.5, e);
+  weather(e.walker!, dt, !!fire, w.night, e.stuff!.wet, seated);
+  return fire;
 }
 
 function living(w: World, dt: number) {
@@ -85,8 +91,6 @@ function living(w: World, dt: number) {
     w.days++;
   }
   if (before < RULES.night && w.clock >= RULES.night) w.emit('say', { text: 'Night' });
-  const p = at(w.me),
-    warm = fireNear(w, p, 4.5, w.me) && !seat(w.me);
   if (w.blackout > 0) {
     w.blackout -= dt;
     if (w.blackout <= 0) {
@@ -122,8 +126,7 @@ function living(w: World, dt: number) {
   for (const e of w.with('agent')) {
     const o = e.walker!;
     if (o.out > 0) continue;
-    const fire = fireNear(w, at(e), 4.5, e);
-    weather(o, dt, !!fire, w.night);
+    const fire = outdoors(w, e, dt);
     if (fire) {
       const by = firedBy(fire);
       if (by && !trusts(e, by) && o.state === 'up') warmTo(w, e, by, dt * RULES.warmth);
@@ -131,11 +134,9 @@ function living(w: World, dt: number) {
     const { boss } = e.agent;
     if (boss && (boss.dead || flat(at(e), at(boss)) > RULES.parted)) part(w, e, 'lost you');
   }
-  if (warm) s.strength = Math.min(1, s.strength + dt * 0.02);
-  else if (w.night) s.strength -= dt * RULES.cold * (seat(w.me) ? 0.5 : 1);
-  else s.strength = Math.min(1, s.strength + dt * 0.004);
-  if (s.strength <= 0) {
-    s.strength = 0;
+  if (s.strength > 0) outdoors(w, w.me, dt);
+  if (s.strength <= 0 || s.out > 0) {
+    s.strength = s.out = 0; // you pass out in your own way
     w.blackout = 2.5;
     w.emit('passedOut', {});
   }
@@ -155,6 +156,7 @@ export function update(w: World, dt: number, control?: () => void) {
   if (w.blackout > 0) Object.assign(w.me.walker!.want, { x: 0, z: 0, hurry: 0, careful: true, jump: false });
   acting(w, dt);
   impacts(w);
+  floating(w, dt);
   walking(w, dt);
   driving(w, dt);
   gripping(w, dt);
@@ -164,6 +166,7 @@ export function update(w: World, dt: number, control?: () => void) {
   w.water.flow(dt);
   orders(w, dt);
   heat(w, dt);
+  soaking(w, dt);
   feelings(w);
   living(w, dt);
   carried(w);

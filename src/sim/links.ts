@@ -93,6 +93,12 @@ export function gripping(w: World, dt: number) {
       it = { e: t, at },
       n = new Vector3((at.x - p.x) / d, 0, (at.z - p.z) / d);
     pull(w, me, it, [n, n.clone().negate()], d - who.body!.half.x - 0.42, 10, -strong * 0.5, strong, dt);
+    if (!s.grounded && t.body!.sub && who.body!.sub > 0.5) {
+      // holding on to something that floats
+      const deep = clamp((w.land.level(p.x, p.z) - p.y) / who.body!.half.y, 0, 1);
+      shift(w, it, new Vector3(0, -1, 0), deep * who.body!.mass * 8, dt);
+      shift(w, me, new Vector3(0, 1, 0), deep * who.body!.mass * 8, dt);
+    }
     if (t.cart || !s.grounded) continue;
     // Everybody takes as much of the weight as they can, and feels what they take.
     const most = who.body!.mass * RULES.lift * RULES.gravity * 1.1,

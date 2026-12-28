@@ -8,7 +8,7 @@ import { drop, leave, footloose, inHands, nearestHitch, wriggle } from './hands'
 import { RULES } from './rules';
 import { trusts, warmTo } from './bonds';
 import { grudge } from './grudges';
-import { send } from './orders';
+import { campFor, send } from './orders';
 import { go } from './steering';
 import { knot } from './links';
 import { type Me, place, taken } from './planning';
@@ -87,6 +87,7 @@ export function people(w: World, dt: number) {
     i.face = null;
     i.jump = i.careful = false;
     cool(me, dt);
+    if (sneaking(me)) i.careful = true;
     if (e.item?.in) {
       upThere(w, me, e.item.in, dt);
       continue;
@@ -109,6 +110,7 @@ export function people(w: World, dt: number) {
       A.next = w.t + rnd(0.25, 0.4);
       think(w, me);
     }
+    if (me.body.sub > 0.95 && s.load.length) drop(w, s.load.at(-1)!); // it is dragging them down
     if (s.acting) {
       keepAtIt(me, s.acting);
       continue;
@@ -120,6 +122,16 @@ export function people(w: World, dt: number) {
     if (A.task?.target?.dead) A.next = 0;
     else if (A.task) pursue(w, me, A.task);
   }
+}
+/** As careful as whoever they go along with, unless they were sent off or are getting away from something. */
+function sneaking(me: Me) {
+  const { boss, order, task } = me.agent;
+  return (
+    !!boss?.walker?.want.careful &&
+    flat(at(boss), me.body.pos) < RULES.astray &&
+    !(order && (order.job?.why ?? 'sent') === 'sent') &&
+    (!task?.run || task.key === 'follow')
+  );
 }
 /** On somebody's head, or riding in the back. Friends put up with it. Others wriggle until they are loose. */
 function upThere(w: World, me: Me, by: Entity, dt: number) {
@@ -233,9 +245,15 @@ function pursue(w: World, me: Me, task: Wish) {
   else if (point && task.key === 'look' && go(w, me, point, 0.25)) {
     const a = me.walker.yaw + Math.sin(w.t * 1.7) * 1.2; // this way and that
     me.walker.want.face = { x: me.body.pos.x + Math.sin(a), z: me.body.pos.z + Math.cos(a) };
+  } else if (point && task.key === 'watch' && go(w, me, point, 0, 0.5)) {
+    const c = campFor(w, me),
+      p = me.body.pos,
+      a = Math.atan2(p.x - c.x, p.z - c.z) + Math.sin(w.t * 0.6) * 0.8;
+    me.walker.want.face = { x: p.x + Math.sin(a), z: p.z + Math.cos(a) };
   } else if (
     point &&
     task.key !== 'look' &&
+    task.key !== 'watch' &&
     go(w, me, point, task.run ? 1 : 0, task.key === 'stay' ? 0.3 : 0.7, () => costs(w, me, null)) &&
     target
   )

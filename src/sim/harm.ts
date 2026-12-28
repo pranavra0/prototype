@@ -6,6 +6,7 @@ import { facing, flat, type World, seat } from './world';
 import { light } from './fire';
 import { body, thing, wood, fuel, food, crate } from './make';
 import { drop } from './hands';
+import { blame } from './grudges';
 
 export function push(e: Entity, d: P2, v: number, up = 0) {
   const b = e.body!;
@@ -153,6 +154,7 @@ export function impacts(w: World) {
             d = { x: b.out.x / was, z: b.out.z / was };
           knock(o, d, (m / o.body!.mass) * 1.4);
           hurt(w, o, m / 330, t?.by ?? null);
+          if (!t && m > 40) blame(w, o, e, 'dropping');
         }
     if (e.walker) continue; // people pick themselves up, in people.ts
     if ((e.stuff?.holds && !e.goods && hard > 6) || (e.mind && hard > 4)) open(w, e, t?.by ?? null);

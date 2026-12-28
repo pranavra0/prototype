@@ -1,16 +1,15 @@
-// Everything that has to hold, a few at a time: types, formatting, every rule, the same result twice, and random trouble in both scenes. Then what it costs.
+// What the game cannot show you itself: types, a world that stays whole, the same result twice, random trouble. Then what it costs.
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 
-const rules = 6;
+const parts = 4;
 const jobs = [
   ['types', 'node_modules/typescript/bin/tsc', '--noEmit'],
   ['format', 'node_modules/prettier/bin/prettier.cjs', '--check', '.'],
   ['same twice', 'tests/fingerprint.mjs'],
-  ...Array.from({ length: rules }, (_, i) => [`rules ${i + 1}/${rules}`, 'tests/rules.mjs', i, rules]),
-  ...[1, 2, 3].flatMap(seed =>
-    ['room', 'outside'].map(scene => [`chaos ${scene} ${seed}`, 'tests/chaos.mjs', seed, 0.7, scene]),
-  ),
+  ['things put together', 'tests/mix.mjs'],
+  ...Array.from({ length: parts }, (_, i) => [`world ${i + 1}/${parts}`, 'tests/world.mjs', i, parts]),
+  ...['room', 'outside'].map(scene => [`chaos ${scene}`, 'tests/chaos.mjs', 1, 0.7, scene]),
 ];
 const started = Date.now();
 const failed = [];

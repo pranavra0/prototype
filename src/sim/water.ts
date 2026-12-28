@@ -31,6 +31,7 @@ export class Water {
     const x = (q + (r & 1) * 0.5) * DX,
       z = r * DZ;
     if (this.w.nav && this.w.nav.clearance({ x, z }) < 0.05) return null;
+    if (this.w.land.depth(x, z) > 0) return null;
     const e = this.w.add('wet floor', 'wet', {
       at: new Vector3(x, this.w.land.y(x, z), z),
       wet: { amount: 0, by: null },
@@ -40,6 +41,7 @@ export class Water {
   }
   /** pool: the region it was poured for. Without one, it is somebody's doing. */
   add(p: P2, litres: number, by: Entity | null = null, pool?: string) {
+    if (this.w.land.depth(p.x, p.z) > 0.05) return true; // no difference to a river
     let c = this.patch(...this.index(p));
     for (let k = 1; !c && k < 40; k++)
       c = this.patch(...this.index({ x: p.x + Math.cos(k * 2.4) * k * 0.08, z: p.z + Math.sin(k * 2.4) * k * 0.08 })); // against a wall: the nearest floor
@@ -95,6 +97,7 @@ export class Water {
   }
   /** 0 dry, 1 soaked. */
   at(p: P2) {
+    if (this.w.land.depth(p.x, p.z) > 0.05) return 1;
     const c = this.get(p);
     return c ? Math.min(1, (c.wet.amount / FULL) * 1.6) : 0;
   }
@@ -152,6 +155,11 @@ export class Water {
             y = h;
             low = [a, b];
           }
+        }
+        if (low && this.w.land.level(c.at.x, c.at.z) > y) {
+          c.wet.amount *= Math.exp(-dt * 2); // back to the river
+          this.quiet = 0;
+          continue;
         }
         const n = low && this.patch(...low);
         if (n) {

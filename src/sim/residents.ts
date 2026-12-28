@@ -41,7 +41,7 @@ function wanderers(w: World, middle: P2, inside: (p: P2) => boolean) {
         q = { x: (I + 0.2 + h(1) * 0.6) * ROAM, z: (K + 0.2 + h(2) * 0.6) * ROAM };
       if (!inside(q)) continue;
       const start = I === 0 && K === 0; // never quite alone at the beginning
-      if ((h(3) > 0.6 && !start) || w.land.surface(q.x, q.z).kind === 2 || w.land.boxesNear(q, 3).length) continue;
+      if ((h(3) > 0.6 && !start) || !w.land.firm(q) || w.land.boxesNear(q, 3).length) continue;
       if (h(4) < 0.25 && !start)
         for (let j = 0; j < 2 + Math.floor(h(5) * 3); j++) goblin(w, { x: q.x + j, z: q.z }, q);
       else stranger(w, q);

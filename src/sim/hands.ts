@@ -139,6 +139,9 @@ export function leave(w: World, who: Entity) {
   const free =
     spots.find(
       p =>
+        !w
+          .near(p, 3)
+          .some(o => o !== who && o.walker && !o.item?.in && flat(o.body!.pos, p) < o.body!.half.x + b.half.x) && // got out just now
         !w.phys.intersectionWithShape(
           w.inner({ x: p.x, y: Math.max(p.y, w.land.y(p.x, p.z) + 0.8), z: p.z }),
           b.q,

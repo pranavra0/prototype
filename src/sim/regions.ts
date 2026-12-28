@@ -50,11 +50,11 @@ function campfire(w: World, e: Entity) {
   light(w, log);
 }
 
-/** Not inside a wall. */
+/** Not inside a wall, in the water or on a cliff. */
 function clear(w: World, [x, y, z]: Rec['at']): Rec['at'] {
-  for (let k = 0; k < 30; k++) {
+  for (let k = 0; k < 60; k++) {
     const q = { x: x + Math.sin(k * 2.4) * k * 0.4, z: z + Math.cos(k * 2.4) * k * 0.4 };
-    if (w.land.bare(q)) return [q.x, y, q.z];
+    if (w.land.bare(q) && (w.land.plain || w.land.firm(q))) return [q.x, y, q.z];
   }
   return [x, y, z];
 }
@@ -88,7 +88,7 @@ function enter(w: World, cx: number, cz: number) {
     const [X, , Z] = clear(w, r.at);
     if (flat({ x: X, z: Z }, { x, z }) > 0.5)
       move(w, e, { x: X, y: w.land.y(X, Z) + e.body!.half.y + e.walker!.lift + 0.05, z: Z });
-    e.walker!.strength = r.walker!.strength;
+    e.walker!.strength = Math.min(e.walker!.whole, r.walker!.strength); // what is written down is rounded
     if (r.plan?.fire) campfire(w, e);
   }
 }

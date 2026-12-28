@@ -11,6 +11,12 @@ export function grudge(w: World, e: Entity, by: Entity, k: number, why: string) 
   if (was < 0.4 && was + k >= 0.4) w.emit('cross', { who: e, with: by, why });
 }
 
+/** Fell over it, or had it land on them. It was an accident, so the calm get up and the hasty go for whoever left it there. */
+export const blame = (w: World, e: Entity, thing: Entity, why: string) => {
+  const by = thing.item?.last;
+  if (by && e.walker) grudge(w, e, by, 0.2 + e.walker.temper.haste * 0.4, `${why} the ${thing.name}`);
+};
+
 /** Who did what to whom. */
 export function remember(w: World) {
   w.listeners.push((...[name, d]) => {

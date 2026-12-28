@@ -10,6 +10,7 @@ import { push, knock, hurt, open, fell } from './harm';
 import { nearestOn } from './links';
 import { RULES } from './rules';
 import type { Box } from './land';
+import { SOAKED } from './life';
 
 /** Heat that reaches something d metres away from a fire of this size. */
 export const reach = (size: number) => 1.1 + size * 1.3;
@@ -81,9 +82,10 @@ function soak(w: World, e: With<'stuff'>, h: number) {
   const s = e.stuff,
     p = at(e),
     foot = p.y - (e.body?.half.y ?? 0) - (e.walker?.lift ?? 0);
-  const dry = e.item?.in || e.tree || foot > w.land.y(p.x, p.z) + 0.3,
-    floor = dry ? 0 : w.water.at(p);
-  s.wet = Math.max(floor, s.wet - h * 0.012);
+  const deep = !e.tree && !!e.body && w.land.level(p.x, p.z) > p.y - e.body.half.y,
+    dry = e.item?.in || e.tree || foot > w.land.y(p.x, p.z) + 0.3,
+    floor = deep ? 1 : dry ? 0 : w.water.at(p);
+  s.wet = Math.max(e.walker && !s.machine && !deep ? Math.min(floor, SOAKED) : floor, s.wet - h * 0.012); // a puddle only gets to their feet
   if (s.burning) {
     if (floor > 0.4) {
       w.water.take(p, 0.5, 0.05 * s.size);

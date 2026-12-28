@@ -4,11 +4,15 @@ import { Vector3 } from 'three';
 import { clamp, lerp } from '../math';
 import type { P2 } from './parts';
 import { gate, type Place, placesNear } from './places';
+import { carve, currentAt, downhill, fallen, riverAt } from './rivers';
+import { RIVERS } from './rules';
 
 export const CELL = 2,
   N = 24,
   CHUNK = CELL * N,
   AROUND = 3; // metres per square, squares per chunk, chunks kept each way
+
+const STEEP = 0.77; // how upright the ground has to be to stand on
 
 export interface Box {
   x: number;
@@ -67,6 +71,7 @@ export class Land {
   version = 0; // trees that are no longer standing
   places = new Map<number, Place | null>();
   horizon: Place | null = null;
+  down: P2 = { x: 0, z: 1 }; // which way the country falls, and the rivers run
   private heights = new Map<number, number>();
   private table: (Chunk | undefined)[] = []; // the same chunks, quicker to find
   private job: Generator<void, Chunk> | null = null;
@@ -78,6 +83,7 @@ export class Land {
     public walls: Box[] = [],
     private base: P2 = { x: 0, z: 0 }, // see World.base
   ) {
+    this.down = downhill(this);
     if (!plain) this.horizon = gate(this);
   }
 
@@ -109,21 +115,50 @@ export class Land {
       step = 5,
       f = h / step - Math.floor(h / step);
     const shelf = (Math.floor(h / step) + smooth(0.38, 0.62, f)) * step;
-    return (
+    let rel =
       lerp(h, shelf, smooth(0.35, 0.6, this.noise(x / 75, z / 75, 4)) * smooth(45, 110, Math.hypot(x, z))) +
-      this.noise(x / 6, z / 6, 5) * 0.55
-    );
+      this.noise(x / 6, z / 6, 5) * 0.55;
+    const { by, step: brink } = fallen(x * this.down.x + z * this.down.z),
+      river = riverAt(this, x, z);
+    rel = lerp(rel, Math.max(rel, RIVERS.level + 1), brink); // no lake lies on a slope
+    return by + (river ? carve(river, rel) : rel);
+  }
+  /** How high the water stands, or would if the ground were lower. */
+  level(x: number, z: number) {
+    return this.plain ? -Infinity : RIVERS.level + fallen(x * this.down.x + z * this.down.z).by;
+  }
+  /** Metres of water over the ground. */
+  depth(x: number, z: number) {
+    return Math.max(0, this.level(x, z) - this.y(x, z));
+  }
+  /** Somewhere to stand: neither steep nor under water. */
+  firm(p: P2) {
+    return this.depth(p.x, p.z) < 0.25 && !this.steep(p.x, p.z);
+  }
+  /** The same as kind 2 of surface(), without working out what it is made of. */
+  private steep(x: number, z: number) {
+    const i = Math.floor(x / CELL),
+      k = Math.floor(z / CELL),
+      a = this.corner(i, k),
+      c = this.corner(i + 1, k + 1),
+      first = z / CELL - k >= x / CELL - i,
+      b = first ? this.corner(i, k + 1) : this.corner(i + 1, k);
+    return 1 / Math.hypot((c - b) / CELL, 1, (b - a) / CELL) < STEEP;
+  }
+  /** Which way it runs, metres a second. */
+  current(x: number, z: number): P2 {
+    return currentAt(this, x, z);
   }
   /** Height before it is cut into squares. Level around places, so they have something to stand on. */
   shape(x: number, z: number) {
     if (this.plain) return 0;
     let h = this.raw(x, z);
-    const level = (px: number, pz: number, r: number) => {
+    const level = (px: number, pz: number, r: number, y: number) => {
       const d = Math.hypot(x - px, z - pz);
-      if (d < r * 2) h = lerp(this.raw(px, pz), h, smooth(r, r * 2, d));
+      if (d < r * 2) h = lerp(y, h, smooth(r, r * 2, d));
     };
-    level(0, 0, 13);
-    for (const p of placesNear(this, x, z, 45)) level(p.x, p.z, p.r);
+    level(0, 0, 13, this.raw(0, 0));
+    for (const p of placesNear(this, x, z, 45)) level(p.x, p.z, p.r, p.y);
     return h;
   }
   private find(cx: number, cz: number) {
@@ -142,7 +177,10 @@ export class Land {
   }
   /** 0 firm, 1 loose. */
   loose(x: number, z: number) {
-    return this.plain ? 0 : smooth(0.52, 0.66, this.noise(x / 21, z / 21, 6)) * smooth(10, 24, Math.hypot(x, z));
+    if (this.plain) return 0;
+    const river = riverAt(this, x, z);
+    if (river && river.d < river.half + 2) return 0.8; // gravel
+    return smooth(0.52, 0.66, this.noise(x / 21, z / 21, 6)) * smooth(10, 24, Math.hypot(x, z));
   }
   surface(x: number, z: number): Surface {
     const i = Math.floor(x / CELL),
@@ -157,7 +195,7 @@ export class Land {
       dz = (first ? b - a : c - b) / CELL,
       n = new Vector3(-dx, 1, -dz).normalize();
     const loose = this.loose((i + 0.5) * CELL, (k + 0.5) * CELL),
-      steep = n.y < 0.77;
+      steep = n.y < STEEP;
     return {
       y: a + (first ? v * (b - a) + u * (c - b) : u * (b - a) + v * (c - b)),
       n,
@@ -261,6 +299,7 @@ export class Land {
           const t = treeKey(x, z);
           if (
             clear &&
+            s.y > this.level(x, z) + 0.3 &&
             !this.gone.has(t) &&
             s.kind !== 2 &&
             this.hash(I, K, 13) < smooth(0.45, 0.75, this.noise(x / 60, z / 60, 7)) * 0.5 + 0.02

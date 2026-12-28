@@ -5,10 +5,19 @@ import { CELL, type Land } from './land';
 const C = CELL, // metres per cell
   MOST = 60; // cells across
 
+/** How deep they can stand, and whether they would go deeper. */
+export interface Wade {
+  deep: number;
+  bold: boolean;
+}
+
 /** Points to walk through, or none if there is no way. If it is far, only as far as the search reaches. */
-export function route(land: Land, from: P2, to: P2): P2[] {
+export function route(land: Land, from: P2, to: P2, { deep, bold }: Wade = { deep: 0.5, bold: false }): P2[] {
   const d = Math.hypot(to.x - from.x, to.z - from.z) || 1,
-    n = Math.min(MOST, Math.ceil((d + 44) / C)),
+    across = [0.2, 0.35, 0.5, 0.65, 0.8, 1].some(
+      k => land.depth(from.x + (to.x - from.x) * k, from.z + (to.z - from.z) * k) > deep,
+    ),
+    n = Math.min(MOST, Math.ceil((d + (across ? 90 : 44)) / C)), // it may be a long way to a ford
     half = (n * C) / 2,
     k = Math.min(d / 2, half - 16) / d,
     x0 = Math.round((from.x + (to.x - from.x) * k - half) / C) * C, // the same squares the ground is made of
@@ -18,7 +27,8 @@ export function route(land: Land, from: P2, to: P2): P2[] {
     centre = (i: number): P2 => ({ x: x0 + ((i % n) + 0.5) * C, z: z0 + (Math.floor(i / n) + 0.5) * C });
   const high = new Float32Array(n * n).fill(NaN),
     wall = new Uint8Array(n * n),
-    sheer = new Uint8Array(n * n);
+    sheer = new Uint8Array(n * n),
+    wet = new Float32Array(n * n);
   for (const b of land.boxesNear({ x: x0 + half, z: z0 + half }, half * 1.5)) {
     if (b.tree) continue; // easily walked round
     const r = Math.hypot(b.w, b.d) / 2 + 0.6,
@@ -38,6 +48,7 @@ export function route(land: Land, from: P2, to: P2): P2[] {
     if (Number.isNaN(high[i])) {
       const p = centre(i);
       high[i] = land.y(p.x, p.z);
+      wet[i] = Math.max(0, land.level(p.x, p.z) - high[i]);
       const a = land.surface(p.x - 0.4, p.z + 0.4).kind,
         b = land.surface(p.x + 0.4, p.z - 0.4).kind;
       sheer[i] = +(a === 2 || b === 2);
@@ -70,7 +81,9 @@ export function route(land: Land, from: P2, to: P2): P2[] {
           const far = Math.hypot(a, e),
             grade = (y(q) - y(i)) / (far * C);
           if (grade > 0.62 || (sheer[q] && grade > 0)) continue; // no foothold
-          const c = cost[i] + far * (1 + Math.abs(grade) * 2 + (grade < -0.62 || sheer[q] ? 8 : 0));
+          if (wet[q] > deep && !bold && wet[q] >= wet[i]) continue; // out of it is always allowed
+          const swim = wet[q] > deep ? 6 : wet[q] > 0.25 ? 1 : 0;
+          const c = cost[i] + swim + far * (1 + Math.abs(grade) * 2 + (grade < -0.62 || sheer[q] ? 8 : 0));
           if (c >= cost[q]) continue;
           cost[q] = c;
           prev[q] = i;

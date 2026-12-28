@@ -10,7 +10,7 @@ import { file } from './life';
 import { regions } from './regions';
 
 /** Goes up when the seed starts making something else, or records change shape. Older worlds start over. */
-export const VERSION = 3;
+export const VERSION = 4;
 
 /** Kept as one row. Everything near you is in it, so it is written every time. */
 export interface Head {

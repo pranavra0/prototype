@@ -296,7 +296,7 @@ export function visitors(w: World) {
     const a = rnd(0, 6.28),
       d = rnd(42, 60),
       q = { x: lure.x + Math.sin(a) * d, z: lure.z + Math.cos(a) * d };
-    if (!w.land.chunkAt(q) || w.land.surface(q.x, q.z).kind === 2) continue;
+    if (!w.land.chunkAt(q) || !w.land.firm(q)) continue;
     const e = brute(w, q);
     e.mind!.visitor = true;
     e.agent!.home = { x: lure.x + rnd(-14, 14), z: lure.z + rnd(-14, 14) };

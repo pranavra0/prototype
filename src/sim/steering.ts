@@ -3,7 +3,19 @@ import { Vector3 } from 'three';
 import { rnd, angleDiff } from '../math';
 import type { P2, Entity } from './parts';
 import { type World, flat, local, speed, seat } from './world';
-import { route } from './route';
+import { likes } from './bonds';
+import { route, type Wade } from './route';
+
+/** How deep someone will go: to the waist, or anywhere if they are bold, or fond enough of whoever went first. Machines never. */
+export function wade(me: Entity): Wade {
+  const { haste, care, obey } = me.walker!.temper,
+    boss = me.agent?.boss,
+    nerve = haste - care * 0.5 + (boss ? likes(me, boss) * 0.6 + obey * 0.2 : 0);
+  return {
+    deep: me.stuff?.machine ? 0.08 : (me.body!.half.y * 2 + me.walker!.lift) * 0.5,
+    bold: !me.stuff?.machine && (nerve > 0.6 || me.body!.sub > 0.5), // already in it
+  };
+}
 
 /** Heads for a point, round walls and away from drops. */
 export function go(w: World, me: Entity, to: P2, hurry: number, near = 0.5, mind?: () => Float32Array | null) {
@@ -54,6 +66,8 @@ export function go(w: World, me: Entity, to: P2, hurry: number, near = 0.5, mind
         o =>
           o !== me.walker!.towing && o.item && !o.item.in && !o.walker && o.body!.mass > 6 && flat(o.body!.pos, to) > 1,
       );
+    const { deep: waist, bold } = wade(me),
+      deep = via === to ? waist : waist * 1.4; // a route has already seen to that, more or less
     let best = straight,
       score = 1e9;
     if (speed(me) < 0.4) m.still += 0.23;
@@ -74,6 +88,8 @@ export function go(w: World, me: Entity, to: P2, hurry: number, near = 0.5, mind
         const s = w.land.surface(b.pos.x + x * far * k, b.pos.z + z * far * k);
         if (s.n.y < 0.74 && via === to) c += 2.5; // a route has already seen to that
       }
+      const wet = Math.max(...[0.5, 1].map(k => w.land.depth(b.pos.x + x * far * k, b.pos.z + z * far * k)));
+      if (wet > deep) c += bold ? 0.3 : 6;
       const up = (w.land.y(b.pos.x + x * far, b.pos.z + z * far) - w.land.y(b.pos.x, b.pos.z) + 0.25) / far; // along the ground, or a hill looks like a wall
       const clear = [0, 0.5, 1].every(k => w.land.bare({ x: b.pos.x + x * far * k, z: b.pos.z + z * far * k }));
       if (
@@ -88,12 +104,25 @@ export function go(w: World, me: Entity, to: P2, hurry: number, near = 0.5, mind
     }
     m.x = Math.sin(best);
     m.z = Math.cos(best);
+    const ahead = b.half.z + 0.9;
+    m.wait = !bold && w.land.depth(b.pos.x + m.x * ahead, b.pos.z + m.z * ahead) > deep;
+    const over = Math.min(3, d),
+      shy = !bold && w.land.depth(b.pos.x + Math.sin(straight) * over, b.pos.z + Math.cos(straight) * over) > deep;
+    if (shy && me.agent?.boss && !m.path.length && w.t - m.moan > 25) {
+      m.moan = w.t;
+      w.emit('balked', { who: me });
+    }
+  }
+  if (m.wait) {
+    i.x = i.z = 0;
+    i.face = to;
+    return false;
   }
   i.x = m.x;
   i.z = m.z;
   const steep = w.land.surface(b.pos.x + m.x * 0.8, b.pos.z + m.z * 0.8).n.y < 0.84;
   i.hurry = steep ? 0 : hurry;
-  i.careful ||= steep && me.walker!.temper.care > 0.25; // the rest find out
+  i.careful ||= (steep || (b.sub > 0.15 && b.sub < 0.6)) && me.walker!.temper.care > 0.25; // the rest find out
   keepRight(w, me);
   return false;
 }
@@ -160,7 +189,7 @@ function wayRound(w: World, me: Entity, to: P2, d: number): P2 {
     m.close = d;
     m.since = w.t; // when they were last getting somewhere
   } else if (w.t - m.since > 2.5 && d > 4) {
-    m.path = route(w.land, p, to);
+    m.path = route(w.land, p, to, wade(me));
     m.round = m.path.length ? w.t + 25 : 0;
     m.since = w.t + rnd(0, 1.5); // not everybody at once
   }

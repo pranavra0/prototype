@@ -1,6 +1,7 @@
 // Things worth walking towards. Big ones can be seen from far off, small ones are found on the way.
 // Where they are and what they look like depends only on the seed.
 import type { Box, Land } from './land';
+import { riverAt } from './rivers';
 
 export interface Place {
   id: string;
@@ -22,11 +23,10 @@ const GREY = '#9aa1a9',
 function make(land: Land, big: boolean, i: number, k: number): Place | null {
   const h = (salt: number) => land.hash(i, k, salt + (big ? 100 : 200)),
     size = big ? BIG : SMALL;
-  const x = (i + 0.3 + h(1) * 0.4) * size,
-    z = (k + 0.3 + h(2) * 0.4) * size;
+  const { x, z } = ashore(land, (i + 0.3 + h(1) * 0.4) * size, (k + 0.3 + h(2) * 0.4) * size, big ? 48 : 18);
   if (!big && (Math.hypot(x, z) < 34 || h(3) > 0.62)) return null;
   if (!big) for (const p of placesNear(land, x, z, 62, 'big')) if (p) return null;
-  const y = land.raw(x, z),
+  const y = Math.max(land.raw(x, z), land.level(x, z) + 1.4), // in a lake, it is an island
     boxes: Box[] = [],
     id = (big ? 'B' : 's') + i + ',' + k;
   const box = (dx: number, dy: number, dz: number, w: number, high: number, d: number, yaw = 0, color = GREY) =>
@@ -111,12 +111,22 @@ function make(land: Land, big: boolean, i: number, k: number): Place | null {
   return P(kind, kind === 'lair' ? 9 : 7);
 }
 
+/** Not in the way of a river: moved aside until it has room. */
+function ashore(land: Land, x: number, z: number, room: number) {
+  const r = riverAt(land, x, z),
+    need = r ? r.half + room + 4 - r.d : 0;
+  if (!r || need <= 0) return { x, z };
+  const { x: ux, z: uz } = land.down,
+    side = x * uz - z * ux > r.v ? 1 : -1,
+    by = side * need * 1.35; // it may run at a slant
+  return { x: x + uz * by, z: z - ux * by };
+}
+
 /** The thing on the horizon. How far it is, and what it is, is not settled: this is something enormous to walk towards. */
 export function gate(land: Land): Place {
   const a = land.hash(1, 2, 400) * 6.283,
-    x = Math.sin(a) * 2600,
-    z = Math.cos(a) * 2600,
-    y = land.raw(x, z),
+    { x, z } = ashore(land, Math.sin(a) * 2600, Math.cos(a) * 2600, 48),
+    y = Math.max(land.raw(x, z), land.level(x, z) + 1.4),
     side = { x: Math.cos(a), z: -Math.sin(a) }; // facing you
   const box = (off: number, from: number, h: number, w: number, d: number, color: string): Box => ({
     x: x + side.x * off,

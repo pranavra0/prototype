@@ -2,11 +2,14 @@
 import { burst, camera, centre, daylight, focus, mat, scene, THREE } from './engine';
 import { cube, WATER, type Model } from './blocks';
 import { Flames } from './flames';
+import { Marks } from './marks';
 import { dark, MODELS } from './models';
 import { AROUND, CHUNK, type Chunk } from './sim/land';
 import { placesNear, type Place } from './sim/places';
 import type { Entity, EventArgs, Look, P3 } from './sim/parts';
 import { at, yawQ, type World, seat } from './sim/world';
+import { riverAt } from './sim/rivers';
+import { Waves } from './waves';
 
 const GROUND = ['#c3c8cd', '#8b9198', '#d08a48'].map(c => new THREE.Color(c)); // firm, loose, steep
 const grid = await new THREE.TextureLoader().loadAsync(new URL('./textures/light.png', import.meta.url).href);
@@ -26,6 +29,7 @@ export class View {
   private marks = new Map<string, THREE.Mesh>();
   private boxes = new THREE.InstancedMesh(cube, new THREE.MeshStandardMaterial({ roughness: 1 }), MANY);
   private flames = new Flames();
+  private over = new Marks();
   private wet = new THREE.InstancedMesh(
     new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({
@@ -39,7 +43,9 @@ export class View {
     1500,
   );
   private version = 0;
+  private waves: Waves;
   private far: THREE.Mesh;
+  private lakes: THREE.Mesh;
   private horizon: THREE.Group | null = null;
   private farAt = { x: 1e9, z: 1e9 };
   private k = 1;
@@ -53,8 +59,13 @@ export class View {
     this.boxes.frustumCulled = false;
     scene.add(this.boxes);
     this.far = new THREE.Mesh(new THREE.BufferGeometry(), distant);
-    this.far.frustumCulled = false;
-    scene.add(this.far);
+    this.lakes = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshStandardMaterial({ color: WATER, roughness: 0.4 }),
+    );
+    this.far.frustumCulled = this.lakes.frustumCulled = false;
+    scene.add(this.far, this.lakes);
+    this.waves = new Waves(w);
   }
   private modelOf(e: Entity, look: Exclude<Look, 'wet'>) {
     const had = this.models.get(e.id);
@@ -93,11 +104,18 @@ export class View {
       case 'kicked':
       case 'pleased':
       case 'swung':
-      case 'woke':
-      case 'alarmed':
       case 'lit':
       case 'cross':
         kick(d.who);
+        break;
+      case 'woke':
+      case 'alarmed':
+        kick(d.who);
+        this.over.show(d.who, '!');
+        break;
+      case 'won':
+      case 'joined':
+        this.models.get(d.who.id)?.model.kick?.('pleased', 1);
         break;
       case 'fell':
       case 'trip':
@@ -130,6 +148,15 @@ export class View {
         break;
       case 'shaken':
         bits(d, 8, 2.5, '#7f9a72');
+        break;
+      case 'splashed':
+        bits(at(d.who), Math.min(40, 6 + d.hard * 3), Math.min(6, 1.5 + d.hard * 0.5), WATER);
+        break;
+      case 'baffled':
+        this.over.show(d.who, '?');
+        break;
+      case 'balked':
+        this.over.show(d.who, '…');
         break;
       case 'spilled':
         if (Math.random() < d.amount * 14) bits(d.at, 2, 2.2, WATER);
@@ -215,6 +242,7 @@ export class View {
       this.boxes.instanceMatrix.needsUpdate = true;
       if (this.boxes.instanceColor) this.boxes.instanceColor.needsUpdate = true;
     }
+    if (changed) this.waves.follow(land.chunks);
     this.beyondGround(changed);
   }
   /** The country beyond: the same shape in big squares, sunk out of the way where the real ground is. */
@@ -227,7 +255,8 @@ export class View {
       ox = Math.round(p.x / CHUNK) * CHUNK,
       oz = Math.round(p.z / CHUNK) * CHUNK,
       moved = ox !== this.farAt.x || oz !== this.farAt.z,
-      g = this.far.geometry;
+      g = this.far.geometry,
+      l = this.lakes.geometry;
     if (!moved && !changed) return;
     if (!g.index) {
       const index: number[] = [];
@@ -239,8 +268,18 @@ export class View {
       g.setIndex(index);
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(side * side * 3), 3));
       g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(side * side * 3), 3));
+      l.setIndex(index);
+      l.setAttribute('position', new THREE.BufferAttribute(new Float32Array(side * side * 3), 3));
+      l.setAttribute(
+        'normal',
+        new THREE.BufferAttribute(
+          new Float32Array(side * side * 3).fill(1).map((_, i) => +(i % 3 === 1)),
+          3,
+        ),
+      );
     }
     const pos = g.getAttribute('position'),
+      sea = l.getAttribute('position'),
       col = g.getAttribute('color'),
       c = new THREE.Color();
     if (moved) {
@@ -250,14 +289,16 @@ export class View {
           const x = (i - cells) * S,
             z = (k - cells) * S,
             j = i * side + k,
-            { y, loose } = this.height(ox + x, oz + z);
+            { y, loose, sea: high } = this.height(ox + x, oz + z);
           pos.setXYZ(j, x, y - 0.4, z);
+          sea.setXYZ(j, x, high, z);
           c.lerpColors(GROUND[0], GROUND[1], 0.25 + loose * 0.5);
           col.setXYZ(j, c.r, c.g, c.b);
         }
       g.computeVertexNormals();
       col.needsUpdate = true;
       this.far.position.set(ox, 0, oz);
+      this.lakes.position.set(ox, 0, oz);
       this.landmarks(p.x, p.z);
     }
     const near = (AROUND + 2) * 2,
@@ -265,10 +306,15 @@ export class View {
     for (let i = -near; i <= near; i++)
       for (let k = -near; k <= near; k++) {
         const x = ox + i * S,
-          z = oz + k * S;
-        pos.setY((i + cells) * side + k + cells, this.height(x, z).y - (solid(x, z) ? 40 : 0.4));
+          z = oz + k * S,
+          j = (i + cells) * side + k + cells,
+          h = this.height(x, z),
+          sunk = solid(x, z) ? 40 : 0;
+        pos.setY(j, h.y - 0.4 - sunk);
+        sea.setY(j, h.sea - sunk * 1.2);
       }
-    pos.needsUpdate = true;
+    pos.needsUpdate = sea.needsUpdate = true;
+    this.waves.farOff(p.x, p.z, FAR);
   }
   /** Too far to draw where it is, so it is drawn nearer and smaller, which looks the same. */
   private beyond() {
@@ -297,7 +343,7 @@ export class View {
       .copy(scene.background as THREE.Color)
       .multiplyScalar(0.8);
   }
-  private high = new Map<string, { y: number; loose: number }>();
+  private high = new Map<string, { y: number; loose: number; sea: number }>();
   private older = this.high; // what was not used lately goes, but never all of it at once
   private height(x: number, z: number) {
     const k = x + ',' + z;
@@ -307,10 +353,23 @@ export class View {
         this.older = this.high;
         this.high = new Map();
       }
-      h = this.older.get(k) ?? { y: this.w.land.shape(x, z), loose: this.w.land.loose(x, z) };
+      h = this.older.get(k) ?? this.seen(x, z);
       this.high.set(k, h);
     }
     return h;
+  }
+  /** Squares this big would lose a river, so the ground near one is lowered to let it show. */
+  private seen(x: number, z: number) {
+    const { land } = this.w,
+      level = land.level(x, z),
+      r = riverAt(land, x, z),
+      by = !!r && r.d < r.half + CHUNK * 0.6,
+      y = land.shape(x, z);
+    return {
+      y: by ? Math.min(y, level - 0.6) : y,
+      loose: land.loose(x, z),
+      sea: land.plain ? -99 : level - (by ? 8 : 0.4),
+    };
   }
   /** Big places are drawn from as far as you can see. Each has a box on top, orange until you have been there. */
   private landmarks(x: number, z: number) {
@@ -356,6 +415,7 @@ export class View {
     this.terrain();
     daylight(dark(w));
     this.beyond();
+    this.waves.draw(dt);
     focus.y = at(w.me).y;
     for (const [id, m] of this.marks) m.material = mat(w.found.has(id) ? '#6f767e' : '#ff8a2a');
     for (const [id, { look, model }] of this.models)
@@ -393,5 +453,6 @@ export class View {
     this.wet.count = n;
     this.wet.instanceMatrix.needsUpdate = true;
     this.flames.draw(w, dt, e => this.at(e));
+    this.over.draw(dt, e => this.at(e));
   }
 }

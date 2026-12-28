@@ -22,7 +22,6 @@ export function body(
       .setCanSleep(false)
       .setCcdEnabled(mass < 30),
   );
-  if (o.upright) rb.setEnabledRotations(false, false, false, true);
   const e = 0.03,
     col = phys.createCollider(
       R.ColliderDesc.roundCuboid(half.x - e, half.y - e, half.z - e, e)
@@ -31,6 +30,10 @@ export function body(
         .setRestitution(0.1),
       rb,
     );
+  if (o.upright) {
+    rb.setEnabledRotations(false, false, false, true);
+    col.setFrictionCombineRule(R.CoefficientCombineRule.Min); // or the side of a block would hold them up
+  }
   const pos = new Vector3(p.x, p.y, p.z);
   return {
     rb,
@@ -44,6 +47,7 @@ export function body(
     q0: q.clone(),
     out: new Vector3(),
     jolt: new Vector3(),
+    sub: 0,
   };
 }
 
@@ -173,7 +177,7 @@ export const walker = (o: Partial<Walker> = {}): Walker => ({
   acting: null,
   temper: temper(),
   mood: new Map(),
-  legs: { x: 0, z: 0, next: 0, still: 0, path: [], pathAt: 0, close: 1e9, since: 0, round: 0 },
+  legs: { x: 0, z: 0, next: 0, still: 0, path: [], pathAt: 0, close: 1e9, since: 0, round: 0, wait: false, moan: -99 },
   strength: 1,
   whole: o.strength ?? 1,
   out: 0,
@@ -270,10 +274,16 @@ export function vehicle(w: World, kind: VehicleKind, p: P2, yaw = 0) {
   const V: Vehicle = VEHICLES[kind],
     [x, y, z] = V.half,
     extra = (V.cab ? 60 : 0) + (V.sides ? 10 : 0),
-    b = body(w, { x: p.x, y: w.land.y(p.x, p.z) + 0.6, z: p.z }, new Vector3(x, y, z), V.mass - extra, {
-      yaw,
-      friction: 0.9,
-    }),
+    b = body(
+      w,
+      { x: p.x, y: w.land.y(p.x, p.z) + (V.wheels ? V.wheels.radius + V.wheels.travel : 0.6), z: p.z },
+      new Vector3(x, y, z),
+      V.mass - extra,
+      {
+        yaw,
+        friction: 0.9,
+      },
+    ),
     part = (half: V3, at: V3, mass: number) =>
       w.R.ColliderDesc.cuboid(...half)
         .setTranslation(...at)
@@ -299,6 +309,7 @@ export function vehicle(w: World, kind: VehicleKind, p: P2, yaw = 0) {
       bursting: false,
       throttle: 0,
       input: { go: 0, turn: 0, up: false },
+      wheels: V.wheels?.at.map(() => ({ spin: 0, angle: 0, steer: 0, drop: V.wheels!.travel, slip: 0, weight: 0 })),
     },
   });
 }

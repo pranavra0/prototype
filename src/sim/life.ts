@@ -26,21 +26,27 @@ const STROLL = 0.7; // share of their pace, over a long way
 
 const alive = (r: Rec): r is Alive => !!r.agent && !!r.walker && !r.tied;
 
-/** What some time by a fire, in the cold or neither does to someone. The same for everybody, near or far. */
+/** How wet someone has to be to feel it, and how cold that is, next to a night outside. */
+export const SOAKED = 0.35;
+const chilled = (wet: number) => (wet > SOAKED ? wet * RULES.damp : 0);
+
+/** What some time by a fire, in the cold or neither does to someone. The same for everybody, you included, near or far. */
 export function weather(
   s: Pick<Walker, 'strength' | 'whole' | 'chill' | 'out'>,
   secs: number,
   fire: boolean,
   night: boolean,
+  wet = 0, // far away they have long dried
+  seated = false, // in a vehicle: half the cold of the night, and no fire to sit by
 ) {
-  if (fire) s.strength = Math.min(s.whole, s.strength + secs * 0.02);
-  else if (night && s.chill) {
-    s.strength -= secs * RULES.cold * 0.55 * s.chill;
+  if (fire && !seated) s.strength = Math.min(s.whole, s.strength + secs * 0.02);
+  else if ((night || wet > SOAKED) && s.chill) {
+    s.strength -= secs * RULES.cold * ((night ? (seated ? 0.5 : 1) : 0) + chilled(wet)) * s.chill;
     if (s.strength <= 0) {
       s.strength = 0.01;
       s.out = 25;
     }
-  } else s.strength = Math.min(s.whole, s.strength + secs * 0.004);
+  } else s.strength = Math.max(s.strength, Math.min(s.whole * RULES.rest, s.strength + secs * 0.004));
 }
 
 const clockAt = (w: World, t: number) => (((w.clock - (w.still ? 0 : (w.t - t) / RULES.day)) % 1) + 1) % 1,
@@ -144,7 +150,7 @@ const put = (w: World, r: Rec) => (w.live.has(keyOf(spotOf(r))) ? real(w, r) : f
 function done(w: World, r: Alive) {
   const p = r.plan!,
     secs = p.until - r.t;
-  weather(r.walker, secs, !!p.fire, nightAt(w, (p.until + r.t) / 2));
+  weather(r.walker, secs, !!p.fire, nightAt(w, (p.until + r.t) / 2), 0, r.inside !== undefined);
   if (r.walker.out > 0) {
     r.walker.out = 0;
     r.walker.strength = 0.35 * r.walker.whole;
@@ -183,7 +189,7 @@ function plan(w: World, r: Alive) {
     met = !w.seeded(r.id) || !!r.touched || a.bond.length > 0;
   seeded(w.land.hash(r.id, Math.round(t * 10), 910) * 2 ** 32, () => {
     const night = nightAt(w, t),
-      about = (p: P2, far: number) => firm(w, p, far);
+      about = scatter; // the ground is looked at once someone is there to see it: clear() in regions.ts
     let best = { say: '', to: () => here, secs: 0, more: {} as Partial<Plan> },
       score = 0;
     const want = (say: string, value: number, to: () => P2, secs: number, more: Partial<Plan> = {}) => {
@@ -200,7 +206,7 @@ function plan(w: World, r: Alive) {
           o => !o.walker && !o.bed && !o.rope && !o.burning && light(o) && ok(o) && flat(spotOf(o), a.home) < 34,
         );
     const strength = s.strength / s.whole;
-    if (strength < 0.75) {
+    if (strength < RULES.hungry) {
       const food = useful(o => !!MATTER[o.look]?.edible);
       if (food) want('eat', 1.9 * (1 - strength) + 0.25, () => spotOf(food), 5, { thing: food.id });
     }
@@ -214,7 +220,8 @@ function plan(w: World, r: Alive) {
       if (thing) want('gather', 0.42 * work + grab * 0.8, () => spotOf(thing), rnd(5, 20), { thing: thing.id });
       else if (rnd(0, 1) < 0.5) want('gather', 0.42 * work + grab * 0.8, () => about(a.home, 30), rnd(5, 20));
       // Nothing keeps them. Those you have never met stay near home, so that they are there when you come.
-      if (met && !r.mind && rnd(0, 1) < haste * RULES.restless) want('move on', 1, () => about(here, 150), rnd(20, 60));
+      if (met && !r.mind && rnd(0, 1) < haste * RULES.restless)
+        want('move on', 1, () => firm(w, here, 150), rnd(20, 60));
     }
     const to = best.to();
     if (best.say === 'move on') a.home = { ...to };
@@ -229,13 +236,18 @@ function plan(w: World, r: Alive) {
   });
 }
 
+/** Anywhere within reach. */
+function scatter(p: P2, far: number): P2 {
+  const a = rnd(0, 6.283),
+    d = far * Math.sqrt(rnd(0.05, 1));
+  return { x: Math.round((p.x + Math.sin(a) * d) * 100) / 100, z: Math.round((p.z + Math.cos(a) * d) * 100) / 100 };
+}
+
 /** Somewhere to stand within reach. */
 function firm(w: World, p: P2, far: number): P2 {
   for (let i = 0; i < 4; i++) {
-    const a = rnd(0, 6.283),
-      d = far * Math.sqrt(rnd(0.05, 1)),
-      q = { x: Math.round((p.x + Math.sin(a) * d) * 100) / 100, z: Math.round((p.z + Math.cos(a) * d) * 100) / 100 };
-    if (w.land.surface(q.x, q.z).kind !== 2) return q;
+    const q = scatter(p, far);
+    if (w.land.firm(q)) return q;
   }
   return { ...p };
 }
@@ -263,7 +275,7 @@ export function catchUp(w: World, r: Rec): boolean {
     const p = r.plan!,
       q = whereAt(r, w.t),
       there = flat(q, p.to) < 0.1;
-    weather(r.walker, w.t - r.t, !!p.fire && there, nightAt(w, w.t));
+    weather(r.walker, w.t - r.t, !!p.fire && there, nightAt(w, w.t), 0, r.inside !== undefined);
     r.at = [q.x, 0, q.z];
     if (!there) delete p.fire;
   }

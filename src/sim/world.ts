@@ -286,5 +286,8 @@ export const tilt = (e: Entity) => Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (e
 /** Whoever is up on someone's head, or in the back of something. */
 export const carriedBy = (e: Entity) => (e.walker ? (e.item?.in ?? null) : null);
 
+/** The same, but a seat is a place of one's own: from there they can drive, and get out. */
+export const heldUp = (e: Entity) => (seat(e) ? null : carriedBy(e));
+
 /** Kilos someone has to carry, their share of what they lift with others included. */
 export const loadOf = (e: Entity) => e.walker!.load.reduce((n, i) => n + i.body!.mass, e.walker!.bears);

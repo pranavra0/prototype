@@ -1,15 +1,17 @@
 // Footing. Everyone who walks obeys this: the player, people, goblins, robots and brutes.
 // There is one quantity to manage, lean: how far off balance you are. Bad ground, loads, slopes, sudden turns and knocks add to it.
 // Being careful, or stepping into the way you are falling, takes it off. Past 1 you go over, and so does everything you carry.
+import type RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { rnd, clamp, damp, angleDiff } from '../math';
-import type { Entity, With } from './parts';
+import { rnd, clamp, damp, lerp, angleDiff } from '../math';
+import type { Body, Entity, P2, With } from './parts';
 import { RULES } from './rules';
 import { type World, flat, yawQ, leanQ, loadOf } from './world';
-import { grudge } from './grudges';
+import { blame, grudge } from './grudges';
 import { drop, letGo } from './hands';
 import { push, hurt } from './harm';
 import { ACTIONS } from './actions';
+import { buoyancy, dense, plunge } from './floating';
 
 export const g = RULES.gravity;
 
@@ -32,6 +34,11 @@ interface Stride {
   grip: number;
   rough: number;
   wet: number;
+  sub: number; // share of them under water
+  held: number; // share of their weight it holds up
+  swept: number; // how hard it pushes, next to what their feet can take
+  run: P2; // how fast it goes past
+  on: P2; // the speed of what they stand on or swim in
   was: boolean; // on the ground a moment ago
   vx: number;
   vy: number;
@@ -65,6 +72,28 @@ export function walking(w: World, dt: number) {
 /** Something that could be stood on from there. */
 const under = (o: Entity, p: Vector3) => !o.item?.in && flat(o.body!.pos, p) < o.body!.half.length() + 0.4;
 
+/** What the edge of a foot is on, when there is nothing under the middle. */
+function edge(w: World, b: Body, reach: number) {
+  const thin = 0.02,
+    foot = new w.R.Cuboid(b.half.x * 0.9, thin, b.half.z * 0.9),
+    down = { x: 0, y: -1, z: 0 },
+    hit = w.phys.castShape(
+      w.inner(b.pos),
+      b.q,
+      down,
+      foot,
+      0,
+      reach - thin,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      b.rb,
+    );
+  if (!hit?.time_of_impact) return null; // or already inside something
+  return { timeOfImpact: hit.time_of_impact + thin, normal: { x: 0, y: 1, z: 0 }, collider: hit.collider };
+}
+
 /** What is under the feet, and whether they are on it. */
 function footing(w: World, e: With<'walker'>): Stride {
   const s = e.walker,
@@ -72,7 +101,9 @@ function footing(w: World, e: With<'walker'>): Stride {
     rest = b.half.y + s.lift;
   const land = w.land.surface(b.pos.x, b.pos.z),
     alone = w.land.bare(b.pos) && !w.anyNear(b.pos, 3.5, o => o !== e && under(o, b.pos)); // then there is no need to feel for it
-  const hit = alone
+  const was = s.grounded,
+    sticky = was && w.t - s.jumped > 0.3 ? 0.32 : 0.06; // so going downhill is not a string of small falls
+  let hit: Pick<RAPIER.RayColliderIntersection, 'timeOfImpact' | 'normal' | 'collider'> | null = alone
     ? null
     : w.phys.castRayAndGetNormal(
         w.ray(b.pos, { x: 0, y: -1, z: 0 }),
@@ -83,6 +114,8 @@ function footing(w: World, e: With<'walker'>): Stride {
         undefined,
         b.rb,
       );
+  if (!alone && s.state !== 'down' && !(hit && hit.timeOfImpact < rest + sticky))
+    hit = edge(w, b, rest + sticky) ?? hit;
   const d = alone ? b.pos.y - land.y : hit ? hit.timeOfImpact : 99;
   const onLand = Math.abs(b.pos.y - d - land.y) < 0.12; // or on top of something
   const n = onLand
@@ -90,11 +123,26 @@ function footing(w: World, e: With<'walker'>): Stride {
     : hit && hit.normal.y > 0.5
       ? new Vector3(hit.normal.x, hit.normal.y, hit.normal.z)
       : new Vector3(0, 1, 0);
-  const wet = onLand ? w.water.at(b.pos) : 0;
+  const level = w.land.level(b.pos.x, b.pos.z),
+    dipped = (o: Entity, high: number) => clamp((level - o.body!.pos.y + o.body!.half.y) / high, 0, 1),
+    sub = clamp((level - b.pos.y + rest) / (b.half.y * 2 + s.lift), 0, 1),
+    had = b.sub;
+  let held = 0,
+    on: P2 = { x: 0, z: 0 },
+    run = on;
+  b.sub = sub;
+  if (sub) {
+    held = b.mass * (sub / dense(e) + (sub > 0.5 && s.strength > 0 ? RULES.paddle : 0));
+    for (const i of s.load) held += buoyancy(i) * dipped(i, i.body!.half.y * 2); // what they have may help
+    held /= b.mass + s.load.reduce((k, i) => k + i.body!.mass, 0);
+    run = w.land.current(b.pos.x, b.pos.z);
+    plunge(w, e, had);
+  }
+  const wet = !onLand ? 0 : sub ? 0.35 : w.water.at(b.pos);
   const grip = (onLand ? land.grip : 0.85) * (1 - wet * 0.55) * (s.want.careful ? RULES.carefulGrip : 1);
-  const was = s.grounded,
-    sticky = was && w.t - s.jumped > 0.3 ? 0.32 : 0.06; // so going downhill is not a string of small falls
-  s.grounded = s.state !== 'down' && d < rest + sticky && w.t - s.jumped > 0.12;
+  s.grounded = s.state !== 'down' && d < rest + sticky && w.t - s.jumped > 0.12 && held < 0.98;
+  if (!s.grounded) on = run;
+  else if (hit && !onLand) on = afloat(w, e, hit.collider.parent()?.handle, d) ?? on;
   const v = b.rb.linvel(); // including any shove since the last step
   return {
     load: (loadOf(e) * 60) / b.mass,
@@ -104,11 +152,27 @@ function footing(w: World, e: With<'walker'>): Stride {
     grip,
     rough: onLand ? land.rough : 0,
     wet,
+    sub,
+    held,
+    swept: 0,
+    run,
+    on,
     was,
     vx: v.x,
     vy: v.y,
     vz: v.z,
   };
+}
+
+/** Standing on something in the water: it carries them along, and has to carry them. */
+function afloat(w: World, e: With<'walker'>, handle: number | undefined, d: number): P2 | null {
+  const b = e.body!,
+    o = w.near(b.pos, 3.5).find(o => o !== e && o.body!.sub > 0 && o.body!.rb.handle === handle);
+  if (!o) return null;
+  const at = w.inner({ x: b.pos.x, y: b.pos.y - d, z: b.pos.z }),
+    { x, z } = o.body!.rb.velocityAtPoint(at);
+  o.body!.rb.applyImpulseAtPoint({ x: 0, y: (-(b.mass + loadOf(e)) * g) / 120, z: 0 }, at, true);
+  return { x, z };
 }
 
 /** On the floor until they have stopped moving, or have come round. */
@@ -138,6 +202,11 @@ function stand(w: World, e: With<'walker'>, step: Stride, dt: number) {
     b = e.body!,
     { n } = step;
   if (!s.grounded) {
+    if (step.sub) {
+      s.air = 0;
+      step.vy = (step.vy + g * step.held * dt) * Math.exp(-3 * step.sub * dt);
+      return;
+    }
     s.air += dt;
     if (step.vy < 1) step.vy -= 14 * dt;
     return;
@@ -181,19 +250,29 @@ function pushOff(w: World, e: With<'walker'>, step: Stride, dt: number) {
     grade = m > 0.05 && s.grounded ? -(i.x * n.x + i.z * n.z) / (n.y * m) : 0;
   const pace = i.careful ? (RULES.careful / RULES.walk) * s.walk : s.walk + (s.run - s.walk) * i.hurry;
   const busy = s.acting ? (ACTIONS[s.acting.id].freedom ?? 0.25) : 1;
-  const top = ((pace * clamp(1 - grade * 0.8, 0.3, 1.3)) / (1 + load / 160)) * (s.towing ? 0.8 : 1) * busy;
+  const legsOnly = pace * clamp(1 - grade * 0.8, 0.3, 1.3),
+    swim = RULES.swim * (1 + i.hurry * 0.3) * (s.walk / RULES.walk);
+  const top =
+    (lerp(legsOnly, Math.min(legsOnly, swim), Math.min(1, step.sub * 1.15)) / (1 + load / 160)) *
+    (s.towing ? 0.8 : 1) *
+    busy;
   const rate = 13 / (1 + load / 28),
     legs = (s.grounded ? 24 : 6) / (1 + load / 60);
-  const ax = clamp((i.x * top - step.vx) * rate, -legs, legs),
-    az = clamp((i.z * top - step.vz) * rate, -legs, legs);
+  const ax = clamp((i.x * top + step.on.x - step.vx) * rate, -legs, legs),
+    az = clamp((i.z * top + step.on.z - step.vz) * rate, -legs, legs);
   // The slope pulls too. What the feet ask of the ground is the difference, and the ground only gives so much.
-  const sx = s.grounded ? g * n.x * n.y : 0,
-    sz = s.grounded ? g * n.z * n.y : 0;
+  // So does the water, more the deeper they are in it, and it takes weight off their feet.
+  const past = { x: step.run.x - step.vx, z: step.run.z - step.vz },
+    sweep = s.grounded ? RULES.sweep * step.sub * Math.hypot(past.x, past.z) * (60 / b.mass) ** 0.33 : 0,
+    weight = clamp(1 - step.held, 0, 1);
+  const sx = s.grounded ? g * n.x * n.y * weight + past.x * sweep : 0,
+    sz = s.grounded ? g * n.z * n.y * weight + past.z * sweep : 0;
   let px = ax - sx,
     pz = az - sz;
   const need = Math.hypot(px, pz),
-    have = s.grounded ? step.grip * g * n.y * n.y : 6;
+    have = s.grounded ? step.grip * g * n.y * n.y * weight : 6;
   s.slip = Math.max(0, need - have);
+  step.swept = have > 0 ? (sweep * Math.hypot(past.x, past.z)) / have : 0;
   if (need > have) {
     px *= have / need;
     pz *= have / need;
@@ -202,7 +281,7 @@ function pushOff(w: World, e: With<'walker'>, step: Stride, dt: number) {
   s.accel.z = pz + sz;
   step.vx += s.accel.x * dt;
   step.vz += s.accel.z * dt;
-  if (i.jump && s.air < 0.1 && w.t - s.jumped > 0.4) {
+  if (i.jump && s.air < 0.1 && step.sub < 0.6 && w.t - s.jumped > 0.4) {
     s.jumped = w.t;
     s.grounded = false;
     step.vy = RULES.jump / (1 + load / 110);
@@ -234,9 +313,16 @@ function feet(w: World, e: With<'walker'>, step: Stride, dt: number) {
   }
   s.bob = (gait(s.phase).up * (0.075 + 0.007 * v) * (s.want.careful ? 0.35 : 1) * (s.lift / 0.26)) / (1 + load / 45);
   if (s.slip > 0.5) {
-    const k = Math.min(1, s.slip / 12) * 2.4 * dt * heavy ** 0.5;
+    const k = Math.min(1, s.slip / 12) * 2.4 * dt * heavy ** 0.5 * Math.min(1, 1.8 * (1 - step.held)); // nobody trips who is all but afloat
     L.x += n.x * k + vx * 0.05 * k;
     L.z += n.z * k + vz * 0.05 * k;
+  }
+  const swept = clamp(step.swept - 0.5, 0, 1) * RULES.topple * dt * clamp(1.4 * (1 - step.held), 0, 1),
+    fast = Math.hypot(step.run.x, step.run.z);
+  if (swept && fast) {
+    // feet held back, and the rest taken along
+    L.x += (step.run.x / fast) * swept;
+    L.z += (step.run.z / fast) * swept;
   }
   const side = load * 0.012 * dt; // a load wants to go downhill, and to keep going
   L.x += n.x * side * 4 - (s.accel.x + s.pull.x) * side * 0.16;
@@ -247,7 +333,10 @@ function footfall(w: World, e: With<'walker'>, step: Stride, v: number, heavy: n
   const s = e.walker,
     b = e.body!,
     L = s.lean,
-    { rough, wet, vx, vz } = step,
+    { vx, vz } = step,
+    light = clamp(1.4 * (1 - step.held), 0, 1), // hardly touching the bottom
+    rough = step.rough * light,
+    wet = step.wet * light,
     x = vx / v,
     z = vz / v,
     careful = s.want.careful;
@@ -329,7 +418,7 @@ function balance(w: World, e: With<'walker'>, step: Stride, dt: number) {
   if (l > 0.001) {
     const into = m > 0.1 && l > 0.08 ? (i.x * L.x + i.z * L.z) / (l * m) : 0; // walking the way you are falling
     const effort = RULES.recover * (i.careful ? RULES.carefulRecover : 1) * clamp(1 + into * RULES.catching, 0.35, 3);
-    const keep = Math.exp((-effort / (s.grounded ? (1 + step.load / 32) ** 0.75 : 4)) * dt);
+    const keep = Math.exp((-effort / (s.grounded || step.sub > 0.5 ? (1 + step.load / 32) ** 0.75 : 4)) * dt);
     L.x *= keep;
     L.z *= keep;
   }
@@ -338,17 +427,26 @@ function balance(w: World, e: With<'walker'>, step: Stride, dt: number) {
     return;
   }
   if (!s.grounded) s.bob = damp(s.bob, 0, 30, dt);
+  const lying = s.grounded ? 0 : step.sub * 0.5; // swimming
+  if (lying) s.phase += dt * m;
   // Waddle with each hop, tip into every start and back from every stop, and flap about when close to falling.
   const way = s.side * gait(s.phase).up * 0.055,
     flap = Math.max(0, l - 0.25) * 0.3;
-  s.tip.x = damp(s.tip.x, L.x * 0.75 + s.accel.x * 0.011 + step.vx * 0.022, 22, dt);
-  s.tip.z = damp(s.tip.z, L.z * 0.75 + s.accel.z * 0.011 + step.vz * 0.022, 22, dt);
+  s.tip.x = damp(s.tip.x, L.x * 0.75 + s.accel.x * 0.011 + step.vx * 0.022 + i.x * lying, 22, dt);
+  s.tip.z = damp(s.tip.z, L.z * 0.75 + s.accel.z * 0.011 + step.vz * 0.022 + i.z * lying, 22, dt);
   const x = s.tip.x + Math.cos(s.yaw) * way + Math.sin(w.t * 17 + e.id) * flap;
   const z = s.tip.z - Math.sin(s.yaw) * way + Math.cos(w.t * 14 + e.id) * flap;
   s.q.copy(leanQ(x, z)).multiply(yawQ(s.yaw));
   const turned = yawQ(s.yaw);
   if (Math.abs(turned.y - e.body!.q.y) + Math.abs(turned.w - e.body!.q.w) > 1e-6) e.body!.rb.setRotation(turned, true);
 }
+
+/** Whether it lies against their feet. */
+const touches = (e: Entity, o: Entity) => {
+  const p = e.body!.pos.clone().sub(o.body!.pos).applyQuaternion(o.body!.q.clone().invert()),
+    { half } = o.body!;
+  return Math.hypot(Math.max(0, Math.abs(p.x) - half.x), Math.max(0, Math.abs(p.z) - half.z)) < e.body!.half.x + 0.25;
+};
 
 export function fall(w: World, e: With<'walker'>, x: number, z: number) {
   const s = e.walker,
@@ -359,7 +457,7 @@ export function fall(w: World, e: With<'walker'>, x: number, z: number) {
   s.grounded = false;
   b.rb.setEnabledRotations(true, true, true, true);
   b.rb.setRotation(s.q, true);
-  b.col.setFriction(0.6);
+  b.col.setFriction(0.75);
   b.rb.setLinvel({ x: b.vel.x + x * 0.8, y: Math.max(b.vel.y, 0) + 1.6, z: b.vel.z + z * 0.8 }, true);
   b.rb.setAngvel({ x: z * 6, y: rnd(-1.5, 1.5), z: -x * 6 }, true);
   s.acting = null;
@@ -382,4 +480,8 @@ export function fall(w: World, e: With<'walker'>, x: number, z: number) {
   w.emit('fell', { who: e });
   const wet = w.water.get(b.pos);
   if (wet?.wet.by && wet.wet.by !== e) grudge(w, e, wet.wet.by, 0.6, 'the wet floor');
+  const over = w
+    .near(b.pos, b.half.x + 1.2)
+    .find(o => o.item?.last && !o.walker && !o.item.in && o.item.last !== e && touches(e, o));
+  if (over) blame(w, e, over, 'falling over');
 }

@@ -1,17 +1,21 @@
 // Everything a person could want right now, each with a score. The best one wins.
 import { BURNT } from './matter';
+import { RULES } from './rules';
 import { Vector3 } from 'three';
 import { rnd, clamp } from '../math';
 import type { P2, Mind, Temper, Wish, Entity } from './parts';
-import { type World, at, flat, local, tilt, seat, driver, riders, speed } from './world';
+import { type World, at, flat, local, tilt, seat, driver, riders, cargo, speed } from './world';
 import { burning, fireNear } from './fire';
 import { inHands } from './hands';
 import { type Me, type Step, place, known, taken, shunned, first, nearest, openFloor, berth } from './planning';
 import { inZone } from './systems';
+import { SOAKED } from './life';
+import { wade } from './steering';
 import { against, likes } from './bonds';
 import { canLift } from './hands';
 import { campFor, patience } from './orders';
-import type { Order } from './parts';
+import { bold, campOf, claim, close, stands } from './jobs';
+import type { Job, Order } from './parts';
 
 /** What someone has in mind while they weigh things up. */
 interface Mull {
@@ -86,6 +90,7 @@ export function options(w: World, me: Me): Wish[] {
     wishes: [],
   };
   ordered(m);
+  ashore(m);
   if (me.mind) habits(m, me.mind);
   else danger(m);
   strangers(m);
@@ -103,30 +108,70 @@ export function options(w: World, me: Me): Wish[] {
   return m.wishes.sort((a, b) => b.score - a.score);
 }
 
-/** Sent to do something, or else keeping up with whoever they go along with. */
+/** What there is to do for whoever they go along with, or else keeping up with them. */
 function ordered(m: Mull) {
-  const { w, me, here, temper } = m,
+  const { w, me, here, temper, held } = m,
     A = me.agent,
-    { boss, order: o } = A;
+    { boss } = A;
   if (!boss) return;
+  const had = A.order?.job;
+  if (had && had.why !== 'sent' && !stands(w, boss, had)) A.order = null;
+  if ((!A.order || A.order.job?.why === 'habit') && !me.walker.acting && !seat(me)) {
+    const job = claim(w, me);
+    if (job) {
+      const { target, tree, point } = job;
+      A.order = { target, tree, point, since: w.t, stuck: 0, had: false, job };
+      if (job.why !== 'habit') A.freeze = Math.max(A.freeze, w.t + 0.1 + (1 - temper.obey) * 0.6);
+    }
+  }
+  const o = A.order;
   if (o) {
-    const value = 1.1 + temper.obey * 1.2 + likes(me, boss) * 0.4,
+    const keen = temper.obey * 1.2 + likes(me, boss) * 0.4,
+      why = o.job?.why ?? 'sent',
+      value = why === 'sent' ? 1.1 + keen : why === 'copy' ? 0.9 + keen * 0.7 : o.job?.what === 'feed' ? 1.2 : 0.8,
       before = m.wishes.length,
-      done = o.target ? doTo(m, o, o.target, value) : o.tree ? knockDown(m, o, o.tree, value) : stay(m, o, value);
+      done =
+        o.job?.what === 'gather'
+          ? gather(m, o.job, value)
+          : o.job?.what === 'watch'
+            ? watch(m, o, value)
+            : o.target
+              ? doTo(m, o, o.target, value)
+              : o.tree
+                ? knockDown(m, o, o.tree, value)
+                : stay(m, o, value);
     if (m.wishes.length > before) o.stuck = 0;
     else if (!done && (o.stuck += 0.33) > 5) w.emit('baffled', { who: me });
     if (done || o.stuck > 5) {
       A.order = null;
+      if (o.job && done && why !== 'copy') close(boss, o.job);
+      else o.job?.no.add(me.id); // somebody else may know how
       m.wishes.length = before;
     } else return;
   }
+  if (held && held === me.walker.towing && !held.cart)
+    wish(m, 'let go', 1.8, first(w, me, 'release', held), `let go of the ${held.name}`); // the others have
   const p = at(boss),
     d = flat(p, here),
-    settled = w.camps.some(c => flat(c.p, p) < 9),
+    foe = boss.jobs?.find(j => j.what === 'fight')?.target,
+    settled = !!campOf(w, boss),
     room = settled ? 11 : 3.5; // round a fire they do as they please
   const ride = seat(boss);
   if (ride && riders(ride).includes(null) && speed(ride) < 2 && d < 14)
     wish(m, 'ride', 1.3 + temper.obey * 0.5, first(w, me, 'enter', ride), 'go along', true);
+  if (
+    foe &&
+    foe !== me &&
+    !bold(me) &&
+    stands(
+      w,
+      boss,
+      boss.jobs!.find(j => j.what === 'fight')!,
+    )
+  ) {
+    if (flat(at(foe), here) < 5) goThere(m, 'hang back', 1.7, awayFrom(at(foe), here, 3), 'hang back');
+    if (d < 12) return;
+  }
   if (d < room) return;
   const a = me.id * 2.4,
     r = 1.1 + me.body.half.x * 1.8 + (me.id % 3) * 0.6; // the big ones further out
@@ -136,8 +181,25 @@ function ordered(m: Mull) {
     1 + temper.obey * 0.5,
     { x: p.x + Math.sin(a) * r, z: p.z + Math.cos(a) * r },
     'keep up',
-    d > 6.5,
+    d > 6.5 || (boss.walker!.want.hurry > 0 && !!(boss.walker!.want.x || boss.walker!.want.z)),
   );
+}
+
+/** In over their waist, with nobody to follow through it: out, where it is nearest. */
+function ashore(m: Mull) {
+  const { w, me, here } = m,
+    { boss, task } = me.agent,
+    { deep } = wade(me);
+  if (me.body.sub < 0.5 || (boss && w.land.depth(here.x, here.z) <= deep)) return;
+  if (boss && w.land.depth(at(boss).x, at(boss).z) < deep && flat(at(boss), here) < 40) return; // towards them, then
+  const run = w.land.current(here.x, here.z);
+  if (task?.key === 'ashore' && task.point) return goThere(m, 'ashore', 2.4, task.point, 'get out of the water');
+  for (let r = 4; r <= 44; r += 4)
+    for (let k = 0; k < 12; k++) {
+      const a = me.id + k * 0.524,
+        q = { x: here.x + run.x * r * 0.7 + Math.sin(a) * r, z: here.z + run.z * r * 0.7 + Math.cos(a) * r }; // it takes them along meanwhile
+      if (w.land.firm(q)) return goThere(m, 'ashore', 2.4, q, 'get out of the water');
+    }
 }
 
 /** The target decides the job. True once there is nothing left to do. */
@@ -189,21 +251,73 @@ function doTo(m: Mull, o: Order, t: Entity, value: number): boolean {
   return fetch(m, o, t, value, run);
 }
 
+/** The same as whoever they follow is gathering: to the fire, or into what that one loads. With neither, along with them. */
+function gather(m: Mull, job: Job, value: number): boolean {
+  const { w, me, here, held } = m,
+    boss = me.agent.boss!,
+    { kind, into } = job,
+    camp = into ? undefined : w.camps.find(c => flat(c.p, campFor(w, me)) < 0.1),
+    mine = held?.item?.kind === kind ? held : null;
+  if (mine) {
+    if (into && !into.dead && cargo(into).includes(null)) {
+      wish(m, 'gather', value, first(w, me, 'load', into), `load the ${into.name}`);
+      return false;
+    }
+    if (!camp && inHands(boss)?.item?.kind === kind) {
+      const to = at(boss);
+      goThere(m, 'gather', value, flat(to, here) > 3.5 ? beside(to, here, 2) : here, 'carry it along');
+      return false;
+    }
+    const to = camp?.p ?? at(boss),
+      spot = flat(here, to) < 4.5 ? openFloor(w, me, to, RULES.pile) : beside(to, here, RULES.pile);
+    wish(m, 'gather', value, first(w, me, 'putdown', mine, spot), 'bring it back');
+    if (flat(here, to) < 4.5) job.put!.add(mine.id);
+    return false;
+  }
+  const next = nearest(
+    w,
+    me,
+    'pickup',
+    e =>
+      !!e.item &&
+      e.item.kind === kind &&
+      !e.walker &&
+      !e.item.in &&
+      !e.rope?.a &&
+      !e.stuff!.burning &&
+      !job.put!.has(e.id) &&
+      canLift(me, e) &&
+      !taken(w, e, me) &&
+      flat(at(e), job.point) < RULES.astray &&
+      !(camp && flat(at(e), camp.p) < 4.5),
+  );
+  if (!next) return true;
+  wish(m, 'gather', value, first(w, me, 'pickup', next), `fetch the ${next.name}`);
+  return false;
+}
+
+/** By the fire, with their back to it. */
+function watch(m: Mull, o: Order, value: number): boolean {
+  goThere(m, 'watch', value, o.point, 'watch the dark');
+  return false;
+}
+
 /** Put wood on it, for as long as there is any about. */
 function feed(m: Mull, o: Order, fire: Entity, value: number): boolean {
   const { w, me, here, held } = m,
-    p = at(fire),
-    log = held?.stuff?.kindling
-      ? held
-      : nearest(
-          w,
-          me,
-          'pickup',
-          e =>
-            !!e.stuff?.kindling && !!e.item && !e.item.in && !e.stuff.burning && canLift(me, e) && flat(at(e), p) > 1.4,
-        );
+    p = at(fire);
+  if (o.job?.what === 'feed' && o.had && !held) return true; // one will do for now
+  const log = held?.stuff?.kindling
+    ? held
+    : nearest(
+        w,
+        me,
+        'pickup',
+        e =>
+          !!e.stuff?.kindling && !!e.item && !e.item.in && !e.stuff.burning && canLift(me, e) && flat(at(e), p) > 1.4,
+      );
   if (!log) return true;
-  o.had = true;
+  o.had = held === log;
   wish(m, 'order', value, first(w, me, 'putdown', log, beside(p, here, 0.7)), 'feed the fire');
   return false;
 }
@@ -268,7 +382,7 @@ function fetch(m: Mull, o: Order, t: Entity, value: number, run: boolean): boole
     to = campFor(w, me);
   if (held === t) {
     o.had = true;
-    const spot = flat(here, to) < 4.5 ? openFloor(w, me, to, 2.6) : beside(to, here, 2.6);
+    const spot = flat(here, to) < 4.5 ? openFloor(w, me, to, RULES.pile) : beside(to, here, RULES.pile);
     wish(m, 'order', value, first(w, me, 'putdown', t, spot), 'bring it back', run);
     return false;
   }
@@ -387,14 +501,21 @@ function danger(m: Mull) {
 
 function grudges(m: Mull) {
   const { w, me, here, temper } = m,
-    mood = me.walker.mood;
+    mood = me.walker.mood,
+    busy = !!me.agent.order && me.agent.order.job?.why !== 'habit';
   for (const [id, cross] of mood) {
     const o = w.entities.get(id);
     if (!o?.walker) {
       mood.delete(id);
       continue;
     }
-    if (cross <= 0.4 || seat(o) || (o.walker.state !== 'up' && o !== m.held) || flat(at(o), here) >= 14) continue;
+    if (
+      cross <= (busy ? RULES.serious : 0.4) ||
+      seat(o) ||
+      (o.walker.state !== 'up' && o !== m.held) ||
+      flat(at(o), here) >= 14
+    )
+      continue;
     if (o === m.held) {
       hitOut(m, 'toss' + id, 9, o, `throw ${o.name}`);
       continue;
@@ -436,7 +557,24 @@ function misplaced(w: World, f: Entity) {
 }
 
 function stopFires(m: Mull) {
-  const { w, me, here, held, temper } = m;
+  const { w, me, here, held, temper } = m,
+    hot = me.stuff!.heat > Math.min(1.5, me.stuff!.catches) * 0.5,
+    close = m.fires.filter(f => f !== held && f !== me && flat(at(f), here) < 4);
+  if (held?.stuff?.burning) {
+    const to = close.find(f => f.stuff!.kindling);
+    wish(
+      m,
+      'drop it',
+      3,
+      first(w, me, 'putdown', held, to ? beside(at(to), here, 0.7) : openFloor(w, me)),
+      'let go of it',
+    );
+  }
+  if (hot && close.length) {
+    const n = close.length, // away from all of them, not from one into the next
+      middle = { x: close.reduce((s, f) => s + at(f).x, 0) / n, z: close.reduce((s, f) => s + at(f).z, 0) / n };
+    goThere(m, 'back off', 2.6 + temper.care, awayFrom(middle, here, 3), 'too hot', false);
+  }
   for (const f of m.fires) {
     if (f === held || f === me) continue;
     const bad = misplaced(w, f),
@@ -462,17 +600,17 @@ function stopFires(m: Mull) {
 function hunger(m: Mull) {
   const { w, me, held } = m,
     strength = me.walker.strength / me.walker.whole;
-  if (strength >= 0.75) return;
+  if (strength >= RULES.hungry) return;
   const food = held?.stuff?.edible
     ? held
     : nearest(w, me, 'pickup', e => !!e.stuff?.edible && !e.item?.in && e.stuff!.done < BURNT);
   if (food) wish(m, 'eat', 1.9 * (1 - strength) + 0.25, first(w, me, 'eat', food), 'eat something');
 }
 
-/** At night: find a fire, keep it going, or make one. */
+/** At night, or soaked: find a fire, keep it going, or make one. */
 function cold(m: Mull) {
   const { w, me, here, held } = m;
-  if (!w.night || !me.walker.chill || me.agent.fears === 'fire') return;
+  if ((!w.night && me.stuff!.wet <= SOAKED) || !me.walker.chill || me.agent.fears === 'fire') return;
   const chill = 0.55 + (1 - me.walker.strength / me.walker.whole),
     log = (ok: (e: Entity) => boolean) =>
       held?.stuff?.kindling ? held : nearest(w, me, 'pickup', e => !!e.stuff?.kindling && !e.item?.in && ok(e));
@@ -490,10 +628,13 @@ function cold(m: Mull) {
   }
   const p = at(fire),
     d = flat(p, here),
-    more = fire.stuff!.left < 25 ? log(e => !e.stuff!.burning && flat(at(e), p) > 1.4) : null;
+    ours = me.agent.boss && campOf(w, me.agent.boss), // then it is one person's job, see jobs.ts
+    more = !ours && fire.stuff!.left < 25 ? log(e => !e.stuff!.burning && flat(at(e), p) > 1.4) : null;
   if (more)
     wish(m, 'feed it', 0.9 * m.temper.work + 0.3, first(w, me, 'putdown', more, beside(p, here, 0.6)), 'feed the fire');
-  if (d > 2.7 || d < 1.7) goThere(m, 'warm', chill, beside(p, here, 2.2), 'warm up');
+  const size = m.fires.reduce((s, f) => s + (flat(at(f), p) < 3 ? f.stuff!.size : 0), 0),
+    ring = Math.min(3.4, 1.9 + 0.4 * Math.sqrt(size)); // the bigger it is, the further back
+  if (Math.abs(d - ring) > 0.5) goThere(m, 'warm', chill, beside(p, here, ring), 'warm up');
   else goThere(m, 'warm', chill, { x: here.x, z: here.z }, 'warm up', false, fire);
 }
 
@@ -576,7 +717,7 @@ function gathering(m: Mull) {
     !(fears === 'fire' && fireNear(w, at(e), 5, e));
   if (held) {
     if (!useful(held)) return;
-    const spot = flat(here, home) < 5 ? openFloor(w, me, home, 2.6) : beside(home, here, 2.6);
+    const spot = flat(here, home) < 5 ? openFloor(w, me, home, RULES.pile) : beside(home, here, RULES.pile);
     wish(m, 'gather', 0.9 * m.temper.work + grab, first(w, me, 'putdown', held, spot), 'bring it home', grab > 0.5);
     return;
   }
@@ -644,7 +785,7 @@ function somewhere(w: World, me: Me): P2 {
     const p = w.nav
       ? { x: rnd(-w.nav.halfX, w.nav.halfX), z: rnd(-w.nav.halfZ, w.nav.halfZ) }
       : { x: me.agent.home.x + rnd(-far, far), z: me.agent.home.z + rnd(-far, far) };
-    if ((w.nav?.clearance(p) ?? 1) > 0.8 && !w.land.boxesNear(p, 1.5).length) return p;
+    if ((w.nav?.clearance(p) ?? 1) > 0.8 && w.land.depth(p.x, p.z) < 0.25 && !w.land.boxesNear(p, 1.5).length) return p;
   }
   return me.agent.home;
 }

@@ -2,6 +2,12 @@
 
 How to get from the prototype to [DIRECTION.md](DIRECTION.md). Each stage ends in something playable, and changes only the code it needs.
 
+## The loop
+
+See something, go and get it with whoever you have, haul it out, camp. Then someone wants something further on.
+
+Your own goal stays the thing on the horizon. What others want pulls you off course, and the more of you there are, the more directions it pulls in.
+
 ## How everything gets to interact
 
 Three short lists, and rules that only look at the lists:
@@ -12,16 +18,43 @@ Three short lists, and rules that only look at the lists:
 
 A new property works with every action. A new action can be used by everyone. A new want gives every object another use. Adding to a list multiplies; adding a special case only adds one.
 
+## Strength
+
+The only bar anyone has. Everything that can go wrong takes from the same one, so everything is weighed against everything else. Wet, off balance and loaded down are things you see on the body, not more bars. A vehicle still shows its fuel and burst.
+
+In shares of an ordinary person's full strength:
+
+| Takes | Today | | Gives | Today | Stage 5 |
+|---|---|---|---|---|---|
+| a night with no fire | 0.70 | | daylight | stops at three quarters | **stops at half** |
+| up to the neck in water | 0.48 a minute | | a fire | full in 50 seconds | slower, if camp is over too soon |
+| swimming | 0.3 a minute more | | raw food | 0.25 | the same |
+| head under | 2.1 a minute | | cooked food | 0.6 | the same |
+| a blow from someone your size | 0.13 | | burnt food | 0.05 | the same |
+| a charging brute | 0.38 | | | | |
+| a bad landing | by how hard | | | | |
+
+- **What that does:** a night is 150 seconds. With no fire, full strength just lasts it, and half lasts under two minutes. So a day without food or a fire makes the next dusk matter.
+- **The same for everyone** (built). You lose to the cold what anyone else does.
+- **Three quarters for now.** At half, 25 of 30 people were out cold on the second night: nobody had wood, or went for any. First they have to see to it before dark, as a job (stage 3) or a want (stage 5). Then set `rest` in `rules.ts` to half and count again.
+- **Half is half of their own.** The big have more, the small less.
+- **Hunger moves with it** (built). People look for food under 0.4, or everybody would be hungry all day.
+- **At nothing** you pass out, wake nearby at half, and your crew has scattered. That stays.
+- **To check:** simulated days with nobody playing. Most people should get through the night, and nobody should spend the day only looking for food.
+
 ## What is in the way
 
 | Today | Problem | Change | Stage |
 |---|---|---|---|
 | Actions ask for `kind === 'wood'`, `'food'`, `'fuel'` | Every new object needs code in many places | Ask for properties: burns, edible, fuels | 1 |
-| One ground height per spot, and water, dropping and footing all use it | Nothing can lie, flow or be found on an upper floor or under a roof | Ask "what is under this point?" instead | 3 |
-| Path finding only works in the room. Outside, people steer by feel | A crew gets stuck on rivers and buildings | The same path finding on a patch of ground around whoever asks | 3 |
-| `w.nav` also means "we are in the room" | Rules behave differently per scene | Rules never ask which scene it is | 3 |
-| A place's shape is in `places.ts` and its contents in `residents.ts` | Hard to add many, impossible to combine | One table of pieces, each with its shape, prize and contents | 4 |
-| Far away people only see to themselves | They never join others, get caught or come after you | More plans in `life.ts` | 5 |
+| A want is over in one step | Nobody can be after anything that takes a day | Wants kept as steps, near and far | 5 |
+| Far away people only see to themselves | They never join others, get caught or come after you | More plans in `life.ts` | 5, 11 |
+| `w.nav` also means "we are in the room" | Rules behave differently per scene | Rules never ask which scene it is | 9 |
+| One ground height per spot, and water, dropping and footing all use it | Nothing can lie, flow or be found on an upper floor or under a roof | Ask "what is under this point?" instead | 9 |
+| Outside, a crew finds its way in a simple form | It will not do for floors, shafts and gaps | The same path finding on a patch of ground around whoever asks | 9 |
+| A place's shape is in `places.ts` and its contents in `residents.ts` | Hard to add many, impossible to combine | One table of pieces, each with its shape, prize and contents | 9 |
+| Food is only what the seed put there, or what a dead monster leaves | Nobody can stay anywhere for long | It grows, where it is warm and wet | 10 |
+| How high water stands comes from the seed alone | Nothing can be drained or flooded | What was pumped is written down with the region | 9 |
 
 ## Stages
 
@@ -52,7 +85,6 @@ You start alone, on foot, on high ground, with the thing on the horizon in view 
 
 Left over: held, loaded and seated are now one mechanism, in `hands.ts`. Hands on something heavy and rope are the other, in `links.ts`. So two, not one. There are no doors to hold yet, and nobody ties a rope or takes a vehicle unless you send them.
 
-
 - Links. Then carrying together: the weight is shared, and one falling makes it everybody's problem.
 - **Rope**, tied between any two things, or a thing and the ground. Tow, haul up, lower down, hold a door, trip someone, tie up a goblin. It burns and it snaps.
 - Riding and driving for all. Three vehicles that differ only in numbers: the van, something small and quick, something slow that hauls.
@@ -60,35 +92,180 @@ Left over: held, loaded and seated are now one mechanism, in `hands.ts`. Hands o
 
 *Done when* three people can get a dead van out of a ditch, in a way nobody planned.
 
-### 3. Country
+### Water (built)
 
-- **Rivers and lakes** with a level and a current. Things float or sink by weight and size. Wet people are cold people. Fords, rafts, bridges and ropes all come from that.
-- Regions that feel different: open plain, gorge, forest, flooded ground, ruins.
-- Structures big enough to go into, with floors, shafts and gaps.
-- The thing on the horizon, visible from every high place.
-- Spacing by rule, not luck. A test stands on hundreds of spots and checks what can be seen and how far the next thing is.
+**Rivers and lakes** with a level and a current. Things float or sink by weight and size. Wet people are cold people. Fords, rafts, bridges and ropes all come from that.
 
-*Done when* you keep leaving your route because of something you saw.
+### 3. A crew without the bother (built)
 
-### 4. Challenges
+Left over: holding R waits for wants. In 24 simulated camps of six people, 7 had trouble: over wood and food left lying about, dropped wood, and the fire.
 
-A generated challenge is:
+**A job** is: do this, to that, over there, needing this many. Each crew has one list. People claim jobs from it, so two never go for the same thing. Everything below only adds jobs to the list, so any of it can be swapped or tuned.
 
-- **a prize:** a vehicle, someone in trouble, or something big and useful, visible from outside
-- **one to three obstacles:** too high, too heavy, too narrow, across water, guarded, or a door that has to be held
-- **loose stuff nearby**, not picked to be the answer
+- **Copying** is the default. It stops when you walk off or start something else.
 
-Some pieces are made by hand, and the generator combines them. Buttons, doors and seesaws only feel weight, so a person, a crate or a sleeping brute all work.
+| You | They |
+|---|---|
+| take hold of something heavy | join in until there are enough |
+| gather wood, or anything else | gather the same thing |
+| go careful, or run | do the same |
+| get in a vehicle | get in |
+| go for someone | the bold join, the rest hang back |
 
-*Done when* the same challenge has been beaten three different ways, one of them a way we did not expect, and some are walked away from.
+- **Pointing** is for a second job. They come back by themselves when it is done.
+- **Calling** cancels whatever they were at and brings them back.
+- **Habits** fill the gaps. With nothing to do, the tidy feed the fire and the nervous watch the dark.
 
-### 5. Lives
+Three keys, one for each thing you deal with: your hands, your people, and over there. All are built, but for what holding R shows.
 
+| Key | Tap | Hold |
+|---|---|---|
+| **E** hands | reach for what is in front of you | use what is in your hands, or do the other thing to what you face |
+| **R** people | come here: the one you look at, or everyone if you look at nobody | see what everyone with you is after. Changes nothing |
+| **G** there | as many go as it needs | everyone goes |
+
+- **Someone you call by name goes first** (built). They look at you, and the next G is theirs. Otherwise it is the nearest who can manage it.
+- **You have to look straight at someone** to call only them, so that a tap in a crowd calls the crowd (built). Holding R does nothing until there are wants to see.
+- **A tap never uses what you hold** (built). Reaching for a log just too far away must not light the one in your hands. Mopping and filling go on for as long as E is held.
+
+**Trouble is always caused, never rolled.** At work, only something serious breaks a job. Around the fire, smaller grudges come out. The cause is physical and could have been seen: dropped, soaked, tripped by a beam. Aim for trouble at one camp in four, and now and then on the road.
+
+*Done when* you can move a beam, gather wood and pass a guard with six people, without giving anyone an order twice, or reading the bar at the bottom.
+
+### 4. Showing it
+
+Stillness, then one clear beat. The body does most of it, as it does now, with a short dead stop before a big reaction.
+
+- **Four marks:** `!` noticed, `?` stuck, `…` waiting (built), and a small box model of the thing they want.
+- A mark comes when something changes, lasts about a second and goes. Never a row of them (built).
+- **Holding R** shows what everyone with you is after, for as long as it is held.
+- **The game never explains itself** (built). No messages about who likes you, who left or why, and no count of places found. Showing thoughts (T) is for development only.
+
+*Done when* you can tell what each of six people is up to with T off.
+
+### 5. Wants
+
+About two in three strangers are after something 150 to 600 m away. The rest only want small things: food, warmth, a good spot.
+
+| Want | Done when |
+|---|---|
+| **own** a certain vehicle, beam or slab | it is at their home |
+| **hoard** one kind of thing | five are at their home |
+| **reach** a landmark | they are standing at it |
+| **find** a certain person | they are within 3 m |
+| **get even** with someone | they have knocked them down |
+
+- **Kept as steps from the start**, worked out backwards from the end, and worked out again when one fails. To get a van home: fuel, then a rope, then help.
+- **One to four go together**, or as many as the load needs.
+- **Some are met on the way**, already hauling. Until you have met them they are made part of the way between two real places, so a big world costs nothing.
+- **How it shows:** they stop, turn to it, stare, hop twice, look at you and look back. Go the right way and they run ahead and wait. Go the wrong way and they lag.
+- **Help them** and they trust you fully, and do things they fear when sent. Each day without getting closer costs trust, until they leave. Within 60 m of it they go anyway.
+- **Strength** changes here as well, so that food and fire are worth wanting. See [Strength](#strength).
+
+*Done when* in twenty minutes you can tell what three strangers are after, and change course for at least one.
+
+### 6. Sound
+
+- **Recordings only.** Nothing generated, no music, no menu sounds, no voices. Creatures are heard by their weight, feet and collisions.
+- **A set for each material:** wood, metal, stone, earth, cloth, water. Loops for fire and wind. Four to six takes of each hit, never the same one twice in a row.
+- **The simulation plays them.** Harder is louder, heavier is deeper. Sound carries as far as `w.noise()` does: if you hear it clearly, so does a guard.
+- **CC0 only**, with a list of where each file came from. To listen to first: Kenney's RPG Audio, 100 CC0 metal and wood SFX on OpenGameArt, and Freesound for water, fire and wind.
+
+*Done when* you can tell a crate from a slab landing with your eyes shut.
+
+### 7. Things
+
+A thing only gets in if it was left over from the buildings or machines, strangers can use it too, and it touches at least three rules.
+
+| Thing | What it does | What comes of it |
+|---|---|---|
+| **drum** | rolls, floats, holds liquid | a raft, a fuel store, something to send downhill |
+| **tarpaulin** | catches air, burns, soaks | slows a fall, smothers a fire, drifts on a river |
+| **lifter**, off a dead van | holds up about 300 kg | a slab can be moved, a wreck floats, whatever is on it tips |
+| **lamp** | light without heat | calms those who fear the dark, draws strangers, gives you away |
+| **siren** | loud until switched off | lures brutes, empties a camp, scares your own crew |
+| **winch** | a rope that shortens | hauls a van out alone, drags a guard, snaps the rope |
+
+Only the tarpaulin (drag in the air) and the winch need new physics.
+
+*Done when* each has been used in a way that is not in the table.
+
+### 8. Weather
+
+The world is very cold, and warmth is what everyone gathers round. Snow is ordinary. Rain comes where it is milder.
+
+- **Snow** lies, and gets deeper. It slows whoever wades through it, hides small things, and holds tracks that anyone can follow. Heat melts it, and then everything is wet.
+- **Rain** wets everything under it, puts out fires, fills whatever holds water, raises rivers and makes the ground slippery.
+- **Both make cold colder and seeing harder.** A roof keeps them off, for you as for a fire. So everyone wants the same roof.
+- **You see it coming** across the land, in time to do something about it.
+- It comes from the seed and the hour alone, so it costs nothing where nobody is.
+
+*Done when* you changed your plans because of the sky, and met someone under a roof who had done the same.
+
+### 9. Places that still run
+
+Structures are big enough to go into, with floors, shafts and gaps, and the thing on the horizon can be seen from every high place. Climb and boost come with them.
+
+What makes one worth going to is **something still running in it**. Nobody knows what it was for. It does one thing, for ever, to anything that gets in its way. It is never a lock with a key: people find a use for it.
+
+| It | What it always does | What comes of it |
+|---|---|---|
+| **hot pipe** | is hot | a camp with no light to give you away, dry clothes, a slow meal, melted snow, a bath |
+| **lift** | goes up and down, and stalls under too much weight | a way up for a van, a brute arriving where you are, jammed with a beam it stays |
+| **pump** | takes water from one place to another | a drained hall, a flooded one, a river too low to float on, a wreck laid bare |
+| **crane** | picks up the heaviest loose thing in reach, and stacks it | a heap to climb, a van out of a ditch, your van on the heap, with you in it |
+
+In this order, the easiest first. The pipe needs only heat, which is there. The lift needs floors that move, the pump needs water that can change its level, and the crane is a rope and an arm.
+
+*Done when* you keep leaving your route because of something you saw, and each has been used in a way that is not in the table.
+
+### 10. Villages
+
+People who stay. Ten to twenty of them, where something still runs that keeps them warm. That is why there is a village there and not somewhere else.
+
+- **A village is a crew without a leader.** The same list of jobs as in stage 3, filled by what the place needs: wood, water, food, the fire. You see them at it before you meet them.
+- **It keeps itself.** Food grows where it is warm and wet, so heat and water feed people. Take either away and they feel it.
+- **They take you as they find you.** Warm yourself at their fire and nobody minds. Help, and they like you. Take their food and they remember. No money, no shop, nobody handing out tasks.
+- **People come and go.** Someone with a project sets out from here, and may ask you along. Someone from your crew may stay. A stranger you helped may turn out to live here.
+- **When it goes wrong, it goes wrong for real.** The pipe goes cold, the pump floods the hall, a brute moves in. Then they do what they can, or pack up and walk, and you may meet all of them on the way.
+- **Each is its own**, by who lives there and what runs there. Nobody writes them.
+
+*Done when* you come back to a village and it has changed without you, and you can see why.
+
+### 11. Lives
+
+- **Projects** of many steps, over days.
+- **Leaders** are not a kind of person. Their project needs more hands than they have, so getting people is one of its steps. They light fires, win people over and travel with a crew. They may ask you.
 - Knocked out, killed, and carrying on as someone else.
 - Those left behind keep going by the hour: camp, wander, join others, get caught, come after you.
 - Meeting them again, with their memory of you.
 
-*Done when* you run into someone you abandoned, and they have something to say about it.
+*Done when* you run into someone you abandoned and can see that they remember, and you meet a crew that is not yours, on its way somewhere.
+
+### 12. Creatures and comforts
+
+To be worked out after playing the stages before it.
+
+- **Creatures by what they want**, so that it is something you are using. To start from: something small that drinks fuel, a slow herd that is warm to sleep beside, a machine that tidies loose things onto a heap somewhere.
+- **Small comforts:** a hot bath, a cooked meal, a high place with a view, somewhere dry and soft to lie. People want them as they want food. Whoever shared one is less cross, and likes who they shared it with. No bar for it.
+
+*Done when* you went out of your way for something that was only nice.
+
+### 13. Challenges
+
+To be worked out after playing the stages before it. A generated challenge is:
+
+- **a prize:** a vehicle, someone in trouble, or something big and useful, visible from outside. What people want supplies many of them
+- **one to three obstacles:** too high, too heavy, too narrow, across water, guarded, or a door that has to be held
+- **loose stuff nearby**, not picked to be the answer
+
+Some pieces are made by hand, and the generator combines them.
+
+*Done when* the same challenge has been beaten three different ways, one of them a way we did not expect, and some are walked away from.
+
+### Put off
+
+They add variety, but no reason to do anything: regions that feel different, a test for spacing, and buttons and seesaws that feel weight.
 
 ## Actions to add
 
@@ -102,9 +279,10 @@ Few, and each useful on many things.
 | lift together | 2 | anything too heavy for one, people included |
 | tie, untie | 2 | any two things |
 | ride, drive | 2 | any vehicle, by anyone |
-| climb, boost | 3 | ledges, stacks, vehicles, each other |
+| switch on, off | 7 | lamp, siren, winch, lifter |
+| climb, boost | 9 | ledges, stacks, vehicles, each other |
 
-Buttons for the player: call and send are new. The rest go on E and F, which already pick what fits.
+Buttons for the player: E, R and G as in stage 3. Q puts down, and the left button throws or shoves.
 
 ## Tricks
 
@@ -117,7 +295,7 @@ When someone finds a way round a challenge, ask one thing: does it follow from t
 ## How we know it is working
 
 - **Mix test:** every action on every kind of thing, in short random runs. Nothing breaks, and it prints pairs that do nothing. Those are gaps to fill or accept.
-- **Story test:** run a few days without a player. Count chains where one rule set off another, and time spent idle. In five runs of today's camp, people spent 63 to 97% of the day just wandering.
+- **Story test:** run a few days without a player. Count chains where one rule set off another, and time spent idle. From stage 3, also how many camps have trouble, and why. In five runs of today's camp, people spent 63 to 97% of the day just wandering.
 - **Playing it:** after each stage, about twenty minutes. If there is nothing to tell a friend, fix that before the next stage.
 
 ## Not decided
@@ -125,3 +303,5 @@ When someone finds a way round a challenge, ask one thing: does it follow from t
 - How far the thing on the horizon is, and what happens when you reach it.
 - What the structures and regions look like, beyond boxy and enormous.
 - Which creatures there are. The four monsters are placeholders.
+- Whether daylight should give back strength at all, in a world this cold, or only stop taking it.
+- Later, for people who are not us: pausing, volume, choosing keys, finding a vehicle or a friend you left behind. The night cannot be skipped.

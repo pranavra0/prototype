@@ -19,6 +19,7 @@ export interface Body {
   q0: Quaternion;
   out: Vector3; // the speed it should have after the physics step if nothing touches it
   jolt: Vector3; // the difference: a knock from outside
+  sub: number; // share of it that is under water
 }
 
 export type ItemKind = 'wood' | 'fuel' | 'food' | 'crate' | 'bucket' | 'mop' | 'rope' | 'beam' | 'slab' | 'living';
@@ -122,6 +123,7 @@ export interface Walker {
   temper: Temper;
   mood: Map<number, number>; // mood: how cross they are with whom, by id
   chill: number; // how much the cold gets to them
+  named?: number; // the id of whoever they last called alone. The next order is theirs
   legs: {
     x: number;
     z: number;
@@ -132,6 +134,8 @@ export interface Walker {
     close: number;
     since: number;
     round: number;
+    wait: boolean; // there is deep water in the way, and they will not go in
+    moan: number;
   };
   strength: number;
   whole: number;
@@ -165,6 +169,17 @@ export interface Van {
   bursting: boolean;
   throttle: number;
   input: { go: number; turn: number; up: boolean };
+  wheels?: Wheel[]; // if it does not float
+}
+
+/** One wheel on the ground, or off it. */
+export interface Wheel {
+  spin: number; // radians a second, forwards
+  angle: number; // how far round it is
+  steer: number;
+  drop: number; // metres it hangs below where it is fixed
+  slip: number; // metres a second it moves over the ground instead of with it
+  weight: number; // newtons on it
 }
 
 export interface Matter {
@@ -172,6 +187,7 @@ export interface Matter {
   lasts: number;
   size: number;
   slow: number;
+  dense?: number; // weight for its size, next to water
   machine?: boolean; // water shorts it, and too much heat ruins it
   kindling?: boolean; // can be lit by hand, and is meant to burn
   edible?: boolean;
@@ -231,11 +247,29 @@ export interface Agent {
 
 export type Fear = 'fire' | 'dark' | 'noise';
 
-/** What someone was sent to do. The target decides the job. Only a point: go there and stay. */
-export interface Order {
+/** What is being pointed at: a thing, a tree, or only a place. */
+export interface Aim {
   target: Entity | null;
   tree: string | null;
   point: P2;
+}
+
+/** Something for a crew to do, by as many as it needs. See jobs.ts. */
+export interface Job extends Aim {
+  why: 'sent' | 'copy' | 'habit'; // told to, because the one they follow does, or by themselves
+  what: 'sent' | 'lift' | 'gather' | 'fight' | 'feed' | 'watch'; // sent: the target decides
+  since: number; // when it began, or was last seen to matter
+  all?: boolean; // for everyone, needed or not
+  full?: boolean; // nobody else, whoever drops out
+  kind?: ItemKind; // what to gather
+  put?: Set<number>; // which of it has been brought already, by id
+  into?: Entity; // and what it is loaded into
+  no: Set<number>; // who gave up on it, by id
+}
+
+/** What someone is at. The target decides how. Only a point: go there and stay. */
+export interface Order extends Aim {
+  job?: Job; // from the list of their crew. Without: theirs alone
   since: number;
   stuck: number; // seconds without knowing how
   had: boolean; // they have had hold of it
@@ -292,6 +326,7 @@ export interface Entity {
   trunk?: { h: number; t: number }; // a tree on its way down
   mind?: Mind;
   agent?: Agent;
+  jobs?: Job[]; // what there is to do for those who go along with them
   reserved?: { by: Entity; until: number };
 }
 
@@ -314,6 +349,8 @@ export interface Events {
   kicked: { who: Entity };
   shaken: { x: number; y: number; z: number };
   acted: { who: Entity; id: ActionId; target: Entity; outcome: 'started' | 'done' | 'interrupted' };
+  splashed: { who: Entity; hard: number };
+  balked: { who: Entity }; // will not go into the water
   spilled: { from: Entity; at: Vector3; amount: number };
   stolen: { item: Entity; by: Entity; from: Entity };
   order: { zone: Entity };

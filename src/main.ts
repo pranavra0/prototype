@@ -3,29 +3,32 @@ import { axis, camera, captured, held, hud, pressed, RAPIER, scene, start as lau
 import { clamp, damp } from './math';
 import { ACTIONS, available, interrupt, start, type Offer } from './sim/actions';
 import { crew } from './sim/bonds';
+import { party } from './sim/jobs';
 import { inHands, leave, wriggle } from './sim/hands';
-import { aimAt, call, job, ready, send, type Aim } from './sim/orders';
+import { aimAt, call, job, lookedAt, point, send } from './sim/orders';
 import { shove } from './sim/harm';
+import { Press } from './sim/press';
 import { RULES } from './sim/rules';
 import { type Kept, save } from './sim/save';
-import { again, outside, room } from './sim/scenes';
+import { again, outside, riverside, room } from './sim/scenes';
 import { Storage } from './storage';
 import { update } from './sim/update';
-import type { Entity } from './sim/parts';
-import { at, flat, speed, type World, carriedBy, driver, seat } from './sim/world';
+import type { Aim, Entity } from './sim/parts';
+import { at, flat, speed, type World, heldUp, driver, seat } from './sim/world';
 import { label, thoughts } from './labels';
 import { View } from './view';
 
 let w: World,
   view: View,
-  first: Offer | null = null,
-  second: Offer | null = null,
+  first: Offer | null = null, // for a tap of E
+  second: Offer | null = null, // and for holding it
   showing = false,
   aim: Aim | null = null,
-  next: Entity | null = null, // who would be sent there
+  next: Entity[] = [], // who would be sent there
   calling = -1,
-  sentAt = -9,
+  sent: { t: number; aim: Aim } | null = null, // the last tap of G, for as long as it is down
   message = { text: '', until: 0 };
+const press = new Press();
 const cam = { yaw: Math.PI, pitch: 0.3, dist: 6, arm: 6, at: new THREE.Vector3(), fresh: true };
 const say = (text: string, secs = 4) => {
   message = { text, until: (w?.t ?? 0) + secs };
@@ -39,9 +42,13 @@ function control() {
     a = axis(),
     look = { x: -Math.sin(cam.yaw), z: -Math.cos(cam.yaw) };
   first = second = null;
-  aim = next = null;
+  aim = null;
+  next = [];
+  const struck = pressed('KeyE');
+  if (struck) press.begin(w.t);
+  if (w.blackout > 0 || heldUp(me) || seat(me) || s.acting) press.spend();
   if (w.blackout > 0) return;
-  if (carriedBy(me)) {
+  if (heldUp(me)) {
     // on somebody's head
     if (pressed('Space')) wriggle(w, me);
     return;
@@ -52,7 +59,7 @@ function control() {
     if (driver(ride) === me) Object.assign(ride.van!.input, { go: -a.y, turn: -a.x, up: held('Space') });
     i.x = i.z = 0;
     i.careful = false;
-    if (pressed('KeyE')) leave(w, me);
+    if (struck) leave(w, me);
     return;
   }
   i.x = a.x * Math.cos(cam.yaw) + a.y * Math.sin(cam.yaw);
@@ -64,52 +71,45 @@ function control() {
   if (s.acting) {
     const t = s.acting;
     i.face = t.point ?? (t.target === inHands(me) ? null : at(t.target));
-    if (ACTIONS[t.id].hold && t.t > 0.15 && !held('KeyF')) interrupt(w, me);
+    if (ACTIONS[t.id].hold && t.t > 0.15 && !held('KeyE')) interrupt(w, me);
     return;
   }
   if (pressed('Mouse')) shove(w, me, look);
-  first = available(w, me, look, 'E')[0] ?? null;
-  second = available(w, me, look, 'F')[0] ?? null;
+  first = available(w, me, look, 'tap')[0] ?? null;
+  second = available(w, me, look, 'hold')[0] ?? null;
   if (w.t > s.gazeUntil) s.gaze = first ? at(first.target).clone() : null;
-  if (first && pressed('KeyE')) start(w, me, first.id, first.target);
-  else if (second && pressed('KeyF')) start(w, me, second.id, second.target);
+  const how = press.ask(w.t, held('KeyE'), !!first, second && `${second.id} ${second.target.id}`),
+    chosen = how === 'tap' ? first : how === 'hold' ? second : null;
+  if (chosen) start(w, me, chosen.id, chosen.target);
   const mine = inHands(me);
   if (mine && pressed('KeyQ')) start(w, me, mine === s.towing ? 'release' : 'putdown', mine);
 }
 
-/** R calls: a tap for the one you look at, held for everybody. G sends one where you look, held sends more. */
+/** A tap of R calls the one you look straight at, or everybody. G sends as many as it needs where you look, held sends everyone. */
 function company(me: Entity) {
   const dir = camera.getWorldDirection(new THREE.Vector3());
   if (pressed('KeyR')) calling = w.t;
-  if (calling >= 0 && (!held('KeyR') || w.t - calling > 0.3)) {
-    const all = held('KeyR'),
-      one = all ? null : (looked(dir) ?? null);
+  if (calling >= 0 && !held('KeyR')) {
+    if (w.t - calling < 0.3) call(w, me, lookedAt(w, me, camera.position, dir));
     calling = -1;
-    call(w, me, one);
   }
   const ride = seat(me),
     by = driver(ride);
   if (ride ? by?.agent?.boss !== me : !crew(w, me).length) return; // from the next seat you say where to
   aim = aimAt(w, me, camera.position, dir);
-  next = aim && (ride ? by : ready(w, me, aim));
-  const again = held('KeyG') && w.t - sentAt > 0.35;
-  if (aim && next && (pressed('KeyG') || again)) {
-    sentAt = w.t;
-    send(w, me, next, aim);
-  }
-}
-function looked(dir: THREE.Vector3) {
-  let best: Entity | undefined,
-    score = 0.9;
-  for (const e of w.with('agent')) {
-    const d = at(e).clone().sub(camera.position),
-      k = d.normalize().dot(dir);
-    if (k > score && flat(at(e), at(w.me)) < 24) {
-      score = k;
-      best = e;
+  next = !aim ? [] : ride ? [by!] : party(w, me, aim);
+  if (pressed('KeyG') && aim) {
+    if (ride) send(w, me, by!, aim);
+    else {
+      sent = { t: w.t, aim };
+      point(w, me, aim);
     }
   }
-  return best;
+  if (!held('KeyG')) sent = null;
+  if (!ride && sent && w.t - sent.t > RULES.hold) {
+    point(w, me, sent.aim, true);
+    sent = null;
+  }
 }
 
 const ball = new RAPIER.Ball(0.2),
@@ -146,15 +146,20 @@ function moveCamera(dt: number) {
     room = Math.max(0.8, hits ? hits.time_of_impact : want);
   cam.arm = room < cam.arm ? damp(cam.arm, room, 40, dt) : damp(cam.arm, room, 6, dt);
   camera.position.copy(cam.at).addScaledVector(back, cam.arm);
-  camera.position.y = Math.max(camera.position.y, w.land.y(camera.position.x, camera.position.z) + 0.3);
+  const { x, z } = camera.position;
+  camera.position.y = Math.max(camera.position.y, w.land.y(x, z) + 0.3, w.land.level(x, z) + 0.25);
   camera.lookAt(cam.at.clone().add(scene.position)); // see centre() in engine.ts
 }
 const ask = new URLSearchParams(location.search),
   seed = Number(ask.get('seed')) || 1,
-  indoors = ask.get('scene') === 'room';
+  indoors = ask.get('scene') === 'room',
+  playing = ask.get('scene') === 'river'; // neither is kept
 const link = document.getElementById('scene') as HTMLAnchorElement;
 link.href = indoors ? './' : './?scene=room';
 link.textContent = indoors ? 'Go outside' : 'Go to the room';
+const river = document.getElementById('river') as HTMLAnchorElement;
+river.href = playing ? './' : './?scene=river';
+river.textContent = playing ? 'Back to your world' : 'Play by a river';
 // The country is kept in the browser: every half a minute, and when you look away.
 let storage: Storage | null = null,
   savedAt = 0;
@@ -175,7 +180,7 @@ async function keep() {
 document.addEventListener('visibilitychange', () => document.hidden && void keep());
 addEventListener('pagehide', () => void keep());
 const restart = document.getElementById('again') as HTMLAnchorElement;
-restart.hidden = indoors;
+restart.hidden = indoors || playing;
 restart.onclick = async e => {
   e.preventDefault();
   if (!confirm('Start this world over? Everything you did in it is lost.')) return;
@@ -186,7 +191,7 @@ restart.onclick = async e => {
 launch({
   async init(phys) {
     let kept: Kept | null = null;
-    if (!indoors)
+    if (!indoors && !playing)
       try {
         storage = await Storage.open(seed);
         kept = await storage.load();
@@ -194,25 +199,25 @@ launch({
         storage = null;
         say('This browser does not keep worlds, so nothing is saved', 10);
       }
-    w = indoors ? room(phys, RAPIER, seed) : kept ? again(phys, RAPIER, kept) : outside(phys, RAPIER, seed);
+    w = indoors
+      ? room(phys, RAPIER, seed)
+      : playing
+        ? riverside(phys, RAPIER, seed)
+        : kept
+          ? again(phys, RAPIER, kept)
+          : outside(phys, RAPIER, seed);
     savedAt = w.t;
     view = new View(w);
     if (import.meta.env.DEV) (((window as any).world = w), ((window as any).cam = cam));
     w.listeners.push((name, d) => {
-      if (name === 'found') say(`Reached the ${d.name}. Places found: ${w.found.size}`);
       if (name === 'say') say(d.text);
       if (name === 'passedOut') say('You passed out', 5);
       if (name === 'woke') say('That was not a crate');
       if (name === 'lost' && seat(w.me)) say('Cargo fell off', 2);
-      if (name === 'won' && d.to === w.me) say(`${d.who.name} likes you. Hold R to call`);
-      if (name === 'joined' && d.to === w.me) say(`${d.who.name} comes along`, 2);
-      if (name === 'parted' && d.from === w.me) say(`${d.who.name} went their own way: ${d.why}`);
-      if (name === 'baffled' && d.who.agent?.boss === w.me) say(`${d.who.name} does not know how`, 2);
-      if (name === 'cross' && d.with === w.me && d.who.agent) say(`${d.who.name} is cross with you for ${d.why}`);
     });
   },
   update(dt) {
-    if (pressed('KeyT')) showing = !showing;
+    if (import.meta.env.DEV && pressed('KeyT')) showing = !showing;
     update(w, dt, control);
     if (w.t - savedAt > 30) void keep();
   },
@@ -231,18 +236,20 @@ launch({
     if (showing) thoughts(w);
     link.parentElement!.style.display = captured() ? 'none' : '';
     if (first) lines.push('E  ' + first.label);
-    if (second) lines.push('F  ' + second.label);
+    if (second) lines.push('hold E  ' + second.label);
     if (lines.length) {
       const t = (first ?? second)!.target,
         own = t === inHands(me),
         p = own ? view.at(me) : view.at(t);
       label({ x: p.x, y: p.y + (own ? 1 : t.van ? 1.8 : (t.body?.half.y ?? 0) + 0.3), z: p.z }, lines);
     }
-    if (aim && next) {
+    if (aim && next.length) {
       const t = aim.target,
         p = t ? view.at(t) : { ...aim.point, y: w.land.y(aim.point.x, aim.point.z) };
       if (t !== first?.target && t !== second?.target)
-        label({ x: p.x, y: p.y + (t?.body?.half.y ?? 0) + 0.4, z: p.z }, [`G  ${next.name}: ${job(next, aim)}`]);
+        label({ x: p.x, y: p.y + (t?.body?.half.y ?? 0) + 0.4, z: p.z }, [
+          `G  ${next[0].name}${next.length > 1 ? ` and ${next.length - 1} more` : ''}: ${job(next[0], aim)}`,
+        ]);
     }
     if (captured() && !seat(me)) {
       hud.fillStyle = 'rgba(34,37,44,.5)';
@@ -262,7 +269,7 @@ launch({
     bar(20, 20, 'strength', s.strength, s.strength < 0.3 ? '#e08078' : '#9cc58f');
     if (van) {
       bar(20, 46, van.fuel > 0 ? 'fuel' : 'no fuel', van.fuel, '#e0a068');
-      bar(20, 72, 'burst', van.charge, '#a9bfe0');
+      if (!van.wheels) bar(20, 72, 'burst', van.charge, '#a9bfe0');
     }
     const box = (text: string, x: number, y: number, align: CanvasTextAlign) => {
       hud.font = '14px system-ui';
@@ -285,7 +292,10 @@ launch({
     const mine = crew(w, me);
     if (mine.length)
       box(
-        `with you: ${mine.map(e => e.name + (e.agent.order ? ' (busy)' : '')).join(', ')}`.slice(0, 90),
+        `with you: ${mine.map(e => e.name + (e.agent.order && e.agent.order.job?.why !== 'habit' ? ' (busy)' : '')).join(', ')}`.slice(
+          0,
+          90,
+        ),
         W - 20,
         76,
         'right',
@@ -294,12 +304,12 @@ launch({
     if (message.until > w.t) box(message.text, W / 2, 20, 'center');
     box(
       !captured()
-        ? 'Click to start. WASD move, Shift run, right mouse careful, Space jump, left mouse throw or shove, E, F, Q put down, R call, G send, T thoughts'
+        ? 'Click to start. WASD, Shift run, right mouse careful, Space jump, left mouse throw or shove, E take, hold E use, Q put down, R call, G send'
         : seat(me)
           ? driver(seat(me)) === me
-            ? 'WASD drive   Space burst   E get out   T thoughts'
-            : 'E get out   G say where to   T thoughts'
-          : 'Shift run   right mouse careful   left mouse throw or shove   Q put down   R call (hold: everyone)   G send   T thoughts',
+            ? 'WASD drive   Space burst   E get out'
+            : 'E get out   G say where to'
+          : 'Shift run   right mouse careful   left mouse throw or shove   Q put down   R call   G send',
       20,
       H - 44,
       'left',

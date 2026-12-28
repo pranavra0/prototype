@@ -1,8 +1,9 @@
 // Rules for wheels, open containers and floor markings. Each reads and writes parts and knows nothing about the others.
 import { Vector3 } from 'three';
 import { clamp, approach } from '../math';
-import type { Entity } from './parts';
-import { RULES } from './rules';
+import type { Entity, With } from './parts';
+import { RULES, TYRES } from './rules';
+import { traction } from './wheels';
 import { type World, tilt } from './world';
 import { splash } from './water';
 
@@ -19,7 +20,7 @@ export function rolling(w: World, dt: number) {
       grounded = b.pos.y - s.y < b.half.y + 0.35 && up > 0.5;
     b.col.setFriction(up > 0.5 ? 0.02 : 0.6);
     b.col.setFrictionCombineRule(up > 0.5 ? w.R.CoefficientCombineRule.Min : w.R.CoefficientCombineRule.Average); // wheels do not care what the floor is made of
-    const grip = s.grip * (1 - 0.8 * w.water.at(b.pos)),
+    const { grip } = traction(w, b.pos, TYRES.small),
       load = e.bed!.items.reduce((n, i) => n + (i?.body!.mass ?? 0), 0);
     b.mass = 34 + load;
     b.rb.setAdditionalMass(load, true);
@@ -35,14 +36,45 @@ export function rolling(w: World, dt: number) {
   }
 }
 
+/** What is open and has its rim under water fills, and what soaks up water does. Whoever has it, or nobody. */
+function filling(w: World, e: With<'liquid'>, dt: number) {
+  const l = e.liquid,
+    { pos, q, half } = e.body!,
+    level = w.land.level(pos.x, pos.z),
+    up = new Vector3(0, 1, 0).applyQuaternion(q);
+  const low = e.pail
+    ? pos.y + (up.y * e.pail.height) / 2 - e.pail.rim * Math.hypot(up.x, up.z) // the lowest point of the rim
+    : pos.y - half.y;
+  if (level <= low || w.land.y(pos.x, pos.z) >= level) {
+    if (e.tool && !e.pail) sopping(w, e, up, dt);
+    return false;
+  }
+  const rate = e.pail ? RULES.pours * Math.min(1, (level - low) * 8) : (e.tool?.rate ?? 0);
+  l.amount = Math.min(l.capacity, l.amount + rate * dt);
+  if (e.item && !e.item.in) e.touched = true;
+  return true;
+}
+
+/** A mop with its head on a wet floor. */
+function sopping(w: World, e: With<'liquid'>, up: Vector3, dt: number) {
+  const { pos, half } = e.body!,
+    head = pos.clone().addScaledVector(up, -half.y),
+    thick = half.x * Math.hypot(up.x, up.z);
+  if (head.y - thick > w.land.y(head.x, head.z) + 0.1) return;
+  const l = e.liquid,
+    most = Math.min(l.capacity - l.amount, e.tool!.rate * dt);
+  if (most > 0) l.amount += w.water.take(head, e.tool!.radius, most);
+}
+
 /** An open container holds only what its angle allows. The rest runs out over the low side of the rim, wherever that is and whoever has it. */
 export function spilling(w: World, dt: number) {
   for (const e of w.with('liquid')) {
     const l = e.liquid,
-      b = e.body!;
+      b = e.body!,
+      under = filling(w, e, dt);
     b.mass = l.dry + l.amount;
     if (!e.item?.in) b.rb.setAdditionalMass(l.amount, true);
-    if (!e.pail) continue;
+    if (!e.pail || under) continue;
     const a = tilt(e),
       holds = a > 1.35 ? 0 : clamp(1 - (e.pail.rim * Math.tan(a)) / e.pail.height, 0, 1),
       over = l.amount / l.capacity - holds;

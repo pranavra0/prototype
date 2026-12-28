@@ -17,7 +17,7 @@ scene.add(beam, beam.target);
 const floats = (kind: VehicleKind) => (): Model => {
   const root = new THREE.Group(),
     box = new THREE.Group(),
-    { half, cab, sides, color: c }: Vehicle = VEHICLES[kind],
+    { half, cab, sides, color: c, wheels }: Vehicle = VEHICLES[kind],
     [X, Y, Z] = half;
   root.add(box);
   part(box, c, [0, 0, 0], [X * 2, Y * 2, Z * 2]);
@@ -44,12 +44,31 @@ const floats = (kind: VehicleKind) => (): Model => {
     dipV = 0,
     jx = 0,
     jz = 0;
-  const pads = [
-    [-1, 1],
-    [1, 1],
-    [-1, -1],
-    [1, -1],
-  ].map(([x, z]) =>
+  const turning = (wheels?.at ?? []).map(([x, y, z]) => {
+    const hub = new THREE.Group(),
+      tyre = new THREE.Group();
+    hub.position.set(x, y, z);
+    hub.add(tyre);
+    root.add(hub);
+    const r = wheels!.radius;
+    for (let k = 0; k < 4; k++) {
+      // four slabs make a round enough wheel, with lugs at the corners
+      const slab = part(tyre, INK, [0, 0, 0], [wheels!.width, r * 1.98, r * 0.8]);
+      slab.rotation.x = (k * Math.PI) / 4;
+    }
+    part(tyre, c, [0, 0, 0], [wheels!.width + 0.04, r * 0.7, r * 0.7]);
+    return { hub, tyre, y };
+  });
+  const pads = (
+    wheels
+      ? []
+      : [
+          [-1, 1],
+          [1, 1],
+          [-1, -1],
+          [1, -1],
+        ]
+  ).map(([x, z]) =>
     part(root, INK, [x * (X - Math.min(0.25, X / 2)), -Y - 0.08, z * (Z - 0.5)], [X * 0.43, 0.2, Z / 3]),
   );
   for (const x of [-1, 1]) part(box, '#ffffff', [x * X * 0.7, 0.05, Z + 0.01], [X * 0.28, 0.18, 0.04]);
@@ -90,7 +109,17 @@ const floats = (kind: VehicleKind) => (): Model => {
         p.position.y = -Y - 0.08 + (on ? Math.sin(w.t * 40 + i * 2) * 0.015 : 0);
         p.material = mat(v.bursting ? '#ffab3d' : INK);
       });
-      if (on && Math.random() < dt * (v.bursting ? 90 : 14)) {
+      turning.forEach(({ hub, tyre, y }, i) => {
+        const t = v.wheels![i];
+        hub.position.y = damp(hub.position.y, y - t.drop, 25, dt);
+        hub.rotation.y = t.steer;
+        tyre.rotation.x = t.angle;
+        if (Math.abs(t.slip) > 1 && t.weight && Math.random() < dt * 30) {
+          const p = hub.position.clone().applyQuaternion(b.q).add(b.pos); // it digs
+          burst({ x: p.x, y: w.land.y(p.x, p.z) + 0.1, z: p.z }, 1, 2.5, '#6d6558');
+        }
+      });
+      if (!wheels && on && Math.random() < dt * (v.bursting ? 90 : 14)) {
         const x = (Math.random() < 0.5 ? -1 : 1) * X * 0.76,
           z = (Math.random() < 0.5 ? -1 : 1) * (Z - 0.5),
           q = new THREE.Vector3(x, -0.4, z).applyQuaternion(b.q).add(b.pos);

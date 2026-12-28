@@ -4,7 +4,7 @@ import { rnd } from '../math';
 import { type World, yawQ, leanQ, local, seat, cargo, driver } from './world';
 import { drop } from './hands';
 import { fell } from './harm';
-import { ACTIONS } from './actions';
+import { ACTIONS, dipped } from './actions';
 
 /** Whatever is on someone's back follows their back, and bends further the higher it goes. */
 export function carried(w: World) {
@@ -34,6 +34,12 @@ export function carried(w: World) {
       if (act) {
         b.pos.lerp(act.at, 0.16);
         b.q.slerp(act.q, 0.16);
+        return;
+      }
+      const dip = i === s.load.at(-1) && s.want.careful && s.state === 'up' ? dipped(w, e, i) : null;
+      if (dip) {
+        b.pos.lerp(dip.at, 0.12);
+        b.q.slerp(dip.q, 0.12);
         return;
       }
       if ((i.stuff!.burning || i.pail || i.tool) && i === s.load.at(-1) && s.state === 'up') {

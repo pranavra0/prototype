@@ -7,6 +7,7 @@ import { BURNT, COOKED, MATTER, stuff } from './matter';
 import { type World, at, flat, speed } from './world';
 import { light, putOut, burning } from './fire';
 import { push, knock, hurt, open, fell } from './harm';
+import { RULES } from './rules';
 import type { Box } from './land';
 
 /** Heat that reaches something d metres away from a fire of this size. */
@@ -16,9 +17,27 @@ const flux = (size: number, d: number) => size * 2.2 * clamp(1 - Math.max(0, d) 
 
 const thick = (e: Entity) => (e.van ? 1.1 : e.body ? Math.min(e.body.half.x, e.body.half.z) : 0.3);
 
-/** Nearest metres between a fire and something. The van is long, so it is measured to its box. */
 function gap(a: Entity, b: Entity) {
-  if (a.van) return gap(b, a);
+  const d = radiantGap(a, b);
+  return d > 0 && touching(a, b) ? 0 : d;
+}
+
+/** Check the current poses, including carried bodies with disabled colliders. */
+function touching(a: Entity, b: Entity) {
+  const x = a.body,
+    y = b.body;
+  if (!x || !y || a.inside || b.inside) return false;
+  const skin = RULES.heatContact,
+    reach = x.half.length() + y.half.length() + skin;
+  return (
+    x.pos.distanceToSquared(y.pos) <= reach * reach &&
+    x.col.shape.contactShape(x.pos, x.q, y.col.shape, y.pos, y.q, skin) !== null
+  );
+}
+
+/** Approximate how far heat has to travel. The van is measured to its box. */
+function radiantGap(a: Entity, b: Entity) {
+  if (a.van && !b.van) return radiantGap(b, a);
   const p = at(a);
   if (b.van) {
     const q = p.clone().sub(b.body!.pos).applyQuaternion(b.body!.q.clone().invert()),

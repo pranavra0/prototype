@@ -21,6 +21,7 @@ export const RULES = {
   night: 0.64,
   dawn: 0.95, // seconds in a day, and when it gets dark and light again as shares of it
   cold: 0.0085, // strength lost per second outside at night
+  heatContact: 0.02, // small gaps allowed at touching surfaces
   // Van
   hover: 1.3,
   thrust: 10,

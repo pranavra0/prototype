@@ -23,7 +23,7 @@ export async function open() {
   const world = (seed, scene) => {
     const p = new R.World({ x: 0, y: -22, z: 0 });
     p.timestep = 1 / 120;
-    const w = all[scene](p, R, seed);
+    const w = all[scene](p, R, seed); // or what was kept, for `again`
     return {
       w,
       me: w.me,

@@ -18,11 +18,13 @@
         inset: 0;
         display: block;
       }
-      a {
+      nav {
         position: fixed;
         right: 20px;
         bottom: 20px;
         z-index: 1;
+      }
+      a {
         padding: 4px 8px;
         font: 14px system-ui;
         color: #22252c;
@@ -31,7 +33,10 @@
     </style>
   </head>
   <body>
-    <a id="scene"></a>
+    <nav>
+      <a id="again" href="">Start over</a>
+      <a id="scene"></a>
+    </nav>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

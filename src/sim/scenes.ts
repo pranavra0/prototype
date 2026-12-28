@@ -10,13 +10,13 @@ import { Water } from './water';
 import { type Box, Land } from './land';
 import { type Wall, Nav } from './nav';
 import { regions } from './regions';
+import { type Kept, restore } from './save';
 
 export function begin(phys: RAPIER.World, R: typeof RAPIER, seed: number, plain: boolean, walls: Box[] = []) {
   seedRng(seed);
   const w = new World(phys, R);
   w.land = new Land(seed, phys, R, plain, walls);
   w.water = new Water(w);
-  w.land.keep({ x: 0, z: 0 }, true);
   remember(w);
   return w;
 }
@@ -36,6 +36,7 @@ function arrive(w: World, me: P2, parked: P2, yaw: number) {
 /** Nothing but a floor, for tests. */
 export function flatland(phys: RAPIER.World, R: typeof RAPIER, seed = 1) {
   const w = begin(phys, R, seed, true);
+  w.land.keep({ x: 0, z: 0 }, true);
   arrive(w, { x: 0, z: 0 }, { x: 4, z: 3 }, 0.5);
   return w;
 }
@@ -43,6 +44,7 @@ export function flatland(phys: RAPIER.World, R: typeof RAPIER, seed = 1) {
 /** The country. You are alone on a hill, with a few logs. */
 export function outside(phys: RAPIER.World, R: typeof RAPIER, seed = 1) {
   const w = begin(phys, R, seed, false);
+  w.land.keep({ x: 0, z: 0 }, true);
   w.me = you(w, { x: 0, z: 0 });
   wood(w, { x: -2, z: 3 });
   wood(w, { x: -2.6, z: 3.8 });
@@ -50,6 +52,13 @@ export function outside(phys: RAPIER.World, R: typeof RAPIER, seed = 1) {
   wood(w, { x: 1.2, z: 3.4 });
   food(w, { x: 0.6, z: 4.4 });
   regions(w, 99);
+  return w;
+}
+
+/** The country as you left it. */
+export function again(phys: RAPIER.World, R: typeof RAPIER, kept: Kept) {
+  const w = begin(phys, R, kept.head.seed, false);
+  restore(w, kept);
   return w;
 }
 
@@ -81,6 +90,7 @@ export function room(phys: RAPIER.World, R: typeof RAPIER, seed = 1) {
     box(-X - 0.25, 0, 0.5, Z * 2, 3),
   ];
   const w = begin(phys, R, seed, true, [...WALLS.map(b => box(b.x, b.z, b.w, b.d, b.h)), ...outer]);
+  w.land.keep({ x: 0, z: 0 }, true);
   w.nav = new Nav(X, Z, WALLS);
   w.still = true;
   w.clock = 0.25;

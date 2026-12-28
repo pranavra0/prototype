@@ -68,6 +68,7 @@ function enter(w: World, cx: number, cz: number) {
     if (r.agent && !onTheWay(w, r)) file(w, r);
     else real(w, r);
   }
+  if (n?.water) w.dirtyWater.add(key);
   w.notes.delete(key);
   if (n?.recs.length) w.notes.set(key, { recs: n.recs, water: null });
   if (n?.water) for (const [x, z, litres] of n.water) w.water.add({ x, z }, litres, null, key);
@@ -140,6 +141,7 @@ export function regions(w: World, most = 1) {
     if (w.land.chunks.has(key) && away(p, cx, cz) <= RULES.far) continue;
     w.live.delete(key);
     const water = w.water.leave(key);
+    if (water) w.dirtyWater.add(key);
     if (water) (w.notes.get(key) ?? w.notes.set(key, { recs: [], water }).get(key)!).water = water;
   }
   w.water.dry(q => !gone(q));

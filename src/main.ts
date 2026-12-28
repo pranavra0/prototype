@@ -7,7 +7,9 @@ import { inHands, leave, wriggle } from './sim/hands';
 import { aimAt, call, job, ready, send, type Aim } from './sim/orders';
 import { shove } from './sim/harm';
 import { RULES } from './sim/rules';
-import { outside, room } from './sim/scenes';
+import { save } from './sim/save';
+import { again, outside, room } from './sim/scenes';
+import { Storage } from './storage';
 import { update } from './sim/update';
 import type { Entity } from './sim/parts';
 import { at, flat, speed, type World } from './sim/world';
@@ -26,7 +28,7 @@ let w: World,
   message = { text: '', until: 0 };
 const cam = { yaw: Math.PI, pitch: 0.3, dist: 6, arm: 6, at: new THREE.Vector3(), fresh: true };
 const say = (text: string, secs = 4) => {
-  message = { text, until: w.t + secs };
+  message = { text, until: (w?.t ?? 0) + secs };
 };
 
 /** The player only sets an intention and asks for actions, exactly as everybody else does. */
@@ -153,9 +155,46 @@ const ask = new URLSearchParams(location.search),
 const link = document.getElementById('scene') as HTMLAnchorElement;
 link.href = indoors ? './' : './?scene=room';
 link.textContent = indoors ? 'Go outside' : 'Go to the room';
+// The country is kept in the browser: every half a minute, and when you look away.
+let storage: Storage | null = null,
+  savedAt = 0;
+async function keep() {
+  if (!storage) return;
+  savedAt = w.t;
+  const s = save(w);
+  try {
+    if (await storage.save(s)) return;
+    storage = null;
+    say('This world is open in another window, so it is no longer saved here', 20);
+  } catch {
+    for (const [id] of s.rows) w.dirty.add(id); // next time, then
+    for (const [key] of s.water) w.dirtyWater.add(key);
+    say('Could not save');
+  }
+}
+document.addEventListener('visibilitychange', () => document.hidden && void keep());
+addEventListener('pagehide', () => void keep());
+const restart = document.getElementById('again') as HTMLAnchorElement;
+restart.hidden = indoors;
+restart.onclick = async e => {
+  e.preventDefault();
+  if (!confirm('Start this world over? Everything you did in it is lost.')) return;
+  const s = storage;
+  storage = null;
+  await s?.clear();
+  location.reload();
+};
 launch({
-  init(phys) {
-    w = indoors ? room(phys, RAPIER, seed) : outside(phys, RAPIER, seed);
+  async init(phys) {
+    if (!indoors)
+      try {
+        storage = await Storage.open(seed);
+      } catch {
+        say('This browser does not keep worlds, so nothing is saved', 10);
+      }
+    const kept = await storage?.load();
+    w = indoors ? room(phys, RAPIER, seed) : kept ? again(phys, RAPIER, kept) : outside(phys, RAPIER, seed);
+    savedAt = w.t;
     view = new View(w);
     if (import.meta.env.DEV) (((window as any).world = w), ((window as any).cam = cam));
     w.listeners.push((name, d) => {
@@ -174,6 +213,7 @@ launch({
   update(dt) {
     if (pressed('KeyT')) showing = !showing;
     update(w, dt, control);
+    if (w.t - savedAt > 30) void keep();
   },
   draw(dt) {
     view.draw(dt);
@@ -188,7 +228,7 @@ launch({
       van = me.inside?.van,
       lines: string[] = [];
     if (showing) thoughts(w);
-    link.style.display = captured() ? 'none' : 'block';
+    link.parentElement!.style.display = captured() ? 'none' : 'block';
     if (first) lines.push('E  ' + first.label);
     if (second) lines.push('F  ' + second.label);
     if (lines.length) {

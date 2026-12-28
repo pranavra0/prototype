@@ -1072,6 +1072,119 @@ if (mine()) {
   ok('a fire burns down while you are away', !w.entities.has(a.id) && !!w.entities.get(b.id));
 }
 
+// ---------- keeping the world ----------
+/** What the browser does: rows by id, some of them written each time. */
+const shelf = () => {
+  const rows = new Map(),
+    water = new Map();
+  let head;
+  return {
+    put(w) {
+      const s = structuredClone(L.save(w));
+      head = s.head;
+      for (const [id, r] of s.rows) r ? rows.set(id, r) : rows.delete(id);
+      for (const [k, l] of s.water) l ? water.set(k, l) : water.delete(k);
+      return s;
+    },
+    kept: () => structuredClone({ head, recs: [...rows.values()], water: [...water] }),
+    rows,
+  };
+};
+if (mine()) {
+  const s = L.world(1, 'outside'),
+    { w, me } = s,
+    k = shelf(),
+    v = L.van(w, { x: 5, z: -5 }),
+    pal = L.stranger(w, { x: 3, z: 1 }),
+    log = L.wood(w, { x: 1, z: 1 }),
+    chest = L.crate(w, { x: 8, z: 8 });
+  s.step(60);
+  k.put(w);
+  L.stow(v, L.wood(w, { x: 1, z: 2 }));
+  L.warmTo(w, pal, me, 0.9);
+  visit(s, 500, 0, 3); // the crate stays behind
+  const pal2 = L.stranger(w, { x: 503, z: 2 });
+  L.warmTo(w, pal2, me, 0.9);
+  L.join(w, pal2, me);
+  const log2 = L.wood(w, { x: 501, z: 1 });
+  L.take(w, me, log2);
+  const tree = [...w.land.chunks.values()].flatMap(c => c.boxes).find(b => b.tree).tree;
+  L.fell(w, tree, { x: 1, z: 0 }, false);
+  w.clock = 0.4;
+  s.step(10);
+  k.put(w);
+  const t = L.world(k.kept(), 'again'),
+    b = t.w;
+  t.step(30);
+  const p = b.entities.get(pal2.id);
+  ok('a world comes back with you where you were', L.flat(b.me.body.pos, me.body.pos) < 0.5 && b.me.id === me.id);
+  ok('the time, and what you hold', Math.abs(b.clock - 0.4) < 0.01 && b.me.walker.load[0]?.id === log2.id);
+  ok('your friends, who still are', p?.agent.boss === b.me && L.trusts(p, b.me));
+  ok(
+    'and a felled tree stays down',
+    b.land.gone.has(tree) && ![...b.land.chunks.values()].some(c => c.boxes.some(x => x.tree === tree)),
+  );
+  visit(t, 0, 0, 5);
+  const van = b.entities.get(v.id);
+  ok(
+    'and so does everything left behind',
+    van?.bed.items.filter(Boolean).length === 1 && b.entities.has(chest.id) && b.entities.has(log.id),
+  );
+  const ids = [...b.entities.keys(), ...b.written.keys()];
+  ok('once', new Set(ids).size === ids.length);
+}
+if (mine()) {
+  const s = L.world(4, 'outside'),
+    { w } = s,
+    k = shelf(),
+    names = () =>
+      w
+        .with('agent')
+        .map(e => e.name)
+        .sort()
+        .join();
+  for (const i of w.with('item')) if (!w.seeded(i.id) && !i.walker) w.remove(i);
+  visit(s, 400, 0, 4);
+  k.put(w);
+  // people see to things by themselves, so not quite nothing
+  ok(
+    'what nobody touched takes no room',
+    k.rows.size === 0 && k.kept().head.near.length < 4,
+    `${k.rows.size} and ${k.kept().head.near.length}`,
+  );
+  const t = L.world(k.kept(), 'again');
+  ok(
+    'and is there all the same',
+    t.w
+      .with('agent')
+      .map(e => e.name)
+      .sort()
+      .join() === names(),
+    names(),
+  );
+}
+if (mine()) {
+  // in the van, with a half empty pool about
+  const s = L.world(1, 'outside'),
+    { w, me } = s,
+    k = shelf(),
+    v = L.van(w, { x: 2, z: -2 });
+  w.water.add({ x: 6, z: 6 }, 3);
+  s.step(120);
+  L.move(me, { x: v.body.pos.x + 1.7, y: v.body.pos.y + 0.5, z: v.body.pos.z + 1 });
+  s.step(10);
+  L.ACTIONS.enter.done(w, me, { id: 'enter', target: v });
+  s.step(30);
+  k.put(w);
+  const t = L.world(k.kept(), 'again');
+  t.step(30);
+  ok(
+    'saved in the van, you wake up in it',
+    t.me.inside?.id === v.id && t.me.inside.van.driver === t.me && t.w.van === t.me.inside,
+  );
+  ok('and the water is all there', Math.abs(t.w.water.total() - w.water.total()) < 0.05, f1(t.w.water.total()));
+}
+
 await L.close();
 console.log(bad ? `${bad} failed` : 'all passed');
 process.exit(bad ? 1 : 0);

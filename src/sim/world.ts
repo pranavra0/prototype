@@ -46,6 +46,9 @@ export class World {
   live = new Set<string>(); // regions that are real now
   notes = new Map<string, Note>(); // and what is written down about the others
   written = new Map<number, Rec>(); // everyone and everything in those notes, by id
+  filed = new Set<number>(); // those of them that are not in something else
+  dirty = new Set<number>(); // which of those came, went or changed since the last save
+  dirtyWater = new Set<string>(); // and in which regions water did
   due = new Map<number, Rec[]>(); // whose plan ends in which second
   dueAt = 0; // and how far along that we are
   gone = new Set<number>(); // what the seed makes that has been changed or destroyed, by id

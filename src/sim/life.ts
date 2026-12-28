@@ -56,6 +56,8 @@ export function file(w: World, r: Rec, waiting = true) {
   let n = w.notes.get(key);
   if (!n) w.notes.set(key, (n = { recs: [], water: null }));
   n.recs.push(r);
+  w.filed.add(r.id);
+  w.dirty.add(r.id);
   forEachRec(r, o => w.written.set(o.id, o));
   if (waiting && alive(r)) wait(w, r);
 }
@@ -66,6 +68,8 @@ export function unfile(w: World, r: Rec) {
     i = n ? n.recs.indexOf(r) : -1;
   if (!n || i < 0) return false;
   n.recs.splice(i, 1);
+  w.filed.delete(r.id);
+  w.dirty.add(r.id);
   forEachRec(r, o => w.written.delete(o.id));
   if (!n.recs.length && !n.water) w.notes.delete(key);
   return true;
@@ -87,12 +91,17 @@ export function farLife(w: World) {
     while (l?.length) {
       if (most-- <= 0) return;
       const r = l.pop()! as Alive;
+      const news = w.dirty.has(r.id),
+        day = Math.floor(r.t / RULES.day);
       if (w.written.get(r.id) !== r || !unfile(w, r)) continue; // real by now, or gone
       live(w, r, w.t);
       if (w.live.has(keyOf(whereAt(r, w.t)))) {
         r.agent.home = { ...r.plan!.to };
         real(w, r);
-      } else file(w, r);
+      } else {
+        file(w, r);
+        if (!news && Math.floor(r.t / RULES.day) === day) w.dirty.delete(r.id); // saved once a day. The rest they can live again
+      }
     }
     w.due.delete(w.dueAt++);
   }

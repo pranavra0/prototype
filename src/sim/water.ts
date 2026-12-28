@@ -59,8 +59,18 @@ export class Water {
   from(region: string) {
     return [...this.cells.values()].filter(c => home(c) === region);
   }
-  /** Takes a region's water out of the world. Gives back what is worth remembering, in small pools. */
-  leave(region: string): [number, number, number][] | null {
+  /** Takes a region's water out of the world. Gives back what is worth remembering. */
+  leave(region: string) {
+    const pools = this.pools(region);
+    for (const c of this.from(region)) this.lose(c);
+    return this.stirred.delete(region) ? pools : null;
+  }
+  /** Every region near you whose water is not as the seed poured it. */
+  changedPools() {
+    return [...this.stirred].map((r): [string, [number, number, number][]] => [r, this.pools(r)]);
+  }
+  /** All of a region's water, in lumps of two metres. */
+  private pools(region: string) {
     const lumps = new Map<string, [number, number, number]>();
     for (const c of this.from(region)) {
       const x = Math.round(c.at.x / 2) * 2,
@@ -68,10 +78,8 @@ export class Water {
         l = lumps.get(x + ',' + z);
       if (l) l[2] += c.wet.amount;
       else lumps.set(x + ',' + z, [x, z, c.wet.amount]);
-      this.lose(c);
     }
-    const kept = this.stirred.delete(region);
-    return kept ? [...lumps.values()].map(([x, z, n]) => [x, z, Math.round(n * 1000) / 1000]) : null;
+    return [...lumps.values()].map(([x, z, n]): [number, number, number] => [x, z, Math.round(n * 1000) / 1000]);
   }
   /** Everything that ran somewhere nobody is near. */
   dry(near: (p: P2) => boolean) {

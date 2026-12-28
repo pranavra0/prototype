@@ -40,7 +40,14 @@ export interface Rec {
     temper: Temper;
     mood: [number, number][];
   };
-  agent?: { home: P2; sight: number; bond: [number, number][]; likes: ItemKind | null; fears: Agent['fears'] };
+  agent?: {
+    home: P2;
+    sight: number;
+    bond: [number, number][];
+    likes: ItemKind | null;
+    fears: Agent['fears'];
+    yours?: boolean;
+  };
   plan?: Plan; // what they are up to, far away
   mind?: { kind: Mind['kind']; home: P2; visitor: boolean; kept: number };
 }
@@ -111,6 +118,7 @@ export function write(w: World, e: Entity): Rec {
     };
   }
   if (a) r.agent = { home: spot(a.home), sight: a.sight, bond: pairs(a.bond), likes: a.likes, fears: a.fears };
+  if (a?.boss) r.agent!.yours = true;
   if (m) r.mind = { kind: m.kind, home: spot(m.home), visitor: m.visitor, kept: r2(m.kept) };
   return r;
 }
@@ -166,8 +174,8 @@ export function read(w: World, r: Rec): Entity {
     if (r.walker.out > 0) k.strength = Math.max(k.strength, 0.35 * k.whole);
   }
   if (r.agent) {
-    const { home, bond, ...rest } = r.agent;
-    e.agent = make.agent(home, { ...rest, bond: new Map(bond) });
+    const { home, bond, yours, ...rest } = r.agent;
+    e.agent = make.agent(home, { ...rest, bond: new Map(bond), boss: yours ? w.me : null });
   }
   if (r.mind) Object.assign(e.mind!, { visitor: r.mind.visitor, kept: r.mind.kept });
   const [x, y, z] = r.at;

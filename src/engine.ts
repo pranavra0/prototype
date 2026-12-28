@@ -158,7 +158,7 @@ function resize() {
   hud.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 export interface Game {
-  init(world: RAPIER.World): void;
+  init(world: RAPIER.World): Promise<void>;
   /** One fixed step, 120 a second. The physics step follows straight after. */
   update(dt: number): void;
   draw(dt: number): void;
@@ -171,7 +171,7 @@ export async function start(game: Game) {
   addEventListener('resize', resize);
   const world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
   world.timestep = STEP;
-  game.init(world);
+  await game.init(world);
   const step = () => {
     game.update(STEP);
     world.step();

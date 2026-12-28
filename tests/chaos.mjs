@@ -6,6 +6,7 @@ import { open } from './load.mjs';
 const [seed, minutes, scene] = [Number(process.argv[2] ?? 1), Number(process.argv[3] ?? 1), process.argv[4] ?? 'room'];
 const L = await open();
 const { w, me, step } = L.world(seed, scene);
+w.van ??= L.van(w, { x: 4, z: 3 }, 0.5);
 
 let state = seed * 7919; // separate from the simulation's own random numbers
 const random = () => (state = (Math.imul(state, 1103515245) + 12345) >>> 0) / 4294967296;
@@ -60,23 +61,34 @@ function trouble() {
     near = { x: p.x + random() * 6 - 3, z: p.z + random() * 6 - 3 },
     r = random();
   const inside = scene !== 'room' || (Math.abs(near.x) < 11 && Math.abs(near.z) < 6);
+  if (random() < 0.12) {
+    const a = pick(w.with('agent')),
+      t = pick([null, ...w.with('body')]);
+    if (a) {
+      if (random() < 0.7) L.warmTo(w, a, me, 0.6);
+      L.call(w, me);
+      if (a.agent.boss === me && t !== a)
+        L.send(w, me, a, { target: t, tree: null, point: t ? { x: t.body.pos.x, z: t.body.pos.z } : near });
+    }
+    return;
+  }
   if (r < 0.25 && inside && w.with('item').length < 60) L.thing(w, pick(KINDS), near);
   else if (r < 0.4) {
     const e = pick([...me.walker.load, ...w.with('stuff')]);
     if (e) L.light(w, e);
   } else if (r < 0.46) L.knock(pick(w.with('walker')), { x: random() - 0.5, z: random() - 0.5 }, 3);
   else if (r < 0.5 && inside) {
-    const m = pick([L.goblin, L.guard, L.mimic, L.brute]);
-    if (w.with('mind').length < 8) m(w, near, near);
+    const m = pick([L.goblin, L.stranger, L.guard, L.mimic, L.brute]);
+    if (w.with('walker').length < 16) m(w, near, near);
   } else if (r < 0.54) {
     const e = pick(w.with('stuff').filter(e => e.item?.kind === 'fuel'));
     if (e) L.explode(w, e, 1);
-  } else if (r < 0.6 && !me.inside) {
+  } else if (r < 0.6 && !me.inside && !me.item.in && w.van) {
     const v = w.van.body.pos;
     if (me.walker.state === 'up') {
       me.body.rb.setTranslation({ x: v.x + 2.2, y: v.y + 1.5, z: v.z }, true);
     }
-  } else if (r < 0.65 && w.van.bed.items.includes(null)) {
+  } else if (r < 0.65 && w.van?.bed.items.includes(null)) {
     const i = L.thing(w, pick(KINDS), near);
     L.stow(w.van, i);
     if (random() < 0.5) L.light(w, i);

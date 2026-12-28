@@ -110,8 +110,8 @@ function warm(w: World, e: With<'stuff'>, fires: With<'stuff'>[], h: number) {
     s.by = from?.item?.last ?? from?.stuff.by ?? null;
     light(w, e);
   }
-  if (e.item?.kind === 'food' && s.heat > 0.45) cook(w, e, h);
-  if (e.item && e.mind && s.heat > 0.6) e.mind.alarm = 1; // no crate would mind
+  if (s.edible && s.heat > 0.45) cook(w, e, h);
+  if (e.item && e.mind && !e.walker && s.heat > 0.6) e.mind.alarm = 1; // no crate would mind
   if (s.machine && s.heat > 1.6) hurt(w, e, h * 0.05, null);
 }
 function cook(w: World, e: With<'stuff'>, h: number) {
@@ -162,7 +162,7 @@ function burn(w: World, e: With<'stuff'>, h: number) {
   }
   if (e.van && speed(e) > 9) s.left -= h * 2; // the wind of driving
   if (s.left > 0) return;
-  if (e.item?.kind === 'fuel') return explode(w, e, 1);
+  if (s.fuels) return explode(w, e, 1);
   if (e.walker || e.van) {
     putOut(w, e);
     return;
@@ -172,7 +172,7 @@ function burn(w: World, e: With<'stuff'>, h: number) {
     fell(w, e.tree[0].tree!, { x: rnd(-1, 1), z: rnd(-1, 1) }, true);
     return;
   }
-  if (e.item?.kind === 'crate') {
+  if (s.holds) {
     open(w, e, null);
     return;
   }
@@ -199,7 +199,7 @@ export function explode(w: World, e: Entity, power: number) {
     if (o.walker) {
       knock(o, dir, k * 2.2);
       hurt(w, o, k * 0.55, null);
-    } else if (o.item && k > 0.45 && o.item.kind === 'crate') open(w, o, null);
+    } else if (k > 0.45 && o.stuff?.holds) open(w, o, null);
   }
   for (const [key, t] of treesNear(w, p, 4))
     if (!w.burningTrees.has(key)) fell(w, key, { x: t[0].x - p.x, z: t[0].z - p.z }, true);

@@ -9,6 +9,7 @@ import { drop } from './hands';
 
 export function push(e: Entity, d: P2, v: number, up = 0) {
   const b = e.body!;
+  if (e.item?.in) return; // whoever has them takes it
   b.rb.applyImpulse({ x: d.x * v * b.mass, y: up * b.mass, z: d.z * v * b.mass }, true);
 }
 
@@ -26,7 +27,7 @@ export function hurt(w: World, e: Entity, amount: number, by: Entity | null) {
   w.emit('hurt', { who: e, by, amount });
   if (s.strength <= 0 && e.agent) {
     s.strength = 0;
-    if (s.state === 'up') {
+    if (s.state === 'up' && s.out <= 0) {
       knock(e, { x: rnd(-1, 1), z: rnd(-1, 1) }, 3);
     }
     s.out = 14;
@@ -115,13 +116,13 @@ function falling(w: World) {
 export function impacts(w: World) {
   falling(w);
   for (const e of w.with('item')) {
-    if (e.item.in || e.walker || !e.body) continue;
+    if (e.item.in || !e.body || (e.walker && !e.item.thrown)) continue;
     const b = e.body,
       hard = b.jolt.length(),
       was = b.out.length(),
       t = e.item.thrown;
     if (hard < 2.2) {
-      if (t && w.t - t.t > 3) e.item.thrown = null;
+      if (t && w.t - t.t > 3 && !e.walker) e.item.thrown = null;
       continue;
     }
     if (hard > 3) {
@@ -131,7 +132,9 @@ export function impacts(w: World) {
     if (was > 3)
       for (const o of w.with('walker'))
         if (
+          o !== e &&
           !o.inside &&
+          !o.item?.in &&
           !(t && o === t.by && w.t - t.t < 0.4) &&
           Math.hypot(o.body!.pos.x - b.pos.x, o.body!.pos.z - b.pos.z) < o.body!.half.x + b.half.x + 0.3 &&
           Math.abs(o.body!.pos.y - b.pos.y) < o.body!.half.y + b.half.y + 0.4
@@ -141,7 +144,8 @@ export function impacts(w: World) {
           knock(o, d, (m / o.body!.mass) * 1.4);
           hurt(w, o, m / 330, t?.by ?? null);
         }
-    if ((e.item.kind === 'crate' && !e.goods && hard > 6) || (e.mind && hard > 4)) open(w, e, t?.by ?? null);
+    if (e.walker) continue; // people pick themselves up, in people.ts
+    if ((e.stuff?.holds && !e.goods && hard > 6) || (e.mind && hard > 4)) open(w, e, t?.by ?? null);
     if (t) e.item.thrown = null;
   }
 }
@@ -150,21 +154,32 @@ export function impacts(w: World) {
 export function shove(w: World, who: Entity, dir: P2 = facing(who)) {
   const s = who.walker!,
     b = who.body!;
-  if (who.inside || s.state !== 'up' || s.acting || w.t - s.hitAt < 0.45) return;
+  if (who.inside || who.item?.in || s.state !== 'up' || s.acting || w.t - s.hitAt < 0.45) return;
   s.hitAt = w.t;
   s.yaw = Math.atan2(dir.x, dir.z);
   w.emit('swung', { who });
   const top = s.load.at(-1);
   if (top) {
-    const v = 11 / (1 + top.body!.mass / 26);
+    // How far depends on who throws and what it weighs. The living jump as you let go, so they fly higher.
+    const v = 11 / (1 + (top.body!.mass / 26) * (60 / b.mass) * (top.walker ? 0.5 : 1)),
+      up = top.walker ? 7.5 : 3.2;
     drop(
       w,
       top,
-      new Vector3(b.pos.x + dir.x * 0.75, b.pos.y + 0.55, b.pos.z + dir.z * 0.75),
-      new Vector3(b.vel.x + dir.x * v, 3.2, b.vel.z + dir.z * v),
+      new Vector3(
+        b.pos.x + dir.x * 0.75,
+        b.pos.y + (top.walker ? b.half.y + top.body!.half.y + 0.2 : 0.55),
+        b.pos.z + dir.z * 0.75,
+      ),
+      new Vector3(b.vel.x + dir.x * v, up, b.vel.z + dir.z * v),
     );
     top.item!.thrown = { by: who, t: w.t };
     top.item!.last = who;
+    if (top.walker) {
+      top.walker.yaw = s.yaw;
+      top.walker.t = 0;
+      top.walker.jumped = w.t;
+    }
     s.lean.x -= dir.x * top.body!.mass * 0.008;
     s.lean.z -= dir.z * top.body!.mass * 0.008;
     return;
@@ -181,7 +196,7 @@ export function shove(w: World, who: Entity, dir: P2 = facing(who)) {
       flat(e.body.pos, m) < reach * 0.6 + e.body.half.x &&
       Math.abs(e.body.pos.y - b.pos.y) < 1.2
     ) {
-      if (e.mind && e.item) {
+      if (e.mind && !e.walker) {
         open(w, e, who);
         continue;
       }

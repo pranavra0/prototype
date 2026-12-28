@@ -3,7 +3,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { clamp, lerp } from '../math';
 import type { P2 } from './parts';
-import { type Place, placesNear } from './places';
+import { gate, type Place, placesNear } from './places';
 
 export const CELL = 2,
   N = 24,
@@ -60,6 +60,7 @@ export class Land {
   gone = new Set<string>();
   version = 0; // trees that are no longer standing
   places = new Map<number, Place | null>();
+  horizon: Place | null = null;
   private heights = new Map<number, number>();
   private fixed: RAPIER.RigidBody;
   constructor(
@@ -70,6 +71,7 @@ export class Land {
     public walls: Box[] = [],
   ) {
     this.fixed = phys.createRigidBody(R.RigidBodyDesc.fixed());
+    if (!plain) this.horizon = gate(this);
   }
 
   /** 0..1, always the same for the same numbers. */
@@ -96,7 +98,7 @@ export class Land {
   raw(x: number, z: number) {
     const hills = (this.noise(x / 130, z / 130, 1) * 0.7 + this.noise(x / 48, z / 48, 2) * 0.3) * 30;
     const range = (1 - Math.abs(this.noise(x / 380, z / 380, 3) * 2 - 1)) ** 4 * 60 * smooth(60, 220, Math.hypot(x, z));
-    const h = hills + range,
+    const h = hills + range + 24 * (1 - smooth(18, 120, Math.hypot(x, z))), // you start on top of something
       step = 5,
       f = h / step - Math.floor(h / step);
     const shelf = (Math.floor(h / step) + smooth(0.38, 0.62, f)) * step;

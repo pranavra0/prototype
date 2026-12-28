@@ -35,12 +35,14 @@ export function thoughts(w: World) {
               : s.acting
                 ? s.acting.id
                 : (e.agent?.task?.say ?? 'thinking');
+    const bond = Math.round((e.agent?.bond.get(w.me.id) ?? 0) * 100);
     const cross = [...s.mood]
       .filter(([id, k]) => k > 0.3 && w.entities.has(id))
       .map(([id]) => w.entities.get(id)!.name);
     label({ x: p.x, y: p.y + e.body!.half.y + 0.5, z: p.z }, [
       `${e.name}: ${now}`,
       ...(e.agent?.options.slice(0, 3).map(o => `${o.score.toFixed(2)}  ${o.say}`) ?? []),
+      ...(e.agent ? [`likes you ${bond}%${e.agent.boss === w.me ? ', with you' : ''}`] : []),
       ...(cross.length ? ['cross with ' + cross.join(', ')] : []),
     ]);
   }

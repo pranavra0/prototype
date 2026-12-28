@@ -8,6 +8,14 @@ import type { Water } from './water';
 import type { Land } from './land';
 import type { Nav } from './nav';
 
+/** Fires close together, seen from far away as one. */
+export interface Camp {
+  p: P2;
+  size: number;
+  seen: number; // metres it is noticed from
+  by: Entity | null; // whose fire it is
+}
+
 export class World {
   t = 0;
   clock = 0.04; // share of the day gone. 0 is dawn
@@ -19,8 +27,10 @@ export class World {
   water!: Water;
   still = false; // nav: only where there are walls to plan round. still: the clock is stopped
   me!: Entity;
-  van!: Entity;
+  van: Entity | null = null; // the one you last drove
   noises: { p: P2; r: number; by: Entity | null; t: number }[] = [];
+  camps: Camp[] = [];
+  din = { p: { x: 0, z: 0 }, t: -99 }; // the last really loud thing
   found = new Set<string>();
   spawned = new Set<string>();
   shaken = new Map<string, number>();
@@ -78,6 +88,7 @@ export class World {
   }
   /** Anyone near enough to hear this may come and look. Sound carries further at night. */
   noise(p: P2, r: number, by: Entity | null) {
+    if (r >= 40) this.din = { p: { x: p.x, z: p.z }, t: this.t };
     this.noises.push({ p: { x: p.x, z: p.z }, r: r * (this.night ? 1.35 : 1), by, t: this.t });
   }
 }
@@ -105,5 +116,8 @@ export const facing = (e: Entity): P2 => ({ x: Math.sin(e.walker!.yaw), z: Math.
 
 /** 0 upright, PI/2 on its side. */
 export const tilt = (e: Entity) => Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (e.body!.q.x ** 2 + e.body!.q.z ** 2))));
+
+/** Whoever is up on someone's head, or in the back of something. */
+export const carriedBy = (e: Entity) => (e.walker ? (e.item?.in ?? null) : null);
 
 export const loadOf = (e: Entity) => e.walker!.load.reduce((n, i) => n + i.body!.mass, 0);

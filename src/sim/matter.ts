@@ -2,10 +2,10 @@
 import type { Look, Matter, Stuff } from './parts';
 
 export const MATTER: Partial<Record<Look, Matter>> & { tree: Matter } = {
-  wood: { catches: 0.9, lasts: 75, size: 1, slow: 3 },
-  crate: { catches: 0.9, lasts: 14, size: 1.3, slow: 4 },
-  fuel: { catches: 0.8, lasts: 1.4, size: 1.2, slow: 4 }, // and then it goes off
-  food: { catches: 99, lasts: 0, size: 0, slow: 1.5 }, // cooks instead
+  wood: { catches: 0.9, lasts: 75, size: 1, slow: 3, kindling: true },
+  crate: { catches: 0.9, lasts: 14, size: 1.3, slow: 4, holds: true },
+  fuel: { catches: 0.8, lasts: 1.4, size: 1.2, slow: 4, fuels: true }, // and then it goes off
+  food: { catches: 99, lasts: 0, size: 0, slow: 1.5, edible: true }, // cooks instead
   bucket: { catches: 99, lasts: 0, size: 0, slow: 3 },
   mop: { catches: 0.9, lasts: 30, size: 0.8, slow: 3 },
   cart: { catches: 1, lasts: 25, size: 1.5, slow: 5 },

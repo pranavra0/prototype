@@ -111,6 +111,32 @@ function make(land: Land, big: boolean, i: number, k: number): Place | null {
   return P(kind, kind === 'lair' ? 9 : 7);
 }
 
+/** The thing on the horizon. How far it is, and what it is, is not settled: this is something enormous to walk towards. */
+export function gate(land: Land): Place {
+  const a = land.hash(1, 2, 400) * 6.283,
+    x = Math.sin(a) * 2600,
+    z = Math.cos(a) * 2600,
+    y = land.raw(x, z),
+    side = { x: Math.cos(a), z: -Math.sin(a) }; // facing you
+  const box = (off: number, from: number, h: number, w: number, d: number, color: string): Box => ({
+    x: x + side.x * off,
+    y: y + from + h / 2,
+    z: z + side.z * off,
+    w,
+    h,
+    d,
+    yaw: a,
+    color,
+  });
+  const boxes = [
+    box(-90, -60, 520, 34, 34, GREY),
+    box(90, -60, 430, 34, 34, GREY),
+    box(0, 380, 40, 300, 44, DARK),
+    box(-90, 460, 60, 20, 20, DARK),
+  ];
+  return { id: 'gate', kind: 'gate', big: true, x, z, y, r: 24, boxes };
+}
+
 export function placesNear(land: Land, x: number, z: number, range: number, which: 'all' | 'big' = 'all'): Place[] {
   const out: Place[] = [];
   if (land.plain) return out;
@@ -124,5 +150,7 @@ export function placesNear(land: Land, x: number, z: number, range: number, whic
         if (p && Math.hypot(p.x - x, p.z - z) < range) out.push(p);
       }
   }
+  const far = land.horizon;
+  if (far && Math.hypot(far.x - x, far.z - z) < range) out.push(far);
   return out;
 }

@@ -215,10 +215,11 @@ if (mine()) {
   const b = me.walker.strength;
   ok('fire warms you and the night does not', a > 0.55 && b < a, `${a.toFixed(2)}, ${b.toFixed(2)}`);
   me.walker.strength = 0.001;
+  const was = me.body.pos.clone();
   s.step(600);
   ok(
-    'passing out ends in the morning by the van',
-    !w.night && w.days === 2 && L.flat(me.body.pos, w.van.body.pos) < 5 && me.walker.strength > 0.4,
+    'passing out ends in the morning, not far off',
+    !w.night && w.days === 2 && L.flat(me.body.pos, was) < 30 && me.walker.strength > 0.4,
   );
 }
 if (mine()) {
@@ -301,7 +302,7 @@ if (mine()) {
       c.stuff.catches = 99;
     }
     s.step(20 * 120);
-    return L.flat(c.body.pos, g.mind.home) < 4;
+    return L.flat(c.body.pos, g.agent.home) < 4;
   };
   ok('goblins take things home', go(false));
   ok('but not from beside a fire', !go(true));
@@ -700,6 +701,148 @@ if (mine()) {
       }
     });
   ok('slip on a puddle and whoever spilled it gets the blame', blamed);
+}
+// ---------- company ----------
+const plain = { obey: 0.8, haste: 0.4, care: 0.4, shy: 0, grab: 0 };
+/** Someone new, as unremarkable as possible. */
+const newcomer = (w, p, size = 1, temper = {}) => {
+  const e = L.stranger(w, p, p, size);
+  Object.assign(e.walker.temper, plain, temper);
+  e.agent.fears = e.agent.likes = null;
+  return e;
+};
+const friend = (w, p, size, temper) => {
+  const e = newcomer(w, p, size, temper);
+  L.warmTo(w, e, w.me, 1);
+  L.call(w, w.me);
+  return e;
+};
+if (mine()) {
+  // fire is a signal
+  const go = logs => {
+    const s = flat(30),
+      { w, me } = s;
+    w.clock = 0.66;
+    w.nextVisitor = 1e9;
+    for (let i = 0; i < logs; i++) {
+      const l = L.wood(w, { x: (i % 3) * 0.9, z: 1.4 + Math.floor(i / 3) * 0.6 });
+      l.item.last = me;
+      L.light(w, l);
+      l.stuff.left = 999;
+    }
+    const e = newcomer(w, { x: 40, z: 0 });
+    s.step(28 * 120);
+    return [L.flat(e.body.pos, me.body.pos), e, s];
+  };
+  const [near, e, s] = go(6),
+    [far] = go(1);
+  ok('a big fire is noticed from far off, a small one is not', near < 9 && far > 15, `${f1(near)} m, ${f1(far)} m`);
+  s.step(45 * 120);
+  ok('and sitting at your fire makes them like you', L.trusts(e, s.me), f1(L.likes(e, s.me)));
+  L.call(s.w, s.me);
+  ok('then they come when called', e.agent.boss === s.me);
+}
+if (mine()) {
+  const s = flat(31),
+    { w, me } = s,
+    e = newcomer(w, { x: 0, z: 1.1 });
+  L.call(w, me);
+  ok('a stranger does not come just because you shout', !e.agent.boss);
+  loads(w, 1, 'food');
+  s.step(5);
+  ok('food can be given', F(w)?.id === 'give', F(w)?.label);
+  go1(w, F(w));
+  s.step(60);
+  ok('and wins them over', L.trusts(e, me) && me.walker.load.length === 0);
+}
+if (mine()) {
+  // send
+  const s = flat(32),
+    { w, me } = s,
+    e = friend(w, { x: 1, z: 1 }),
+    c = L.crate(w, { x: 0, z: 14 });
+  L.send(w, me, e, { target: c, tree: null, point: c.body.pos });
+  s.step(26 * 120);
+  ok(
+    'sent to a crate, they bring it',
+    L.flat(c.body.pos, me.body.pos) < 5 && !c.item.in,
+    f1(L.flat(c.body.pos, me.body.pos)),
+  );
+  const t = w.land.chunkAt({ x: 1, z: 1 });
+  t.boxes.push(...L.tree(10, 0, 8, 4));
+  L.send(w, me, e, { target: null, tree: t.boxes.at(-1).tree, point: { x: 10, z: 8 } });
+  s.step(95 * 120);
+  const logs = w.with('item').filter(i => i.item.kind === 'wood' && L.flat(i.body.pos, me.body.pos) < 6).length;
+  ok('sent to a tree, they knock it down and bring the wood', logs === 3, `${logs} logs`);
+}
+if (mine()) {
+  const wait = obey => {
+    const s = flat(33),
+      { w, me } = s,
+      e = friend(w, { x: 1, z: 1 }, 1, { obey });
+    L.send(w, me, e, { target: null, tree: null, point: { x: 0, z: 12 } });
+    s.step(20 * 120);
+    const there = L.flat(e.body.pos, { x: 0, z: 12 }) < 1;
+    s.step(70 * 120);
+    return [there, L.flat(e.body.pos, { x: 0, z: 12 }) < 1];
+  };
+  const good = wait(1),
+    bad = wait(0);
+  ok(
+    'sent to a spot, they stay there, some longer than others',
+    good[0] && good[1] && bad[0] && !bad[1],
+    `${good} ${bad}`,
+  );
+}
+if (mine()) {
+  // picking up and throwing the living
+  const s = flat(34),
+    { w, me } = s,
+    big = newcomer(w, { x: 0, z: 1.1 }, 1.3);
+  ok('someone heavy cannot be picked up', L.blocked(w, me, 'pickup', big) === 'too heavy');
+  put(w, big, 20, 0);
+  const e = friend(w, { x: 0, z: 1 }, 0.6),
+    c = L.crate(w, { x: 0, z: 9 });
+  c.stuff.holds = false;
+  put(w, c, 0, 7.5);
+  ok('someone small can', L.start(w, me, 'pickup', e) === null && e.item.in === me);
+  s.step(60);
+  ok('and sits on your head', e.body.pos.y > me.body.pos.y + 0.6);
+  L.shove(w, me, { x: 0, z: 1 });
+  let top = 0;
+  for (let i = 0; i < 200; i++) {
+    s.step(1);
+    top = Math.max(top, e.body.pos.y);
+  }
+  ok('thrown, they clear a wall', top > 2 && e.body.pos.z > 4, `${f1(top)} m up, ${f1(e.body.pos.z)} m far`);
+  ok(
+    'and start on what they land by',
+    e.agent.order?.target === c || c.item.in === e,
+    String(e.agent.order?.target?.name),
+  );
+  const v = newcomer(w, { x: me.body.pos.x, z: me.body.pos.z + 1 }, 0.6);
+  let cross = 0;
+  L.take(w, me, v);
+  for (let i = 0; i < 30; i++) {
+    s.step(60);
+    cross = Math.max(cross, v.walker.mood.get(me.id) ?? 0);
+  }
+  ok('a stranger does not put up with it', !v.item.in && cross > 0.2, f1(cross));
+}
+if (mine()) {
+  // and it can happen to you
+  const s = flat(35),
+    { w, me } = s,
+    e = newcomer(w, { x: 0, z: 2 }, 1.7, { haste: 1 });
+  let thrown = false;
+  L.grudge(w, e, me, 1.5, 'nothing');
+  for (let i = 0; i < 20 && !thrown; i++) {
+    s.step(60);
+    thrown = me.item.thrown?.by === e || !!me.item.in;
+  }
+  ok('someone big can pick you up', thrown);
+  s.step(3 * 120);
+  ok('and lets go of you in the end', !me.item.in);
 }
 // ---------- nothing is left holding what no longer exists ----------
 if (mine()) {

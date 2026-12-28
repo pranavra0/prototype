@@ -4,20 +4,24 @@ import { shove } from './harm';
 import { rnd } from '../math';
 import type { Acting, ActionId, Entity, P2, Wish } from './parts';
 import { type World, at, flat, speed, local, loadOf } from './world';
-import { inHands, nearestHitch } from './hands';
+import { drop, footloose, inHands, nearestHitch, wriggle } from './hands';
+import { trusts, warmTo } from './bonds';
+import { grudge } from './grudges';
+import { send } from './orders';
 import { go } from './steering';
-import { SIGHT, type Me, place, taken } from './planning';
+import { type Me, place, taken } from './planning';
 import { options } from './wants';
 import { ACTIONS, reachOf, start, interrupt } from './actions';
 
 export function look(w: World, me: Me) {
   const { seen } = me.agent,
     p = me.body.pos;
-  for (const [id, s] of seen) if (s.e.dead || (flat(p, s) < SIGHT * 0.8 && flat(at(s.e), s) > 0.5)) seen.delete(id); // looked, and it is not there
+  for (const [id, s] of seen)
+    if (s.e.dead || (flat(p, s) < me.agent.sight * 0.8 && flat(at(s.e), s) > 0.5)) seen.delete(id); // looked, and it is not there
   for (const e of w.entities.values())
-    if (e !== me && !e.asleep && (e.item || e.cart || e.van || e.wet || e.stuff?.burning)) {
+    if (e !== me && !e.asleep && ((e.item && !e.walker) || e.cart || e.van || e.wet || e.stuff?.burning)) {
       const q = at(e);
-      if (flat(p, q) < SIGHT) seen.set(e.id, { e, x: q.x, z: q.z });
+      if (flat(p, q) < me.agent.sight) seen.set(e.id, { e, x: q.x, z: q.z });
     }
 }
 
@@ -37,7 +41,7 @@ function think(w: World, me: Me) {
     else return;
   }
   if (!best || !was || was.id !== best.id || was.target !== best.target) {
-    s.legs.pathAt = 0;
+    s.legs.pathAt = s.legs.round = 0;
     s.legs.still = 0;
   }
   A.task = best;
@@ -79,11 +83,16 @@ export function people(w: World, dt: number) {
     i.face = null;
     i.jump = i.careful = false;
     cool(me, dt);
+    if (e.item?.in) {
+      upThere(w, me, e.item.in, dt);
+      continue;
+    }
     if (s.state !== 'up') {
       A.task = null;
       A.next = w.t + 0.25;
       continue;
     }
+    if (e.item?.thrown && s.grounded && s.t > 0.3) landed(w, me, e.item.thrown.by);
     if (me.stuff!.burning) {
       panic(w, me);
       continue;
@@ -103,6 +112,47 @@ export function people(w: World, dt: number) {
     if (A.task?.target?.dead) A.next = 0;
     else if (A.task) pursue(w, me, A.task);
   }
+}
+/** On somebody's head, or riding in the back. Friends put up with it. Others wriggle until they are loose. */
+function upThere(w: World, me: Me, by: Entity, dt: number) {
+  const A = me.agent,
+    s = me.walker;
+  A.task = null;
+  if (s.out > 0) {
+    s.out -= dt;
+    s.strength = Math.max(s.strength, 0.35 * s.whole);
+    if (s.out <= 0) footloose(me);
+    return;
+  }
+  if (w.t < A.next) return;
+  A.next = w.t + rnd(0.5, 1.1);
+  if (by.walker && !trusts(me, by)) {
+    grudge(w, me, by, 0.25, 'carrying them off');
+    wriggle(w, me);
+  } else if (by.bed && speed(by) < 1 && !(A.boss?.inside === by)) drop(w, me, local(by, by.body!.half.x + 0.6, 0.6, 0));
+}
+/** Down again. They get on with whatever is there, if they are on speaking terms with whoever threw them. */
+function landed(w: World, me: Me, by: Entity) {
+  const { care, haste } = me.walker.temper,
+    p = me.body.pos;
+  me.item!.thrown = null;
+  if (!trusts(me, by)) {
+    grudge(w, me, by, 0.3 + care * 0.5, 'throwing them');
+    return;
+  }
+  if (haste > care) w.emit('pleased', { who: me }); // again!
+  warmTo(w, me, by, haste * 0.04 - care * 0.06);
+  if (me.agent.boss !== by) return;
+  let target: Entity | null = null,
+    best = 2.6;
+  for (const e of w.with('body')) {
+    const d = flat(e.body.pos, p);
+    if (e === me || e === by || e.item?.in || e.inside || e.agent?.boss === by || d >= best) continue;
+    best = d;
+    target = e;
+  }
+  const tree = target ? null : (w.land.boxesNear(p, 1.8).find(b => b.tree) ?? null);
+  send(w, by, me, { target, tree: tree?.tree ?? null, point: tree ?? { x: p.x, z: p.z } });
 }
 /** Nobody stays cross for ever. */
 function cool(me: Me, dt: number) {
@@ -143,9 +193,24 @@ function keepAtIt(me: Me, act: Acting) {
 function pursue(w: World, me: Me, task: Wish) {
   const { id, target, point } = task;
   if (id === 'shove' && target) hitBack(w, me, target);
+  else if (id === 'shove' && point) chop(w, me, point);
   else if (id && id !== 'shove' && target) work(w, me, task, id, target);
-  else if (point && go(w, me, point, task.run ? 1 : 0, 0.7, () => costs(w, me, null)) && target)
+  else if (
+    point &&
+    go(w, me, point, task.run ? 1 : 0, task.key === 'stay' ? 0.3 : 0.7, () => costs(w, me, null)) &&
+    target
+  )
     me.walker.want.face = at(target);
+}
+function chop(w: World, me: Me, point: P2) {
+  const p = me.body.pos,
+    d = flat(p, point);
+  if (d > me.body.half.x + 0.75) {
+    go(w, me, point, me.walker.temper.haste, 0.3, () => costs(w, me, null));
+    return;
+  }
+  me.walker.want.face = point;
+  shove(w, me, { x: (point.x - p.x) / (d || 1), z: (point.z - p.z) / (d || 1) });
 }
 function hitBack(w: World, me: Me, target: Entity) {
   const A = me.agent,
@@ -153,6 +218,10 @@ function hitBack(w: World, me: Me, target: Entity) {
     p = me.body.pos,
     q = at(target),
     d = flat(p, q);
+  if (target === inHands(me)) {
+    shove(w, me); // over there with you
+    return;
+  }
   const throwing = s.load.length > 0 && d < 5 && !s.load.at(-1)!.pail;
   if (d >= me.body.half.x + (target.body?.half.x ?? 0) + 0.65 && !throwing) {
     go(w, me, q, 0.8, 0.5, () => costs(w, me, target));

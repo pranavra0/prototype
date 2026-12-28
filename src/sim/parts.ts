@@ -21,10 +21,11 @@ export interface Body {
   jolt: Vector3; // the difference: a knock from outside
 }
 
-export type ItemKind = 'wood' | 'fuel' | 'food' | 'crate' | 'bucket' | 'mop';
+export type ItemKind = 'wood' | 'fuel' | 'food' | 'crate' | 'bucket' | 'mop' | 'living';
 
 /** Which model it is drawn with, and which line of MATTER it follows. */
-export type Look = ItemKind | MonsterKind | 'person' | 'van' | 'cart' | 'blaze' | 'trunk' | 'wet' | 'zone';
+export type Look =
+  Exclude<ItemKind, 'living'> | MonsterKind | 'person' | 'goblin' | 'van' | 'cart' | 'blaze' | 'trunk' | 'wet' | 'zone';
 
 export type ActionId =
   | 'pickup'
@@ -42,7 +43,8 @@ export type ActionId =
   | 'light'
   | 'eat'
   | 'refuel'
-  | 'open';
+  | 'open'
+  | 'give';
 
 export interface Item {
   kind: ItemKind;
@@ -66,6 +68,9 @@ export interface Temper {
   tidy: number;
   care: number;
   haste: number;
+  obey: number; // how well they take orders
+  grab: number; // how much they want what is not theirs
+  shy: number; // how much they keep away from strangers
 }
 
 export interface Walker {
@@ -98,7 +103,18 @@ export interface Walker {
   acting: Acting | null; // carry: how many things at once
   temper: Temper;
   mood: Map<number, number>; // mood: how cross they are with whom, by id
-  legs: { x: number; z: number; next: number; still: number; path: P2[]; pathAt: number };
+  chill: number; // how much the cold gets to them
+  legs: {
+    x: number;
+    z: number;
+    next: number;
+    still: number;
+    path: P2[];
+    pathAt: number;
+    close: number;
+    since: number;
+    round: number;
+  };
   strength: number;
   whole: number;
   out: number; // out: seconds left of being knocked out
@@ -122,6 +138,10 @@ export interface Matter {
   size: number;
   slow: number;
   machine?: boolean; // water shorts it, and too much heat ruins it
+  kindling?: boolean; // can be lit by hand, and is meant to burn
+  edible?: boolean;
+  fuels?: boolean; // runs a vehicle, and goes off when it has burned
+  holds?: boolean; // breaks open, and something falls out
 } // catches: heat it takes. lasts: seconds it burns. size: how big a fire it makes. slow: seconds to warm through
 
 export interface Stuff extends Matter {
@@ -147,7 +167,7 @@ interface Seen {
 /** Something a person could do next. 'shove' is not an action on a thing, it is what fists are for. */
 export interface Wish {
   key: string; // what it is for, so they can tell whether they are still doing the same thing
-  id: ActionId | 'shove' | null; // null: just go there
+  id: ActionId | 'shove' | null; // null: just go there. A shove without a target is at the point
   target: Entity | null;
   point: P2 | null;
   score: number;
@@ -165,11 +185,29 @@ export interface Agent {
   even: number; // just hit someone who had it coming
   home: P2;
   dir: P2;
+  sight: number; // metres
+  bond: Map<number, number>; // how much they like whom, by id. 0 a stranger, 1 a friend
+  boss: Entity | null; // who they go along with
+  order: Order | null;
+  likes: ItemKind | null;
+  fears: Fear | null;
 }
 
-export type MonsterKind = 'guard' | 'brute' | 'goblin' | 'mimic';
+export type Fear = 'fire' | 'dark' | 'noise';
 
-export type MonsterState = 'round' | 'look' | 'hunt' | 'idle' | 'roar' | 'charge' | 'dizzy' | 'flee' | 'crate';
+/** What someone was sent to do. The target decides the job. Only a point: go there and stay. */
+export interface Order {
+  target: Entity | null;
+  tree: string | null;
+  point: P2;
+  since: number;
+  stuck: number; // seconds without knowing how
+  had: boolean; // they have had hold of it
+}
+
+export type MonsterKind = 'guard' | 'brute' | 'mimic';
+
+export type MonsterState = 'round' | 'look' | 'hunt' | 'idle' | 'roar' | 'charge' | 'dizzy' | 'crate';
 
 export interface Mind {
   kind: MonsterKind;
@@ -178,7 +216,6 @@ export interface Mind {
   until: number;
   goal: P2 | null;
   foe: Entity | null;
-  prey: Entity | null;
   alarm: number; // 0 calm, 1 certain
   seenAt: number;
   last: P2; // where the foe was last seen
@@ -253,6 +290,12 @@ export interface Events {
   lost: { item: Entity };
   found: { name: string };
   say: { text: string };
+  won: { who: Entity; to: Entity }; // they would come along if asked
+  joined: { who: Entity; to: Entity };
+  parted: { who: Entity; from: Entity; why: string };
+  called: { who: Entity; all: boolean };
+  sent: { who: Entity; by: Entity };
+  baffled: { who: Entity };
   passedOut: Record<string, never>;
 }
 

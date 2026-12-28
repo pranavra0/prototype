@@ -2,6 +2,7 @@
 import { rnd, angleDiff } from '../math';
 import type { P2, Entity } from './parts';
 import { type World, flat, speed } from './world';
+import { route } from './route';
 
 /** Heads for a point, round walls and away from drops. */
 export function go(w: World, me: Entity, to: P2, hurry: number, near = 0.5, mind?: () => Float32Array | null) {
@@ -43,8 +44,14 @@ export function go(w: World, me: Entity, to: P2, hurry: number, near = 0.5, mind
   }
   if (w.t >= m.next) {
     m.next = w.t + rnd(0.18, 0.28);
-    const straight = Math.atan2(to.x - b.pos.x, to.z - b.pos.z),
+    const via = wayRound(w, me, to, d),
+      straight = Math.atan2(via.x - b.pos.x, via.z - b.pos.z),
       was = Math.atan2(m.x, m.z);
+    const lying = w
+      .with('item')
+      .filter(
+        o => !o.item.in && !o.walker && o.body!.mass > 6 && flat(o.body!.pos, b.pos) < 2.5 && flat(o.body!.pos, to) > 1,
+      );
     let best = straight,
       score = 1e9;
     if (speed(me) < 0.4) m.still += 0.23;
@@ -55,11 +62,18 @@ export function go(w: World, me: Entity, to: P2, hurry: number, near = 0.5, mind
         z = Math.cos(a),
         far = Math.min(3, d);
       let c = Math.abs(o) + Math.abs(angleDiff(was, a)) * 0.25;
+      for (const l of lying) {
+        const dx = l.body!.pos.x - b.pos.x,
+          dz = l.body!.pos.z - b.pos.z,
+          on = dx * x + dz * z;
+        if (on > 0 && on < far && Math.abs(dx * z - dz * x) < b.half.x + l.body!.half.x + 0.15) c += 1.5; // round it, not through it
+      }
       for (const k of [0.5, 1]) {
         const s = w.land.surface(b.pos.x + x * far * k, b.pos.z + z * far * k);
-        if (s.n.y < 0.74) c += 2.5;
+        if (s.n.y < 0.74 && via === to) c += 2.5; // a route has already seen to that
       }
-      if (w.phys.castRay(new w.R.Ray(b.pos, { x, y: 0.05, z }), far + b.half.x, true, w.R.QueryFilterFlags.ONLY_FIXED))
+      const up = (w.land.y(b.pos.x + x * far, b.pos.z + z * far) - w.land.y(b.pos.x, b.pos.z) + 0.25) / far; // along the ground, or a hill looks like a wall
+      if (w.phys.castRay(new w.R.Ray(b.pos, { x, y: up, z }), far + b.half.x, true, w.R.QueryFilterFlags.ONLY_FIXED))
         c += 2;
       if (c < score) {
         score = c;
@@ -71,9 +85,33 @@ export function go(w: World, me: Entity, to: P2, hurry: number, near = 0.5, mind
   }
   i.x = m.x;
   i.z = m.z;
-  i.hurry = hurry;
+  const steep = w.land.surface(b.pos.x + m.x * 0.8, b.pos.z + m.z * 0.8).n.y < 0.84;
+  i.hurry = steep ? 0 : hurry;
+  i.careful ||= steep && me.walker!.temper.care > 0.25; // the rest find out
   keepRight(w, me);
   return false;
+}
+
+/** No closer for a while: something is in the way. Look for the way round it, and follow that for a time. */
+function wayRound(w: World, me: Entity, to: P2, d: number): P2 {
+  const m = me.walker!.legs,
+    p = me.body!.pos;
+  if (w.t < m.round) {
+    while (m.path.length && flat(p, m.path[0]) < 1.6) m.path.shift();
+    if (m.path.length) return m.path[0];
+    m.round = 0;
+    m.close = d;
+    m.since = w.t;
+  }
+  if (d < m.close - 1 || d > m.close + 25 || w.t - m.since > 20) {
+    m.close = d;
+    m.since = w.t; // when they were last getting somewhere
+  } else if (w.t - m.since > 2.5 && d > 4) {
+    m.path = route(w.land, p, to);
+    m.round = m.path.length ? w.t + 25 : 0;
+    m.since = w.t + rnd(0, 1.5); // not everybody at once
+  }
+  return to;
 }
 
 /** Go round people rather than through them. */

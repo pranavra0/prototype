@@ -4,6 +4,7 @@ const [seed = 1, min = 9] = process.argv.slice(2).map(Number),
   L = await open(),
   { w, me, step } = L.world(seed, 'outside'),
   n = {},
+  _ = (w.van ??= L.van(w, { x: 4, z: 3 }, 0.5)),
   t0 = performance.now();
 let when = '',
   over = 0,

@@ -40,7 +40,7 @@ interface Stride {
 
 export function walking(w: World, dt: number) {
   for (const e of w.with('walker')) {
-    if (e.inside) continue;
+    if (e.inside || e.item?.in) continue;
     e.walker.t += dt;
     const step = footing(w, e);
     if (e.walker.state !== 'up') e.walker.bob = 0;
@@ -112,7 +112,7 @@ function lie(e: With<'walker'>, dt: number) {
   s.accel.x = s.accel.z = s.slip = 0;
   s.out = Math.max(0, s.out - dt);
   if (s.out > 0) {
-    s.strength = Math.max(s.strength, 0.35);
+    s.strength = Math.max(s.strength, 0.35 * s.whole);
     s.t = 0.5;
     return;
   }

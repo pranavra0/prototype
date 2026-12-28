@@ -21,6 +21,16 @@ export const RULES = {
   night: 0.64,
   dawn: 0.95, // seconds in a day, and when it gets dark and light again as shares of it
   cold: 0.0085, // strength lost per second outside at night
+  // Fire is a signal
+  glow: 27, // metres a fire of size 1 is noticed from at night. Grows with the root of the size
+  daylight: 0.5, // share of that by day
+  bright: 3.5, // size of fire that brings trouble too
+  // Company
+  trust: 0.5, // how much someone must like you to come along
+  warmth: 0.02, // liking gained per second by your fire
+  lift: 0.6, // share of their own weight anyone can pick up
+  parted: 70, // metres before a follower loses you
+  patience: 40, // seconds the least obedient will stand where they were put
   heatContact: 0.02, // small gaps allowed at touching surfaces
   // Van
   hover: 1.3,

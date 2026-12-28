@@ -1,5 +1,5 @@
 // Draws the simulation: boxes, a grid on the ground, nothing else. It reads and never changes.
-import { burst, daylight, focus, mat, scene, THREE } from './engine';
+import { burst, camera, daylight, focus, mat, scene, THREE } from './engine';
 import { cube, WATER, type Model } from './blocks';
 import { Flames } from './flames';
 import { dark, MODELS } from './models';
@@ -40,6 +40,7 @@ export class View {
   );
   private version = 0;
   private far: THREE.Mesh;
+  private horizon: THREE.Group | null = null;
   private farAt = { x: 1e9, z: 1e9, n: 0 };
   private k = 1;
   private clock = 0;
@@ -250,6 +251,33 @@ export class View {
       this.landmarks(p.x, p.z);
     }
   }
+  /** Too far to draw where it is, so it is drawn nearer and smaller, which looks the same. */
+  private beyond() {
+    const far = this.w.land.horizon;
+    if (!far) return;
+    if (!this.horizon) {
+      const g = (this.horizon = new THREE.Group()),
+        haze = new THREE.MeshBasicMaterial({ fog: false });
+      for (const b of far.boxes) {
+        const m = new THREE.Mesh(cube, haze);
+        m.position.set(b.x - far.x, b.y - far.y, b.z - far.z);
+        m.quaternion.copy(yawQ(b.yaw));
+        m.scale.set(b.w, b.h, b.d);
+        g.add(m);
+      }
+      g.userData.haze = haze;
+      scene.add(g);
+    }
+    const p = camera.position,
+      d = Math.hypot(far.x - p.x, far.z - p.z),
+      k = Math.min(1, 1250 / d);
+    this.horizon.visible = d > FAR * 0.9;
+    this.horizon.position.set(p.x + (far.x - p.x) * k, p.y + (far.y - p.y) * k, p.z + (far.z - p.z) * k);
+    this.horizon.scale.setScalar(k);
+    (this.horizon.userData.haze as THREE.MeshBasicMaterial).color
+      .copy(scene.background as THREE.Color)
+      .multiplyScalar(0.8);
+  }
   private high = new Map<string, number>();
   private height(x: number, z: number) {
     const k = x + ',' + z;
@@ -302,6 +330,7 @@ export class View {
     const k = (this.k = 1 - (w.t - this.clock) * 120);
     this.terrain();
     daylight(dark(w));
+    this.beyond();
     focus.y = at(w.me).y;
     for (const [id, m] of this.marks) m.material = mat(w.found.has(id) ? '#6f767e' : '#ff8a2a');
     for (const [id, { look, model }] of this.models)

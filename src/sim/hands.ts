@@ -2,7 +2,11 @@
 import { Vector3 } from 'three';
 import { rnd } from '../math';
 import type { Entity } from './parts';
+import { RULES } from './rules';
 import { flat, local, type World } from './world';
+
+/** Anyone can pick up what is light enough for them. Whether it is alive does not come into it. */
+export const canLift = (who: Entity, t: Entity) => t.body!.mass <= who.body!.mass * RULES.lift;
 
 export const inHands = (who: Entity) => who.walker!.load.at(-1) ?? who.walker!.towing;
 
@@ -11,6 +15,7 @@ export function take(w: World, who: Entity, item: Entity) {
   item.item!.in = who;
   item.item!.last = who;
   item.item!.thrown = null;
+  if (item.walker) limp(item);
   who.walker!.load.push(item);
   item.body!.rb.setEnabled(false);
   w.emit('taken', { item, by: who });
@@ -42,6 +47,7 @@ export function stow(v: Entity, item: Entity) {
   item.item!.in = v;
   item.item!.slot = n;
   item.item!.thrown = null;
+  if (item.walker) limp(item);
   item.body!.rb.setEnabled(false);
   return true;
 }
@@ -50,6 +56,36 @@ export function nearestHitch(who: Entity, t: Entity) {
   return [...t.cart!.hitches].sort(
     (a, b) => flat(local(t, a.x, a.y, a.z), who.body!.pos) - flat(local(t, b.x, b.y, b.z), who.body!.pos),
   )[0];
+}
+
+/** Swept off their feet: whatever they were doing is over. */
+function limp(e: Entity) {
+  const s = e.walker!;
+  if (s.towing) letGo(s.towing);
+  s.acting = null;
+  s.grounded = false;
+  s.lean.x = s.lean.z = 0;
+  if (s.out <= 0) footloose(e);
+}
+
+/** Kicking about on someone's head throws them off balance, and sooner or later one of the two goes down. */
+export function wriggle(w: World, e: Entity) {
+  const by = e.item!.in!,
+    s = by.walker!,
+    k = Math.min(0.9, (e.body!.mass / by.body!.mass) * 1.6),
+    a = rnd(0, 6.28);
+  s.lean.x += Math.sin(a) * k;
+  s.lean.z += Math.cos(a) * k;
+  w.emit('kicked', { who: e });
+  if (rnd(0, 1) < 0.18) drop(w, e, undefined, new Vector3(Math.sin(a) * 2.5, 3, Math.cos(a) * 2.5));
+}
+
+/** Back in charge of their own legs, wherever they are. */
+export function footloose(e: Entity) {
+  e.walker!.state = 'up';
+  e.walker!.t = 0;
+  e.body!.rb.setEnabledRotations(false, false, false, true);
+  e.body!.col.setFriction(0);
 }
 
 export function letGo(cart: Entity) {

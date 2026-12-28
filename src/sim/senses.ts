@@ -8,7 +8,6 @@ import { fireNear } from './fire';
 const VIEW: Record<string, { r: number; cone: number }> = {
   guard: { r: 22, cone: 0.55 },
   brute: { r: 9, cone: 0.3 },
-  goblin: { r: 14, cone: -0.2 },
   mimic: { r: 14, cone: -1 },
 };
 
@@ -66,7 +65,7 @@ export function feelings(w: World) {
     }
     if (w.t < s.gazeUntil) continue;
     const m = e.mind,
-      o = m ? (m.foe ?? m.prey) : (s.acting?.target ?? e.agent?.task?.target);
+      o = m ? m.foe : (s.acting?.target ?? e.agent?.task?.target);
     s.gaze = o && !o.dead ? at(o).clone() : m || e.agent ? null : s.gaze;
   }
 }

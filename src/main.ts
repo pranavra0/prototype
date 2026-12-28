@@ -2,11 +2,14 @@
 import { axis, camera, captured, held, hud, pressed, RAPIER, start as launch, takeLook, THREE } from './engine';
 import { clamp, damp } from './math';
 import { ACTIONS, available, interrupt, start, type Offer } from './sim/actions';
-import { inHands, leave } from './sim/hands';
+import { crew } from './sim/bonds';
+import { inHands, leave, wriggle } from './sim/hands';
+import { aimAt, call, job, ready, send, type Aim } from './sim/orders';
 import { shove } from './sim/harm';
 import { RULES } from './sim/rules';
 import { outside, room } from './sim/scenes';
 import { update } from './sim/update';
+import type { Entity } from './sim/parts';
 import { at, flat, speed, type World } from './sim/world';
 import { label, thoughts } from './labels';
 import { View } from './view';
@@ -16,6 +19,10 @@ let w: World,
   first: Offer | null = null,
   second: Offer | null = null,
   showing = false,
+  aim: Aim | null = null,
+  next: Entity | null = null, // who would be sent there
+  calling = -1,
+  sentAt = -9,
   message = { text: '', until: 0 };
 const cam = { yaw: Math.PI, pitch: 0.3, dist: 6, arm: 6, at: new THREE.Vector3(), fresh: true };
 const say = (text: string, secs = 4) => {
@@ -30,7 +37,14 @@ function control() {
     a = axis(),
     look = { x: -Math.sin(cam.yaw), z: -Math.cos(cam.yaw) };
   first = second = null;
+  aim = next = null;
   if (w.blackout > 0) return;
+  if (me.item!.in) {
+    // on somebody's head
+    if (pressed('Space')) wriggle(w, me);
+    return;
+  }
+  company(me);
   if (me.inside) {
     const v = me.inside.van!.input;
     v.go = -a.y;
@@ -63,6 +77,39 @@ function control() {
   if (mine && pressed('KeyQ')) start(w, me, mine.cart ? 'release' : 'putdown', mine);
 }
 
+/** R calls: a tap for the one you look at, held for everybody. G sends one where you look, held sends more. */
+function company(me: Entity) {
+  const dir = camera.getWorldDirection(new THREE.Vector3());
+  if (pressed('KeyR')) calling = w.t;
+  if (calling >= 0 && (!held('KeyR') || w.t - calling > 0.3)) {
+    const all = held('KeyR'),
+      one = all ? null : (looked(dir) ?? null);
+    calling = -1;
+    call(w, me, one);
+  }
+  if (me.inside || !crew(w, me).length) return;
+  aim = aimAt(w, me, camera.position, dir);
+  next = aim && ready(w, me, aim);
+  const again = held('KeyG') && w.t - sentAt > 0.35;
+  if (aim && next && (pressed('KeyG') || again)) {
+    sentAt = w.t;
+    send(w, me, next, aim);
+  }
+}
+function looked(dir: THREE.Vector3) {
+  let best: Entity | undefined,
+    score = 0.9;
+  for (const e of w.with('agent')) {
+    const d = at(e).clone().sub(camera.position),
+      k = d.normalize().dot(dir);
+    if (k > score && flat(at(e), at(w.me)) < 24) {
+      score = k;
+      best = e;
+    }
+  }
+  return best;
+}
+
 const ball = new RAPIER.Ball(0.2),
   noTurn = { x: 0, y: 0, z: 0, w: 1 };
 function moveCamera(dt: number) {
@@ -78,16 +125,16 @@ function moveCamera(dt: number) {
     cam.yaw += Math.atan2(Math.sin(y - cam.yaw), Math.cos(y - cam.yaw)) * Math.min(1, dt * 1.2);
   }
   const p = view.at(w.me),
-    aim = new THREE.Vector3(p.x, p.y + (inside ? 1.6 : 0.8), p.z),
+    eye = new THREE.Vector3(p.x, p.y + (inside ? 1.6 : 1), p.z),
     want = cam.dist * (inside ? 1.7 : 1);
-  if (cam.fresh || cam.at.distanceTo(aim) > 15) {
-    cam.at.copy(aim);
+  if (cam.fresh || cam.at.distanceTo(eye) > 15) {
+    cam.at.copy(eye);
     cam.arm = want;
     cam.fresh = false;
   }
-  cam.at.x = damp(cam.at.x, aim.x, 18, dt);
-  cam.at.z = damp(cam.at.z, aim.z, 18, dt);
-  cam.at.y = damp(cam.at.y, aim.y, 9, dt);
+  cam.at.x = damp(cam.at.x, eye.x, 18, dt);
+  cam.at.z = damp(cam.at.z, eye.z, 18, dt);
+  cam.at.y = damp(cam.at.y, eye.y, 9, dt);
   const back = new THREE.Vector3(
     Math.sin(cam.yaw) * Math.cos(cam.pitch),
     Math.sin(cam.pitch),
@@ -117,6 +164,10 @@ launch({
       if (name === 'passedOut') say('You passed out', 5);
       if (name === 'woke') say('That was not a crate');
       if (name === 'lost' && w.me.inside) say('Cargo fell off', 2);
+      if (name === 'won' && d.to === w.me) say(`${d.who.name} likes you. Hold R to call`);
+      if (name === 'joined' && d.to === w.me) say(`${d.who.name} comes along`, 2);
+      if (name === 'parted' && d.from === w.me) say(`${d.who.name} went their own way: ${d.why}`);
+      if (name === 'baffled' && d.who.agent?.boss === w.me) say(`${d.who.name} does not know how`, 2);
       if (name === 'cross' && d.with === w.me && d.who.agent) say(`${d.who.name} is cross with you for ${d.why}`);
     });
   },
@@ -134,7 +185,7 @@ launch({
       c = w.clock,
       H = innerHeight,
       W = innerWidth,
-      van = w.van.van!,
+      van = me.inside?.van,
       lines: string[] = [];
     if (showing) thoughts(w);
     link.style.display = captured() ? 'none' : 'block';
@@ -145,6 +196,16 @@ launch({
         own = t === inHands(me),
         p = own ? view.at(me) : view.at(t);
       label({ x: p.x, y: p.y + (own ? 1 : t.van ? 1.8 : (t.body?.half.y ?? 0) + 0.3), z: p.z }, lines);
+    }
+    if (aim && next) {
+      const t = aim.target,
+        p = t ? view.at(t) : { ...aim.point, y: w.land.y(aim.point.x, aim.point.z) };
+      if (t !== first?.target && t !== second?.target)
+        label({ x: p.x, y: p.y + (t?.body?.half.y ?? 0) + 0.4, z: p.z }, [`G  ${next.name}: ${job(next, aim)}`]);
+    }
+    if (captured() && !me.inside) {
+      hud.fillStyle = 'rgba(34,37,44,.5)';
+      hud.fillRect(W / 2 - 2, H / 2 - 2, 4, 4);
     }
     const goal = w.with('zone').find(z => z.zone.wanted);
     const bar = (x: number, y: number, name: string, k: number, color: string) => {
@@ -158,7 +219,7 @@ launch({
       hud.fillText(name, x + 7, y + 15);
     };
     bar(20, 20, 'strength', s.strength, s.strength < 0.3 ? '#e08078' : '#9cc58f');
-    if (me.inside) {
+    if (van) {
       bar(20, 46, van.fuel > 0 ? 'fuel' : 'no fuel', van.fuel, '#e0a068');
       bar(20, 72, 'burst', van.charge, '#a9bfe0');
     }
@@ -178,16 +239,24 @@ launch({
         20,
         'right',
       );
-    const d = flat(at(w.van), at(me));
+    const d = w.van ? flat(at(w.van), at(me)) : 0;
     if (!me.inside && d > 25) box(`van ${Math.round(d)} m`, W - 20, 48, 'right');
+    const mine = crew(w, me);
+    if (mine.length)
+      box(
+        `with you: ${mine.map(e => e.name + (e.agent.order ? ' (busy)' : '')).join(', ')}`.slice(0, 90),
+        W - 20,
+        76,
+        'right',
+      );
     if (goal) box(`${goal.name}: ${goal.zone.have} of ${goal.zone.total} crates`, W / 2, 50, 'center');
     if (message.until > w.t) box(message.text, W / 2, 20, 'center');
     box(
       !captured()
-        ? 'Click to start. WASD move, Shift run, right mouse careful, Space jump, left mouse throw or shove, E, F, Q put down, T thoughts'
+        ? 'Click to start. WASD move, Shift run, right mouse careful, Space jump, left mouse throw or shove, E, F, Q put down, R call, G send, T thoughts'
         : me.inside
           ? 'WASD drive   Space burst   E get out   T thoughts'
-          : 'Shift run   right mouse careful   left mouse throw or shove   Q put down   T thoughts',
+          : 'Shift run   right mouse careful   left mouse throw or shove   Q put down   R call (hold: everyone)   G send   T thoughts',
       20,
       H - 44,
       'left',

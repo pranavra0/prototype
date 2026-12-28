@@ -11,12 +11,25 @@ export function carried(w: World) {
   for (const e of w.with('walker')) {
     const s = e.walker,
       h = e.body!.half;
-    let y = -h.y * 0.35;
+    let y = -h.y * 0.35,
+      over = h.y + 0.06;
     if (e.inside) continue;
     s.load.forEach((i, n) => {
       const b = i.body!;
       b.pos0.copy(b.pos);
       b.q0.copy(b.q);
+      if (i.walker) {
+        // up over the head, and the next one on top of that
+        const p = local(e, 0, over + i.walker.lift + b.half.y, 0);
+        p.y += s.bob;
+        b.pos.lerp(p, b.pos.distanceTo(p) > 0.4 ? 0.2 : 1);
+        i.walker.yaw = s.yaw;
+        b.q.copy(yawQ(s.yaw));
+        i.walker.q.copy(leanQ(Math.sin(w.t * 13 + i.id) * 0.15, Math.cos(w.t * 11 + i.id) * 0.15).multiply(b.q));
+        b.vel.copy(e.body!.vel);
+        over += b.half.y * 2 + i.walker.lift;
+        return;
+      }
       const act = s.acting && i === s.load.at(-1) ? ACTIONS[s.acting.id].pose?.(w, e, s.acting, i) : null;
       if (act) {
         b.pos.lerp(act.at, 0.16);
@@ -78,7 +91,12 @@ export function cargo(w: World) {
       o.pos0.copy(o.pos);
       o.q0.copy(o.q);
       o.pos.copy(local(e, x, y + b.half.y + 0.03 + o.half.y, z));
-      o.q.copy(b.q).multiply(o.half.x > 0.4 ? new Quaternion() : yawQ(0));
+      o.q.copy(b.q);
+      if (c.walker) {
+        o.pos.y += c.walker.lift;
+        o.vel.copy(b.vel);
+        c.walker.q.copy(b.q);
+      }
     });
     if (e.van?.driver) {
       const d = e.van.driver.body!;

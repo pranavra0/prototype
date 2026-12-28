@@ -5,8 +5,6 @@ import { fireNear } from './fire';
 import { inHands } from './hands';
 import { ACTIONS } from './actions';
 
-export const SIGHT = 12;
-
 export type Me = With<'agent' | 'body' | 'walker'>;
 
 export interface Step {
@@ -90,8 +88,10 @@ export const nearest = (w: World, me: Me, id: ActionId, ok: (e: Entity) => boole
 export function openFloor(w: World, me: Me, round: P2 = me.body.pos, d = 1.1): P2 {
   let best = { x: round.x, z: round.z },
     score = -1e9;
+  const p = me.body.pos,
+    from = flat(p, round) > 0.5 ? Math.atan2(p.x - round.x, p.z - round.z) : me.walker.yaw; // the near side first
   for (let i = 0; i < 12; i++) {
-    const a = me.walker.yaw + i * 0.55,
+    const a = from + i * 0.55,
       q = { x: round.x + Math.sin(a) * d, z: round.z + Math.cos(a) * d };
     let s = Math.min(1, w.nav?.clearance(q) ?? 1) * 3 - i * 0.05 - w.water.at(q) * 2 - (fireNear(w, q, 1.8) ? 6 : 0);
     for (const e of w.with('body')) if (e !== me && !e.item?.in) s -= Math.max(0, 1.2 - flat(e.body.pos, q)) * 3;

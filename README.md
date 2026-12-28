@@ -1,6 +1,6 @@
 # Prototype
 
-Travel a generated world in a clunky van that can briefly fly. Camp at night. Fire, water, weight and noise affect everything.
+Travel a generated world on foot or in whatever you find. Light a fire, win over whoever turns up, and send them to do things. Fire, water, weight and noise affect everything.
 
 ```
 npm install
@@ -18,10 +18,12 @@ npm run dev
 | Space | jump | burst upwards |
 | Shift | run | |
 | Right mouse / C | careful | |
-| Left mouse | throw or shove | |
+| Left mouse | throw or shove. Works on anyone you can lift | |
 | E | take, load, pull, get in | get out |
 | F | use what you hold or face | |
 | Q | put down | |
+| R | call the one you look at. Hold: everyone near | |
+| G | send one where you look. Hold: more | |
 | T | show thoughts | show thoughts |
 
 ## More

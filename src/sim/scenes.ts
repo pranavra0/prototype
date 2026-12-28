@@ -20,10 +20,15 @@ export function begin(phys: RAPIER.World, R: typeof RAPIER, seed: number, plain:
   return w;
 }
 
-/** The player and the van come last or first, but always together. */
+function you(w: World, p: P2) {
+  const e = person(w, 'You', p);
+  e.walker!.carry = RULES.maxLoad;
+  return e;
+}
+
+/** The test scenes come with a van. */
 function arrive(w: World, me: P2, parked: P2, yaw: number) {
-  w.me = person(w, 'You', me);
-  w.me.walker!.carry = RULES.maxLoad;
+  w.me = you(w, me);
   w.van = van(w, parked, yaw);
 }
 
@@ -34,20 +39,15 @@ export function flatland(phys: RAPIER.World, R: typeof RAPIER, seed = 1) {
   return w;
 }
 
-/** The country, starting from a small camp. */
+/** The country. You are alone on a hill, with a few logs. */
 export function outside(phys: RAPIER.World, R: typeof RAPIER, seed = 1) {
-  const w = begin(phys, R, seed, false),
-    camp = { x: -2, z: 6 };
-  arrive(w, { x: 0, z: 0 }, { x: 4, z: 3 }, 0.5);
+  const w = begin(phys, R, seed, false);
+  w.me = you(w, { x: 0, z: 0 });
   wood(w, { x: -2, z: 3 });
   wood(w, { x: -2.6, z: 3.8 });
   wood(w, { x: -1.5, z: 4.2 });
-  bucket(w, { x: 1.4, z: 5.2 });
-  cart(w, { x: -5, z: -2 }, 1);
-  const [rust, teal, , , chalk] = PEOPLE;
-  villager(w, teal, { x: -3, z: 6 }, camp);
-  villager(w, rust, { x: -5, z: 4 }, camp);
-  villager(w, chalk, { x: 2, z: 7 }, camp);
+  wood(w, { x: 1.2, z: 3.4 });
+  food(w, { x: 0.6, z: 4.4 });
   return w;
 }
 

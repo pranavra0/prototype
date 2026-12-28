@@ -1,7 +1,10 @@
 // One step of the world: the clock, what is awake, and the order the rules run in.
 import { RULES } from './rules';
+import { rnd } from '../math';
 import { type World, at, flat } from './world';
-import { fireNear } from './fire';
+import { camps, firedBy, fireNear } from './fire';
+import { crew, part, trusts, warmTo } from './bonds';
+import { wanderers } from './residents';
 import { heat } from './heat';
 import { drop, letGo, leave } from './hands';
 import { carried, cargo } from './carried';
@@ -41,6 +44,7 @@ function read(w: World) {
 function wake(w: World) {
   const p = at(w.me);
   if (!w.land.chunkAt(p) || Math.floor(w.t * 15) !== Math.floor((w.t - 1 / 120) * 15)) w.land.keep(p, 1); // a little at a time, so it never stalls
+  if (Math.floor(w.t * 4) !== Math.floor((w.t - 1 / 120) * 4)) camps(w);
   if (Math.floor(w.t * 4) === Math.floor((w.t - 1 / 120) * 4)) return;
   for (const e of w.entities.values()) {
     if (!e.body || e === w.me || e.item?.in) continue;
@@ -54,6 +58,7 @@ function wake(w: World) {
       for (const c of e.walker?.load ?? []) c.asleep = away;
     }
   }
+  wanderers(w);
   for (const q of placesNear(w.land, p.x, p.z, 95)) {
     if (!w.spawned.has(q.id) && w.land.chunkAt(q)) {
       w.spawned.add(q.id);
@@ -64,6 +69,22 @@ function wake(w: World) {
       w.emit('found', { name: q.kind });
     }
   }
+}
+
+/** Somewhere to stand, a short way off. */
+function nearby(w: World, p: { x: number; z: number }) {
+  for (let k = 0; k < 20; k++) {
+    const a = rnd(0, 6.28),
+      d = rnd(10, 22),
+      q = { x: p.x + Math.sin(a) * d, z: p.z + Math.cos(a) * d };
+    if (
+      w.nav
+        ? w.nav.clearance(q) > 0.8
+        : w.land.chunkAt(q) && w.land.surface(q.x, q.z).kind !== 2 && !w.land.boxesNear(q, 3).length
+    )
+      return q;
+  }
+  return { x: p.x, z: p.z };
 }
 
 function living(w: World, dt: number) {
@@ -80,20 +101,22 @@ function living(w: World, dt: number) {
   if (w.blackout > 0) {
     w.blackout -= dt;
     if (w.blackout <= 0) {
-      // it goes wrong, and then it goes on: morning, by the van, without what you were carrying
+      // it goes wrong, and then it goes on: morning, not far off, without your things or your company
       leave(w, w.me);
       if (s.towing) letGo(s.towing);
       for (const i of [...s.load]) drop(w, i);
-      const v = at(w.van),
-        b = w.me.body!,
-        x = v.x + 2.4,
-        z = v.z;
-      w.land.keep(v, 99);
+      if (w.me.item!.in) drop(w, w.me);
+      const b = w.me.body!,
+        { x, z } = nearby(w, b.pos);
       b.pos.set(x, w.land.y(x, z) + 0.8, z);
       b.rb.setTranslation(b.pos, true);
       b.rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
       b.vel.set(0, 0, 0);
       b.out.set(0, 0, 0);
+      for (const e of crew(w, w.me)) {
+        part(w, e, 'you were gone');
+        e.agent!.home = nearby(w, b.pos); // off they went. They still know you
+      }
       s.strength = 0.5;
       if (w.clock > RULES.dusk) {
         w.clock = 0.02;
@@ -110,14 +133,20 @@ function living(w: World, dt: number) {
   for (const e of w.with('agent')) {
     const o = e.walker!;
     if (o.out > 0) continue;
-    if (fireNear(w, at(e), 4.5, e)) o.strength = Math.min(1, o.strength + dt * 0.02);
-    else if (w.night) {
-      o.strength -= dt * RULES.cold * 0.55;
+    const fire = fireNear(w, at(e), 4.5, e);
+    if (fire) {
+      o.strength = Math.min(o.whole, o.strength + dt * 0.02);
+      const by = firedBy(fire);
+      if (by && !trusts(e, by) && o.state === 'up') warmTo(w, e, by, dt * RULES.warmth);
+    } else if (w.night && o.chill) {
+      o.strength -= dt * RULES.cold * 0.55 * o.chill;
       if (o.strength <= 0) {
         o.strength = 0.01;
         o.out = 25;
       }
-    } else o.strength = Math.min(1, o.strength + dt * 0.004);
+    } else o.strength = Math.min(o.whole, o.strength + dt * 0.004);
+    const { boss } = e.agent;
+    if (boss && (boss.dead || flat(at(e), at(boss)) > RULES.parted)) part(w, e, 'lost you');
   }
   if (warm) s.strength = Math.min(1, s.strength + dt * 0.02);
   else if (w.night) s.strength -= dt * RULES.cold * (w.me.inside ? 0.5 : 1);

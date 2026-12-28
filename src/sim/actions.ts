@@ -3,9 +3,10 @@
 import { BURNT, COOKED } from './matter';
 import { Vector3, Quaternion } from 'three';
 import type { P2, ActionId, Acting, Entity } from './parts';
-import { type World, at, flat, yawQ, leanQ, local, tilt } from './world';
+import { type World, at, flat, yawQ, leanQ, local, tilt, carriedBy } from './world';
 import { light } from './fire';
-import { inHands, take, drop, stow, nearestHitch, letGo } from './hands';
+import { canLift, inHands, take, drop, stow, nearestHitch, letGo } from './hands';
+import { warmTo } from './bonds';
 import { open } from './harm';
 import { splash } from './water';
 
@@ -54,7 +55,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     range: 0.95,
     dur: 0,
     need: { hands: 'room' },
-    offers: t => !!t.item && !!t.body && !t.walker && !held(t),
+    offers: t => !!t.item && !!t.body && !t.inside && !held(t),
     done: (w, who, a) => {
       const from = a.target.item!.in;
       take(w, who, a.target);
@@ -114,6 +115,7 @@ export const ACTIONS: Record<ActionId, Action> = {
       }
       who.inside = a.target;
       a.target.van!.driver = who;
+      if (who === w.me) w.van = a.target;
       who.body!.rb.setEnabled(false);
       w.noise(at(who), 14, who);
     },
@@ -292,7 +294,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     range: 9,
     dur: 0.25,
     need: { hands: 'full' },
-    offers: t => t.item?.kind === 'wood' && held(t) && !t.stuff!.burning && t.stuff!.wet < 0.2,
+    offers: t => !!t.stuff?.kindling && held(t) && !t.stuff!.burning && t.stuff!.wet < 0.2,
     fits: (t, h) => t === h,
     done: (w, who, a) => {
       const p = a.point ?? front(who, 1.15);
@@ -308,15 +310,33 @@ export const ACTIONS: Record<ActionId, Action> = {
     range: 9,
     dur: 0.3,
     need: { hands: 'full' },
-    offers: t => t.item?.kind === 'food' && held(t),
+    offers: t => !!t.stuff?.edible && held(t),
     fits: (t, h) => t === h,
+    done: (w, who, a) => eaten(w, who, a.target),
+  },
+  give: {
+    label: 'give it to',
+    key: 'F',
+    range: 1.3,
+    dur: 0.2,
+    need: { hands: 'full' },
+    offers: (t, _w, who) => t !== who && !!t.agent && t.walker!.state === 'up' && !carriedBy(t),
+    fits: (t, h) =>
+      !!h.item && !h.walker && (!!h.stuff?.edible || (canLift(t, h) && t.walker!.load.length < t.walker!.carry)),
     done: (w, who, a) => {
-      const d = a.target.stuff!.done,
-        s = who.walker!;
-      s.strength = Math.min(s.whole, s.strength + (d > BURNT ? 0.05 : d > COOKED ? 0.6 : 0.25));
-      drop(w, a.target);
-      w.remove(a.target);
-      w.emit('pleased', { who });
+      const i = inHands(who)!,
+        { target: t } = a,
+        liked = t.agent!.likes === i.item!.kind;
+      if (i.stuff?.edible) {
+        const good = i.stuff.done > BURNT ? 0.1 : i.stuff.done > COOKED ? 0.7 : 0.5;
+        eaten(w, t, i);
+        warmTo(w, t, who, good + (liked ? 0.2 : 0));
+        return;
+      }
+      take(w, t, i);
+      i.item!.owner = t;
+      warmTo(w, t, who, liked ? 0.5 : 0.15);
+      w.emit('pleased', { who: t });
     },
   },
   refuel: {
@@ -324,7 +344,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     key: 'F',
     range: 1.4,
     dur: 0,
-    need: { hands: 'full', tool: t => t.item?.kind === 'fuel' },
+    need: { hands: 'full', tool: t => !!t.stuff?.fuels },
     offers: t => !!t.van && t.van.fuel < 0.99,
     done: (w, who, a) => {
       const i = who.walker!.load.at(-1)!;
@@ -340,7 +360,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     range: 9,
     dur: 0,
     need: { hands: 'full' },
-    offers: (t, w) => t.item?.kind === 'crate' && held(t) && !w.nav,
+    offers: (t, w) => !!t.stuff?.holds && held(t) && !w.nav,
     fits: (t, h) => t === h,
     done: (w, who, a) => {
       drop(w, a.target, local(who, 0, 0, 0.9), new Vector3());
@@ -348,6 +368,15 @@ export const ACTIONS: Record<ActionId, Action> = {
     },
   },
 };
+
+function eaten(w: World, who: Entity, food: Entity) {
+  const d = food.stuff!.done,
+    s = who.walker!;
+  s.strength = Math.min(s.whole, s.strength + (d > BURNT ? 0.05 : d > COOKED ? 0.6 : 0.25));
+  drop(w, food);
+  w.remove(food);
+  w.emit('pleased', { who });
+}
 
 /** Metres between the actor and the near edge of the target, for this action. */
 export function reachOf(who: Entity, id: ActionId, t: Entity) {
@@ -375,10 +404,11 @@ export function blocked(w: World, who: Entity, id: ActionId, t: Entity): string 
   const a = ACTIONS[id],
     s = who.walker!,
     h = inHands(who);
-  if (who.inside || s.state !== 'up') return 'not on their feet';
+  if (who.inside || s.state !== 'up' || carriedBy(who)) return 'not on their feet';
   if (t.dead || !a.offers(t, w, who)) return 'not possible now';
   if (a.need.hands === 'room' && (s.load.length >= s.carry || s.towing)) return 'hands are full';
   if (a.need.hands === 'full' && !h) return 'nothing in hand';
+  if (id === 'pickup' && !canLift(who, t)) return 'too heavy';
   if (id === 'tow' && (s.towing || s.load.length)) return 'hands are full';
   if (a.need.tool && !a.need.tool(h!)) return 'wrong tool';
   if (a.need.ready && !a.need.ready(h!)) return 'tool is not ready';
@@ -440,7 +470,7 @@ export function available(w: World, who: Entity, look: P2, key?: string): Offer[
   const out: (Offer & { d: number })[] = [],
     p = who.body!.pos,
     top = inHands(who);
-  if (who.inside) return [];
+  if (who.inside || carriedBy(who)) return [];
   for (const t of w.entities.values()) {
     if (t === who || t.asleep || !(t.body || t.at) || flat(at(t), p) > (t.van ? 5 : 3.2)) continue;
     for (const id of Object.keys(ACTIONS) as ActionId[]) {
@@ -456,6 +486,7 @@ export function available(w: World, who: Entity, look: P2, key?: string): Offer[
         ((top && t.item!.in.bed && !top.tool) || t !== t.item!.in.bed!.items.filter(Boolean).at(-1))
       )
         continue; // off a van or cart: the last one first
+      const living = id === 'pickup' && t.walker ? (t.walker.out > 0 ? 0 : 0.6) : 0; // things first, then people
       out.push({
         id,
         target: t,
@@ -466,7 +497,8 @@ export function available(w: World, who: Entity, look: P2, key?: string): Offer[
             : 0.4
           : reachOf(who, id, t) -
             (0.75 * ((q.x - p.x) * look.x + (q.z - p.z) * look.z)) / m +
-            (id === 'load' ? -0.3 : 0),
+            (id === 'load' ? -0.3 : 0) +
+            living,
       });
     }
   }

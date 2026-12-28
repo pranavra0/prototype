@@ -1,19 +1,19 @@
-// Monsters. Each has one plain habit. They walk, slip, carry and get hurt by the same rules as the player.
+// Monsters that still go by habit alone. Goblins already think like people do, in people.ts, and the rest should follow.
+// Each has one plain habit. They walk, slip, carry and get hurt by the same rules as the player.
 //   guard   walks a round, looks into noises, chases what it sees. Leaves its post for a while, not for good
 //   brute   ignores you until something is loud, then charges at the sound and flattens whatever is in between
-//   goblin  steals loose things and cargo and runs home. Keeps away from fire
 //   mimic   is a crate. Wakes when opened, hit, or late at night
 import { Vector3 } from 'three';
 import { rnd, clamp } from '../math';
 import type { MonsterState, Mind, Entity, With } from './parts';
 import { stuff } from './matter';
 import { type World, at, flat, speed } from './world';
-import { fireNear } from './fire';
-import { walker, brute, goblin } from './make';
-import { take, drop } from './hands';
+import { walker, brute } from './make';
+import { drop } from './hands';
 import { push, knock, hurt, fell } from './harm';
 import { sees, hears } from './senses';
 import { go, around } from './steering';
+import { RULES } from './rules';
 
 const become = (m: Mind, w: World, state: MonsterState, secs: number) => {
   m.state = state;
@@ -205,103 +205,11 @@ function charging(w: World, me: With<'mind'>) {
   }
 }
 
-function thieving(w: World, me: With<'mind'>) {
-  const m = me.mind,
-    p = me.body!.pos,
-    s = me.walker!,
-    got = s.load[0];
-  const fire = fireNear(w, p, 5.5, me);
-  if (got) {
-    if (go(w, me, m.home, 1) || flat(p, m.home) < 1.5) {
-      drop(w, got);
-      w.emit('pleased', { who: me });
-      become(m, w, 'idle', rnd(3, 6));
-    }
-    return;
-  }
-  if (fire && m.state !== 'flee') {
-    const d = flat(p, at(fire)) || 1;
-    m.goal = { x: p.x + ((p.x - at(fire).x) / d) * 9, z: p.z + ((p.z - at(fire).z) / d) * 9 };
-    become(m, w, 'flee', 2.5);
-  }
-  const who =
-    m.state === 'flee'
-      ? undefined
-      : w
-          .with('walker')
-          .find(
-            o =>
-              (o === w.me || o.agent) &&
-              !o.inside &&
-              flat(p, at(o)) < 2.2 + s.temper.care * 2 + (s.mood.get(o.id) ?? 0) * 2.5 &&
-              !o.walker.load.length &&
-              sees(w, me, o),
-          );
-  if (who) {
-    const d = flat(p, at(who)) || 1;
-    m.goal = { x: p.x + ((p.x - at(who).x) / d) * 12, z: p.z + ((p.z - at(who).z) / d) * 12 };
-    become(m, w, 'flee', 2);
-    w.emit('alarmed', { who: me });
-  }
-  if (m.state === 'flee') {
-    if (w.t > m.until || !m.goal) become(m, w, 'idle', 1);
-    else go(w, me, m.goal, 1);
-    return;
-  }
-  if (w.t < m.until) return;
-  if (
-    !m.prey ||
-    m.prey.dead ||
-    m.prey.walker ||
-    (m.prey.item!.in && !m.prey.item!.in.bed) ||
-    fireNear(w, at(m.prey), 5, m.prey)
-  ) {
-    const reach = m.visitor ? 90 : w.night ? 60 : 32;
-    m.prey = null;
-    let best = reach;
-    for (const o of w.with('item')) {
-      if (
-        o.walker ||
-        (o.item.in && !o.item.in.bed) ||
-        flat(o.body!.pos, m.home) < 5 ||
-        flat(o.body!.pos, m.home) > reach ||
-        fireNear(w, o.body!.pos, 5, o)
-      )
-        continue;
-      const d = flat(o.body!.pos, p);
-      if (d < best && Math.abs(o.body!.pos.y - w.land.y(o.body!.pos.x, o.body!.pos.z)) < 2) {
-        best = d;
-        m.prey = o;
-      }
-    }
-    if (!m.prey) {
-      m.goal = around(m.home, 5);
-      become(m, w, 'idle', rnd(2, 5));
-    }
-  }
-  if (!m.prey) {
-    if (m.goal) go(w, me, m.goal, 0);
-    return;
-  }
-  const v = m.prey.item!.in,
-    q = v ? v.body!.pos : at(m.prey),
-    d = flat(p, q);
-  if (d < (v ? 2.9 : 0.8)) {
-    if (v && speed(v) > 3) return;
-    {
-      const from = m.prey.item!.owner;
-      take(w, me, m.prey);
-      if (from) w.emit('stolen', { item: m.prey, by: me, from });
-    }
-    m.prey = null;
-  } else go(w, me, q, d > 12 ? 0.8 : 0.35);
-}
-
 function pretending(w: World, me: With<'mind'>, dt: number) {
   const m = me.mind,
     b = me.body!,
     it = me.item;
-  if (it) {
+  if (it && !me.walker) {
     // still a crate
     const p = b.pos,
       near =
@@ -322,7 +230,7 @@ function pretending(w: World, me: With<'mind'>, dt: number) {
     }
     if (m.alarm < 1) return;
     if (it.in) drop(w, me, p.clone().setY(p.y + 0.5), new Vector3(rnd(-1, 1), 5, rnd(-1, 1)));
-    delete me.item;
+    it.kind = 'living';
     me.name = me.look = 'mimic';
     me.stuff = { ...stuff('mimic')!, heat: me.stuff!.heat };
     me.walker = walker({
@@ -378,7 +286,7 @@ function pretending(w: World, me: With<'mind'>, dt: number) {
 export function minds(w: World, dt: number) {
   for (const me of w.with('mind')) {
     const i = me.walker?.want;
-    if (me.item?.in && me.item.in.asleep) continue;
+    if (me.item?.in && (me.walker || me.item.in.asleep)) continue; // in somebody's arms, there is not much to be done
     if (i) {
       i.x = i.z = i.hurry = 0;
       i.face = null;
@@ -403,12 +311,11 @@ export function minds(w: World, dt: number) {
     }
     if (me.mind.kind === 'guard') guarding(w, me, dt);
     else if (me.mind.kind === 'brute') charging(w, me);
-    else if (me.mind.kind === 'goblin') thieving(w, me);
     else pretending(w, me, dt);
   }
 }
 
-/** At night things come out that were not there before, and wander towards wherever it was last loud. */
+/** At night, a big fire or a great noise brings something big to see what it was. A small fire does not. */
 export function visitors(w: World) {
   const all = w.with('mind').filter(e => e.mind.visitor),
     p = at(w.me);
@@ -421,16 +328,19 @@ export function visitors(w: World) {
     w.nextVisitor = w.t + 12;
     return;
   }
-  if (w.t < w.nextVisitor || all.length >= 3) return;
-  w.nextVisitor = w.t + rnd(22, 40);
+  if (w.t < w.nextVisitor || all.length >= 2) return;
+  const bright = w.camps.find(c => c.size >= RULES.bright)?.p,
+    lure = bright ?? (w.t - w.din.t < 20 ? w.din.p : null);
+  if (!lure) return;
+  w.nextVisitor = w.t + rnd(35, 70);
   for (let k = 0; k < 12; k++) {
     const a = rnd(0, 6.28),
       d = rnd(42, 60),
-      q = { x: p.x + Math.sin(a) * d, z: p.z + Math.cos(a) * d };
+      q = { x: lure.x + Math.sin(a) * d, z: lure.z + Math.cos(a) * d };
     if (!w.land.chunkAt(q) || w.land.surface(q.x, q.z).kind === 2) continue;
-    const e = rnd(0, 1) < 0.65 || (w.days === 1 && all.some(o => o.name === 'brute')) ? goblin(w, q) : brute(w, q);
+    const e = brute(w, q);
     e.mind!.visitor = true;
-    if (e.name === 'brute') e.mind!.home = { x: p.x + rnd(-14, 14), z: p.z + rnd(-14, 14) };
+    e.mind!.home = { x: lure.x + rnd(-14, 14), z: lure.z + rnd(-14, 14) };
     return;
   }
 }

@@ -358,12 +358,11 @@ export class View {
         continue;
       }
       const m = this.modelOf(e, e.look);
-      m.root.visible = !e.asleep;
       if (e.body) {
         m.root.position.lerpVectors(e.body.pos0, e.body.pos, k);
         m.root.quaternion.slerpQuaternions(e.body.q0, e.body.q, k);
       }
-      if (m.root.visible) m.tick?.(e, dt, w);
+      m.tick?.(e, dt, w);
     }
     this.wet.count = n;
     this.wet.instanceMatrix.needsUpdate = true;

@@ -144,7 +144,7 @@ export function placesNear(land: Land, x: number, z: number, range: number, whic
     const s = big ? BIG : SMALL;
     for (let i = Math.floor((x - range) / s); i <= Math.floor((x + range) / s); i++)
       for (let k = Math.floor((z - range) / s); k <= Math.floor((z + range) / s); k++) {
-        const key = ((i + 30000) * 60000 + k + 30000) * 2 + +big;
+        const key = ((i + 2 ** 22) * 2 ** 23 + k + 2 ** 22) * 2 + +big;
         let p = land.places.get(key);
         if (p === undefined) land.places.set(key, (p = make(land, big, i, k)));
         if (p && Math.hypot(p.x - x, p.z - z) < range) out.push(p);

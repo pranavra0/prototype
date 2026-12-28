@@ -32,7 +32,7 @@ function check() {
   for (const e of w.entities.values()) {
     if (e.item?.in && !seen.has(e)) report(`${e.name} thinks ${e.item.in.name} has it`);
     if (e.body && !(finite(e.body.pos) && finite(e.body.vel))) report(`${e.name} has a broken position`);
-    if (e.body && !e.item?.in && !e.asleep && e.body.pos.y < w.land.y(e.body.pos.x, e.body.pos.z) - 1)
+    if (e.body && !e.item?.in && e.body.pos.y < w.land.y(e.body.pos.x, e.body.pos.z) - 1)
       report(`${e.name} is under the ground`);
     if (e.cart?.by && (e.cart.by.dead || e.cart.by.walker.towing !== e))
       report('a cart is pulled by someone who does not know it');

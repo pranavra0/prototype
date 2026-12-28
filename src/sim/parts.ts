@@ -156,6 +156,7 @@ export interface Stuff extends Matter {
 export interface Wet {
   amount: number;
   by: Entity | null;
+  pool?: string; // the region the seed poured it for
 } // litres, and who spilled it
 
 interface Seen {
@@ -232,7 +233,7 @@ export interface Entity {
   look: Look;
   color?: string;
   dead?: boolean;
-  asleep?: boolean; // too far away to matter
+  touched?: boolean; // somebody or something moved it, so it is no longer as the seed made it
   body?: Body;
   walker?: Walker;
   item?: Item;

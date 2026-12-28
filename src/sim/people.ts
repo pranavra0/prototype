@@ -19,7 +19,7 @@ export function look(w: World, me: Me) {
   for (const [id, s] of seen)
     if (s.e.dead || (flat(p, s) < me.agent.sight * 0.8 && flat(at(s.e), s) > 0.5)) seen.delete(id); // looked, and it is not there
   for (const e of w.entities.values())
-    if (e !== me && !e.asleep && ((e.item && !e.walker) || e.cart || e.van || e.wet || e.stuff?.burning)) {
+    if (e !== me && ((e.item && !e.walker) || e.cart || e.van || e.wet || e.stuff?.burning)) {
       const q = at(e);
       if (flat(p, q) < me.agent.sight) seen.set(e.id, { e, x: q.x, z: q.z });
     }

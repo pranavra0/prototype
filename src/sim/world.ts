@@ -7,6 +7,8 @@ import { stuff } from './matter';
 import type { Water } from './water';
 import type { Land } from './land';
 import type { Nav } from './nav';
+import type { Note } from './regions';
+import type { Rec } from './records';
 
 /** Fires close together, seen from far away as one. */
 export interface Camp {
@@ -18,6 +20,9 @@ export interface Camp {
 
 const SQUARE = 4, // metres
   square = (x: number, z: number) => (x & 0xffff) * 0x10000 + (z & 0xffff); // far apart may share one: near() checks
+
+/** Numbers from here on belong to what the seed made. The rest are handed out as things appear. */
+const SEEDED = 2 ** 50;
 
 export class World {
   t = 0;
@@ -35,14 +40,19 @@ export class World {
   camps: Camp[] = [];
   din = { p: { x: 0, z: 0 }, t: -99 }; // the last really loud thing
   found = new Set<string>();
-  spawned = new Set<string>();
   shaken = new Map<string, number>();
   treeHeat = new Map<string, number>();
   burningTrees = new Set<string>();
+  live = new Set<string>(); // regions that are real now
+  notes = new Map<string, Note>(); // and what is written down about the others
+  written = new Set<number>(); // everyone and everything in those notes, by id
+  gone = new Set<number>(); // what the seed makes that has been changed or destroyed, by id
+  fading: { key: string; rec: Rec; until: number }[] = [];
   warmth = 0;
   nextVisitor = 0;
   blackout = 0;
-  private next = 1;
+  next = 1;
+  private naming: ((look: Look) => number) | null = null;
   private lists = new Map<string, Entity[]>();
   private squares = new Map<number, Entity[]>();
   constructor(
@@ -50,11 +60,47 @@ export class World {
     public R: typeof RAPIER,
   ) {}
   add(name: string, look: Look, parts: Partial<Entity>): Entity {
-    const e: Entity = { id: this.next++, name, look, stuff: stuff(look), ...parts };
+    const id = this.naming?.(look) ?? this.next++,
+      e: Entity = { id, name, look, stuff: stuff(look), ...parts };
+    if (this.entities.has(id) || this.written.has(id) || (this.naming && this.sowing && this.gone.has(id))) {
+      this.spare.push(e);
+      return e;
+    }
     this.entities.set(e.id, e);
     this.changed();
     if (e.body) this.place(e);
     return e;
+  }
+  private sowing = false;
+  private spare: Entity[] = []; // made by the seed, but it already exists or no longer does
+  seeded(id: number) {
+    return id >= SEEDED;
+  }
+  /** Make something that already has a number. */
+  known(id: number, f: () => Entity) {
+    this.naming = () => id;
+    try {
+      return f();
+    } finally {
+      this.naming = null;
+    }
+  }
+  /** Make what the seed puts in a region. Everything gets the same number every time. */
+  sow(cx: number, cz: number, f: () => void) {
+    const base = SEEDED + ((cx & 0xfffff) * 2 ** 20 + (cz & 0xfffff)) * 128;
+    let n = 0;
+    this.sowing = true;
+    this.naming = look => (look === 'wet' ? this.next++ : base + n++);
+    try {
+      f();
+    } finally {
+      this.naming = null;
+      this.sowing = false;
+    }
+    for (const e of this.spare.splice(0)) {
+      e.dead = true;
+      if (e.body) this.phys.removeRigidBody(e.body.rb);
+    }
   }
   /** Takes something out of whoever's hands or bed it is in. Where it goes next is up to the caller. */
   detach(item: Entity) {
@@ -71,12 +117,22 @@ export class World {
     for (const i of [...(e.walker?.load ?? []), ...(e.bed?.items ?? [])])
       if (i) {
         this.detach(i);
-        i.asleep = e.asleep;
-        i.body!.rb.setEnabled(!e.asleep);
+        i.body!.rb.setEnabled(true);
         i.body!.rb.setTranslation(i.body!.pos, true);
       }
     if (e.walker?.towing?.cart) e.walker.towing.cart.by = null;
     if (e.cart?.by?.walker) e.cart.by.walker.towing = null;
+    if (this.seeded(e.id)) this.gone.add(e.id);
+    this.discard(e);
+  }
+  /** No longer real, with everything it has. It is written down, or not worth it. */
+  forget(e: Entity) {
+    if (e.walker?.towing?.cart) e.walker.towing.cart.by = null;
+    if (e.cart?.by?.walker) e.cart.by.walker.towing = null;
+    for (const i of [...(e.walker?.load ?? []), ...(e.bed?.items ?? []), e.van?.driver]) if (i) this.forget(i);
+    this.discard(e);
+  }
+  private discard(e: Entity) {
     e.dead = true;
     this.entities.delete(e.id);
     this.changed();
@@ -88,10 +144,10 @@ export class World {
   }
   private list(name: string, ok: (e: Entity) => boolean): readonly Entity[] {
     let l = this.lists.get(name);
-    if (!l) this.lists.set(name, (l = [...this.entities.values()].filter(e => !e.asleep && ok(e))));
+    if (!l) this.lists.set(name, (l = [...this.entities.values()].filter(ok)));
     return l;
   }
-  /** Every awake entity with this part. */
+  /** Everything with this part. */
   with<K extends keyof Entity>(k: K) {
     return this.list(k, e => e[k] !== undefined) as readonly With<K>[];
   }

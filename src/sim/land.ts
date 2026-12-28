@@ -36,7 +36,10 @@ export interface Chunk {
   cz: number;
   boxes: Box[];
   stones: Stone[];
+  fixed: RAPIER.RigidBody; // one each: physics goes over everything on a body when any of it changes
   cols: RAPIER.Collider[];
+  high: Float64Array; // height of every corner
+  built: Uint8Array; // squares with something standing on or near them
   tris: Float32Array;
   kind: Uint8Array;
 }
@@ -50,6 +53,9 @@ export interface Surface {
   kind: number;
 }
 
+/** Which row of regions a point is in. A region is one piece of ground and everything on it. */
+export const regionOf = (v: number) => Math.floor(v / CHUNK);
+
 const smooth = (a: number, b: number, v: number) => {
   const k = clamp((v - a) / (b - a), 0, 1);
   return k * k * (3 - 2 * k);
@@ -62,7 +68,8 @@ export class Land {
   places = new Map<number, Place | null>();
   horizon: Place | null = null;
   private heights = new Map<number, number>();
-  private fixed: RAPIER.RigidBody;
+  private table: (Chunk | undefined)[] = []; // the same chunks, quicker to find
+  private job: Generator<void, Chunk> | null = null;
   constructor(
     public seed: number,
     private phys: RAPIER.World,
@@ -70,7 +77,6 @@ export class Land {
     public plain = false,
     public walls: Box[] = [],
   ) {
-    this.fixed = phys.createRigidBody(R.RigidBodyDesc.fixed());
     if (!plain) this.horizon = gate(this);
   }
 
@@ -119,8 +125,16 @@ export class Land {
     for (const p of placesNear(this, x, z, 45)) level(p.x, p.z, p.r);
     return h;
   }
+  private find(cx: number, cz: number) {
+    const c = this.table[(cx & 15) * 16 + (cz & 15)];
+    return c && c.cx === cx && c.cz === cz ? c : undefined;
+  }
   private corner(i: number, k: number) {
-    const key = (i + 500000) * 1000003 + k + 500000;
+    const cx = Math.floor(i / N),
+      cz = Math.floor(k / N),
+      c = this.find(cx, cz);
+    if (c) return c.high[(i - cx * N) * (N + 1) + k - cz * N];
+    const key = (i + 2 ** 24) * 2 ** 25 + k + 2 ** 24;
     let h = this.heights.get(key);
     if (h === undefined) this.heights.set(key, (h = this.shape(i * CELL, k * CELL)));
     return h;
@@ -152,10 +166,21 @@ export class Land {
     };
   }
   y(x: number, z: number) {
-    return this.surface(x, z).y;
+    const i = Math.floor(x / CELL),
+      k = Math.floor(z / CELL),
+      u = x / CELL - i,
+      v = z / CELL - k,
+      a = this.corner(i, k),
+      c = this.corner(i + 1, k + 1);
+    if (v < u) {
+      const b = this.corner(i + 1, k);
+      return a + (u * (b - a) + v * (c - b));
+    }
+    const b = this.corner(i, k + 1);
+    return a + (v * (b - a) + u * (c - b));
   }
   chunkAt(p: P2) {
-    return this.chunks.get(Math.floor(p.x / CHUNK) + ',' + Math.floor(p.z / CHUNK));
+    return this.find(regionOf(p.x), regionOf(p.z));
   }
   /** The pieces of ground within r of a point: one, or up to four at a corner. */
   private pieces(p: P2, r: number) {
@@ -170,6 +195,11 @@ export class Land {
       ),
     ].filter(c => !!c);
   }
+  /** Nothing here but the ground itself. */
+  bare(p: P2) {
+    const c = this.chunkAt(p);
+    return !!c && !c.built[(Math.floor(p.x / CELL) - c.cx * N) * N + Math.floor(p.z / CELL) - c.cz * N];
+  }
   stonesNear(p: P2, r: number) {
     return this.pieces(p, r + 0.4).flatMap(c => c.stones.filter(s => Math.hypot(s.x - p.x, s.z - p.z) < r + s.r));
   }
@@ -177,7 +207,8 @@ export class Land {
     return this.pieces(p, r).flatMap(c => c.boxes.filter(b => Math.hypot(b.x - p.x, b.z - p.z) < r));
   }
 
-  private build(cx: number, cz: number): Chunk {
+  /** Made in slices, so that walking never has to wait for it. */
+  private *build(cx: number, cz: number): Generator<void, Chunk> {
     const tris = new Float32Array(N * N * 18),
       kind = new Uint8Array(N * N * 2),
       key = cx + ',' + cz,
@@ -185,7 +216,8 @@ export class Land {
       z0 = cz * CHUNK;
     let n = 0,
       t = 0;
-    for (let i = 0; i < N; i++)
+    for (let i = 0; i < N; i++) {
+      yield;
       for (let k = 0; k < N; k++) {
         const I = cx * N + i,
           K = cz * N + k,
@@ -203,6 +235,10 @@ export class Land {
         kind[t++] = this.surface((I + 0.3) * CELL, (K + 0.7) * CELL).kind;
         kind[t++] = this.surface((I + 0.7) * CELL, (K + 0.3) * CELL).kind;
       }
+    }
+    const high = new Float64Array((N + 1) * (N + 1));
+    for (let i = 0; i <= N; i++)
+      for (let k = 0; k <= N; k++) high[i * (N + 1) + k] = this.corner(cx * N + i, cz * N + k);
     const boxes: Box[] = this.walls.filter(b => Math.floor(b.x / CHUNK) === cx && Math.floor(b.z / CHUNK) === cz),
       stones: Stone[] = [],
       { R, phys } = this,
@@ -211,7 +247,8 @@ export class Land {
       inside = (p: P2) => p.x >= x0 && p.x < x0 + CHUNK && p.z >= z0 && p.z < z0 + CHUNK;
     for (const p of near) for (const b of p.boxes) if (inside(b)) boxes.push(b);
     if (!this.plain)
-      for (let i = 0; i < 6; i++)
+      for (let i = 0; i < 6; i++) {
+        yield;
         for (let k = 0; k < 6; k++) {
           // trees and stones, at most one of each per 8 m
           const I = cx * 6 + i,
@@ -242,13 +279,28 @@ export class Land {
               });
           }
         }
-    const index = new Uint32Array(tris.length / 3).map((_, i) => i);
+      }
+    yield;
+    const built = new Uint8Array(N * N),
+      mark = (b: Box) => {
+        const r = Math.hypot(b.w, b.d) / 2 + 1,
+          from = (v: number, o: number) => Math.max(0, Math.floor((v - r - o) / CELL)),
+          to = (v: number, o: number) => Math.min(N - 1, Math.floor((v + r - o) / CELL));
+        for (let i = from(b.x, x0); i <= to(b.x, x0); i++)
+          for (let k = from(b.z, z0); k <= to(b.z, z0); k++) built[i * N + k] = 1;
+      };
+    for (const b of boxes) mark(b);
+    for (const b of this.walls) mark(b);
+    for (const p of near) for (const b of p.boxes) mark(b); // some reach in from next door
+    const fixed = phys.createRigidBody(R.RigidBodyDesc.fixed()),
+      index = new Uint32Array(tris.length / 3).map((_, i) => i);
     cols.push(
       phys.createCollider(
         R.ColliderDesc.trimesh(tris, index, R.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(0.9),
-        this.fixed,
+        fixed,
       ),
     );
+    yield;
     for (const b of boxes)
       cols.push(
         phys.createCollider(
@@ -256,10 +308,10 @@ export class Land {
             .setTranslation(b.x, b.y, b.z)
             .setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) })
             .setFriction(0.8),
-          this.fixed,
+          fixed,
         ),
       );
-    return { key, cx, cz, boxes, stones, cols, tris, kind };
+    return { key, cx, cz, boxes, stones, fixed, cols, high, built, tris, kind };
   }
   /** Take a tree out of the ground. Gives back what it was, or null if it is not there. */
   uproot(tree: string): Box[] | null {
@@ -279,23 +331,49 @@ export class Land {
     }
     return null;
   }
-  /** Keep the ground around someone solid. Builds the nearest missing piece, up to `most` of them. */
-  keep(p: P2, most = 1) {
+  /** This piece and all those round it are there to stand on. */
+  solid(cx: number, cz: number) {
+    for (let i = -1; i <= 1; i++)
+      for (let k = -1; k <= 1; k++) if (!this.chunks.has(cx + i + ',' + (cz + k))) return false;
+    return true;
+  }
+  /** Keep the ground around someone solid: a slice of the nearest missing piece, or all of it at once. */
+  keep(p: P2, all = false) {
     if (this.heights.size > 400_000) this.heights.clear(); // only a memory of what shape() says, so it can be forgotten
-    const cx = Math.floor(p.x / CHUNK),
-      cz = Math.floor(p.z / CHUNK);
+    if (this.places.size > 20_000) this.places.clear();
+    const cx = regionOf(p.x),
+      cz = regionOf(p.z);
     for (const [key, c] of this.chunks)
       if (Math.max(Math.abs(c.cx - cx), Math.abs(c.cz - cz)) > AROUND + 1) {
-        for (const k of c.cols) this.phys.removeCollider(k, false);
+        this.phys.removeRigidBody(c.fixed);
         this.chunks.delete(key);
+        this.table[(c.cx & 15) * 16 + (c.cz & 15)] = undefined;
       }
+    const finish = (job: Generator<void, Chunk>, slices: number) => {
+      for (let n = 0; n < slices; n++) {
+        const r = job.next();
+        if (!r.done) continue;
+        this.chunks.set(r.value.key, r.value);
+        this.table[(r.value.cx & 15) * 16 + (r.value.cz & 15)] = r.value;
+        return true;
+      }
+      return false;
+    };
+    if (this.job) {
+      if (!finish(this.job, all || !this.chunkAt(p) ? 1e9 : 2)) return;
+      this.job = null;
+      if (!all && this.chunkAt(p)) return;
+    }
     for (let r = 0; r <= AROUND; r++)
       for (let i = -r; i <= r; i++)
         for (let k = -r; k <= r; k++) {
           if (Math.max(Math.abs(i), Math.abs(k)) !== r || this.chunks.has(cx + i + ',' + (cz + k))) continue;
-          if (most-- <= 0) return;
-          const c = this.build(cx + i, cz + k);
-          this.chunks.set(c.key, c);
+          const job = this.build(cx + i, cz + k);
+          if (all || r === 0) finish(job, 1e9);
+          else {
+            this.job = job;
+            return;
+          }
         }
   }
 }

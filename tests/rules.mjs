@@ -906,6 +906,105 @@ if (mine()) {
   );
 }
 
+// ---------- far from you, things are only written down ----------
+// carried off somewhere at once, and left there for some seconds
+const visit = (s, x, z, secs) =>
+  s.step(secs * 120, () => {
+    L.move(s.me, { x, y: s.w.land.y(x, z) + 1, z });
+    s.me.walker.strength = 1;
+    s.w.blackout = 0;
+  });
+const crowd = (w, x, z) =>
+  w
+    .with('agent')
+    .filter(e => L.flat(e.body.pos, { x, z }) < 80)
+    .map(e => e.name)
+    .sort()
+    .join(' ');
+if (mine()) {
+  const a = L.world(1, 'outside'),
+    b = L.world(1, 'outside');
+  visit(a, 500, 0, 5);
+  visit(b, 0, 400, 5);
+  visit(b, 500, 0, 5);
+  const [p, q] = [crowd(a.w, 500, 0), crowd(b.w, 500, 0)];
+  ok('the same people live there whichever way you come', p === q && p.length > 0, `${p} / ${q}`);
+}
+if (mine()) {
+  const s = L.world(1, 'outside'),
+    { w, me } = s,
+    e = L.stranger(w, { x: 4, z: 0 }),
+    held = L.crate(w, { x: 5, z: 0 }),
+    van = L.van(w, { x: -6, z: -6 }),
+    log = L.wood(w, { x: 5, z: 5 });
+  L.take(w, e, held);
+  L.stow(van, log);
+  L.warmTo(w, e, me, 0.8);
+  van.van.fuel = 0.77;
+  w.van = van;
+  s.step(60);
+  visit(s, 600, 0, 4);
+  ok('what you leave is put away', e.dead && van.dead && held.dead && w.entities.get(e.id) === undefined);
+  visit(s, 0, 0, 4);
+  const again = w.entities.get(e.id),
+    v = w.entities.get(van.id);
+  ok(
+    'and is as it was when you return',
+    again?.name === e.name &&
+      L.trusts(again, me) &&
+      Math.abs(again.body.half.y - e.body.half.y) < 1e-3 &&
+      v?.van.fuel === 0.77,
+  );
+  ok('with what was in it, and it is still your van', v?.bed.items[0]?.id === log.id && w.van === v);
+}
+if (mine()) {
+  const s = L.world(1, 'outside'),
+    { w } = s,
+    here = () => w.with('item').filter(i => !i.walker && w.seeded(i.id));
+  let x = 0;
+  while (here().length < 2 && x < 900) visit(s, (x += 60), 0, 1.5);
+  const [gone, moved] = here(),
+    at = { x: moved.body.pos.x + 9, z: moved.body.pos.z };
+  w.remove(gone);
+  L.push(moved, { x: 0, z: 0 }, 0);
+  L.move(moved, { ...at, y: w.land.y(at.x, at.z) + 0.6 });
+  s.step(5);
+  visit(s, x + 700, 0, 3);
+  visit(s, x, 0, 3);
+  const m = w.entities.get(moved.id);
+  ok('what is destroyed stays destroyed', !w.entities.has(gone.id));
+  ok(
+    'what is moved stays moved, and there is one of it',
+    m && L.flat(m.body.pos, at) < 4,
+    m ? f1(L.flat(m.body.pos, at)) : 'not there',
+  );
+  visit(s, x + 1500, 0, 128);
+  const left = [...w.notes.values()].flatMap(n => n.recs);
+  const old = left.filter(r => !r.touched && w.seeded(r.id) && !w.gone.has(r.id) && w.t - r.t > L.RULES.forget + 1);
+  ok('what nobody touched is forgotten', !old.length && left.length > 0, `${left.length} written down`);
+}
+if (mine()) {
+  // a pool, half emptied
+  const s = L.world(3, 'outside'),
+    { w } = s;
+  let pool = null;
+  for (let r = 40; !pool && r < 900; r += 40) pool = L.placesNear(w.land, r, 0, 200).find(p => p.kind === 'pool');
+  visit(s, pool.x, pool.z + 8, 8);
+  const full = w.water.total();
+  visit(s, pool.x + 900, pool.z, 3);
+  visit(s, pool.x, pool.z + 8, 8);
+  ok(
+    'a pool is there once, however often you come by',
+    Math.abs(w.water.total() - full) < 0.01,
+    `${f1(full)} then ${f1(w.water.total())}`,
+  );
+  w.water.take(pool, 3, 6);
+  const less = w.water.total();
+  visit(s, pool.x + 900, pool.z, 3);
+  visit(s, pool.x, pool.z + 8, 8);
+  ok('and does not fill up again', Math.abs(w.water.total() - less) < 0.1, `${f1(less)} then ${f1(w.water.total())}`);
+}
+
 await L.close();
 console.log(bad ? `${bad} failed` : 'all passed');
 process.exit(bad ? 1 : 0);

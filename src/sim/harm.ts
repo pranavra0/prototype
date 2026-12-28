@@ -10,6 +10,7 @@ import { drop } from './hands';
 export function push(e: Entity, d: P2, v: number, up = 0) {
   const b = e.body!;
   if (e.item?.in) return; // whoever has them takes it
+  e.touched = true;
   b.rb.applyImpulse({ x: d.x * v * b.mass, y: up * b.mass, z: d.z * v * b.mass }, true);
 }
 
@@ -102,14 +103,22 @@ function falling(w: World) {
     if (t < 0.4 || !((Math.abs(up.y) < 0.35 && b.jolt.length() > 1.5) || t > 5)) continue;
     w.noise(b.pos, 26, null);
     w.emit('crash', { who: e, hard: 10 });
-    w.remove(e);
-    for (const k of [-0.33, 0, 0.33]) {
-      const p = b.pos.clone().addScaledVector(up, k * e.trunk.h),
-        l = wood(w, p, Math.max(p.y - 0.2, w.land.y(p.x, p.z)));
-      l.body!.rb.setLinvel({ x: rnd(-1, 1), y: 1.5, z: rnd(-1, 1) }, true);
-      if (e.stuff!.burning) light(w, l);
-    }
+    shatter(w, e);
   }
+}
+
+/** A trunk comes apart into logs. */
+export function shatter(w: World, e: Entity) {
+  const b = e.body!,
+    up = new Vector3(0, 1, 0).applyQuaternion(b.q);
+  w.remove(e);
+  return [-0.33, 0, 0.33].map(k => {
+    const p = b.pos.clone().addScaledVector(up, k * e.trunk!.h),
+      l = wood(w, p, Math.max(p.y - 0.2, w.land.y(p.x, p.z)));
+    l.body!.rb.setLinvel({ x: rnd(-1, 1), y: 1.5, z: rnd(-1, 1) }, true);
+    if (e.stuff!.burning) light(w, l);
+    return l;
+  });
 }
 
 /** Things that land hard break, and hurt whoever they land on. */

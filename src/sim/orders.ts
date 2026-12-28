@@ -90,7 +90,7 @@ export function aimAt(w: World, who: Entity, from: P3, dir: P3, range = 45): Aim
   let target: Entity | null = null,
     best = 0.09; // about five degrees
   for (const e of w.entities.values()) {
-    if (e === who || e.asleep || !e.body || e.item?.in || e.inside || e.trunk || e.agent?.boss === who) continue;
+    if (e === who || !e.body || e.item?.in || e.inside || e.trunk || e.agent?.boss === who) continue;
     const d = { x: e.body.pos.x - from.x, y: e.body.pos.y - from.y, z: e.body.pos.z - from.z },
       along = d.x * dir.x + d.y * dir.y + d.z * dir.z;
     if (along < 1 || along > far + 1.5) continue;

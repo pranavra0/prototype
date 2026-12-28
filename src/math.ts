@@ -12,6 +12,16 @@ export function random() {
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
+/** Run something with its own row of random numbers, so what it makes depends on nothing that happened before. */
+export function seeded<T>(n: number, f: () => T): T {
+  const was = s;
+  s = n >>> 0;
+  try {
+    return f();
+  } finally {
+    s = was;
+  }
+}
 export const rnd = (a: number, b: number) => a + random() * (b - a);
 
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));

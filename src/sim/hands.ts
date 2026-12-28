@@ -15,6 +15,7 @@ export function take(w: World, who: Entity, item: Entity) {
   item.item!.in = who;
   item.item!.last = who;
   item.item!.thrown = null;
+  item.touched = true;
   if (item.walker) limp(item);
   who.walker!.load.push(item);
   item.body!.rb.setEnabled(false);

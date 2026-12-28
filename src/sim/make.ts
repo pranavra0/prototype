@@ -207,7 +207,7 @@ export function villager(w: World, who: Character, p: P2, home: P2 = p) {
   return e;
 }
 
-const agent = (home: P2, more: Partial<Agent> = {}): Agent => ({
+export const agent = (home: P2, more: Partial<Agent> = {}): Agent => ({
   next: rnd(0, 0.4),
   seen: new Map(),
   task: null,

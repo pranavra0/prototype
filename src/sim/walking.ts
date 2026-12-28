@@ -3,7 +3,7 @@
 // Being careful, or stepping into the way you are falling, takes it off. Past 1 you go over, and so does everything you carry.
 import { Vector3 } from 'three';
 import { rnd, clamp, damp, angleDiff } from '../math';
-import type { With } from './parts';
+import type { Entity, With } from './parts';
 import { RULES } from './rules';
 import { type World, flat, yawQ, leanQ, loadOf } from './world';
 import { grudge } from './grudges';
@@ -62,22 +62,28 @@ export function walking(w: World, dt: number) {
   }
 }
 
+/** Something that could be stood on from there. */
+const under = (o: Entity, p: Vector3) => !o.item?.in && !o.inside && flat(o.body!.pos, p) < o.body!.half.length() + 0.4;
+
 /** What is under the feet, and whether they are on it. */
 function footing(w: World, e: With<'walker'>): Stride {
   const s = e.walker,
     b = e.body!,
     rest = b.half.y + s.lift;
-  const hit = w.phys.castRayAndGetNormal(
-    new w.R.Ray(b.pos, { x: 0, y: -1, z: 0 }),
-    rest + 0.7,
-    true,
-    undefined,
-    undefined,
-    undefined,
-    b.rb,
-  );
   const land = w.land.surface(b.pos.x, b.pos.z),
-    d = hit ? hit.timeOfImpact : 99;
+    alone = w.land.bare(b.pos) && !w.near(b.pos, 3.5).some(o => o !== e && under(o, b.pos)); // then there is no need to feel for it
+  const hit = alone
+    ? null
+    : w.phys.castRayAndGetNormal(
+        new w.R.Ray(b.pos, { x: 0, y: -1, z: 0 }),
+        rest + 0.7,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        b.rb,
+      );
+  const d = alone ? b.pos.y - land.y : hit ? hit.timeOfImpact : 99;
   const onLand = Math.abs(b.pos.y - d - land.y) < 0.12; // or on top of something
   const n = onLand
     ? land.n

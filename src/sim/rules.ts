@@ -32,6 +32,10 @@ export const RULES = {
   parted: 70, // metres before a follower loses you
   patience: 40, // seconds the least obedient will stand where they were put
   heatContact: 0.02, // small gaps allowed at touching surfaces
+  // How much of the world is real
+  near: 72, // metres to a region before it is made
+  far: 96, // and before it is written down again
+  forget: 120, // seconds something untouched stays written down
   // Van
   hover: 1.3,
   thrust: 10,

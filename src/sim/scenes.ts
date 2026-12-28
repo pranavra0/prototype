@@ -9,13 +9,14 @@ import { wood, fuel, food, crate, bucket, mop, cart, zone, person, PEOPLE, villa
 import { Water } from './water';
 import { type Box, Land } from './land';
 import { type Wall, Nav } from './nav';
+import { regions } from './regions';
 
 export function begin(phys: RAPIER.World, R: typeof RAPIER, seed: number, plain: boolean, walls: Box[] = []) {
   seedRng(seed);
   const w = new World(phys, R);
   w.land = new Land(seed, phys, R, plain, walls);
   w.water = new Water(w);
-  w.land.keep({ x: 0, z: 0 }, 99);
+  w.land.keep({ x: 0, z: 0 }, true);
   remember(w);
   return w;
 }
@@ -48,6 +49,7 @@ export function outside(phys: RAPIER.World, R: typeof RAPIER, seed = 1) {
   wood(w, { x: -1.5, z: 4.2 });
   wood(w, { x: 1.2, z: 3.4 });
   food(w, { x: 0.6, z: 4.4 });
+  regions(w, 99);
   return w;
 }
 

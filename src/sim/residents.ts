@@ -1,25 +1,29 @@
-// What lives at each place, or is left lying there. Happens once, the first time someone comes near.
+// What lives at each place, or is left lying there. The same every time, whoever comes and from wherever.
 import type { P2 } from './parts';
-import { type World, at, flat } from './world';
+import type { World } from './world';
+import { CHUNK, regionOf } from './land';
 import { wood, fuel, food, crate, bucket, cart, van, stranger, guard, brute, goblin, mimic } from './make';
-import type { Place } from './places';
+import { type Place, placesNear } from './places';
 
 const ROAM = 70; // metres between people out on their own, more or less
 
-/** Those who live nowhere in particular. They were there already: you only find out when you come near. */
-export function wanderers(w: World) {
-  if (w.land.plain) return;
-  const p = at(w.me),
-    n = Math.ceil(95 / ROAM);
-  for (let i = -n; i <= n; i++)
-    for (let k = -n; k <= n; k++) {
-      const I = Math.floor(p.x / ROAM) + i,
-        K = Math.floor(p.z / ROAM) + k,
-        id = `w${I},${K}`,
+/** Everything the seed puts in one region. The random numbers used here are the region's own. */
+export function residents(w: World, cx: number, cz: number, poured: boolean) {
+  const inside = (p: P2) => regionOf(p.x) === cx && regionOf(p.z) === cz,
+    middle = { x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK };
+  wanderers(w, middle, inside);
+  for (const p of placesNear(w.land, middle.x, middle.z, CHUNK)) if (inside(p)) fill(w, p, poured);
+}
+
+/** Those who live nowhere in particular. */
+function wanderers(w: World, middle: P2, inside: (p: P2) => boolean) {
+  for (let i = -1; i <= 1; i++)
+    for (let k = -1; k <= 1; k++) {
+      const I = Math.floor(middle.x / ROAM) + i,
+        K = Math.floor(middle.z / ROAM) + k,
         h = (salt: number) => w.land.hash(I, K, 300 + salt),
         q = { x: (I + 0.2 + h(1) * 0.6) * ROAM, z: (K + 0.2 + h(2) * 0.6) * ROAM };
-      if (w.spawned.has(id) || flat(p, q) > 95 || !w.land.chunkAt(q)) continue;
-      w.spawned.add(id);
+      if (!inside(q)) continue;
       const start = I === 0 && K === 0; // never quite alone at the beginning
       if ((h(3) > 0.6 && !start) || w.land.surface(q.x, q.z).kind === 2 || w.land.boxesNear(q, 3).length) continue;
       if (h(4) < 0.25 && !start)
@@ -28,8 +32,8 @@ export function wanderers(w: World) {
     }
 }
 
-/** What lives there. Happens once, the first time someone comes near. */
-export function fill(w: World, p: Place) {
+/** What lives there. */
+function fill(w: World, p: Place, poured: boolean) {
   const h = (salt: number) => w.land.hash(Math.round(p.x), Math.round(p.z), salt),
     far = Math.min(1, Math.hypot(p.x, p.z) / 900);
   const spot = (d: number, n: number): P2 => {
@@ -75,7 +79,7 @@ export function fill(w: World, p: Place) {
     if (h(31) < 0.6) for (let i = 0; i < 2; i++) stranger(w, spot(3.8, 33 + i), { x: p.x, z: p.z + 5 });
   }
   if (p.kind === 'pool') {
-    w.water.add(p, 16);
+    if (!poured) w.water.add(p, 16, null, regionOf(p.x) + ',' + regionOf(p.z));
     bucket(w, { x: p.x + 3, z: p.z }, 0);
     if (h(8) < 0.4) cart(w, spot(5.5, 9));
   }

@@ -288,7 +288,7 @@ function pretending(w: World, me: With<'mind'>, dt: number) {
 export function minds(w: World, dt: number) {
   for (const me of w.with('mind')) {
     const i = me.walker?.want;
-    if (me.item?.in && (me.walker || me.item.in.asleep)) continue; // in somebody's arms, there is not much to be done
+    if (me.item?.in && me.walker) continue; // in somebody's arms, there is not much to be done
     if (i) {
       i.x = i.z = i.hurry = 0;
       i.face = null;

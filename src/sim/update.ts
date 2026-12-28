@@ -4,7 +4,6 @@ import { rnd } from '../math';
 import { type World, at, flat } from './world';
 import { camps, firedBy, fireNear } from './fire';
 import { crew, part, trusts, warmTo } from './bonds';
-import { wanderers } from './residents';
 import { heat } from './heat';
 import { drop, letGo, leave } from './hands';
 import { carried, cargo } from './carried';
@@ -14,7 +13,7 @@ import { feelings } from './senses';
 import { minds, visitors } from './monsters';
 import { people } from './people';
 import { placesNear } from './places';
-import { fill } from './residents';
+import { regions } from './regions';
 import { acting } from './actions';
 import { rolling, spilling, orders } from './systems';
 import { driving } from './driving';
@@ -41,36 +40,19 @@ function read(w: World) {
   w.survey();
 }
 
-/** Far things stand still until someone comes back. Near places fill up the first time. */
+/** A little at a time, so it never stalls. */
 function wake(w: World) {
-  const p = at(w.me);
-  if (!w.land.chunkAt(p) || Math.floor(w.t * 15) !== Math.floor((w.t - 1 / 120) * 15)) w.land.keep(p, 1); // a little at a time, so it never stalls
-  if (Math.floor(w.t * 4) !== Math.floor((w.t - 1 / 120) * 4)) camps(w);
-  if (Math.floor(w.t * 4) === Math.floor((w.t - 1 / 120) * 4)) return;
-  for (const e of w.entities.values()) {
-    if (!e.body || e === w.me || e.item?.in) continue;
-    const d = flat(e.body.pos, p),
-      away = d > (e.asleep ? 100 : 115) || !w.land.chunkAt(e.body.pos);
-    if (away !== !!e.asleep) {
-      e.asleep = away;
-      w.changed();
-      e.body.rb.setEnabled(!away);
-      e.body.jolt.set(0, 0, 0);
-      for (const c of e.bed?.items ?? []) if (c) c.asleep = away;
-      for (const c of e.walker?.load ?? []) c.asleep = away;
-    }
-  }
-  wanderers(w);
-  for (const q of placesNear(w.land, p.x, p.z, 95)) {
-    if (!w.spawned.has(q.id) && w.land.chunkAt(q)) {
-      w.spawned.add(q.id);
-      fill(w, q);
-    }
-    if (q.big && !w.found.has(q.id) && flat(q, p) < 17) {
+  const p = at(w.me),
+    every = (n: number) => Math.floor(w.t * n) !== Math.floor((w.t - 1 / 120) * n);
+  w.land.keep(p);
+  if (every(4)) camps(w);
+  if (every(15)) regions(w);
+  if (!every(4)) return;
+  for (const q of placesNear(w.land, p.x, p.z, 17))
+    if (q.big && !w.found.has(q.id)) {
       w.found.add(q.id);
       w.emit('found', { name: q.kind });
     }
-  }
 }
 
 /** Somewhere to stand, a short way off. */

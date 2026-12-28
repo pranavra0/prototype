@@ -13,7 +13,7 @@ const VIEW: Record<string, { r: number; cone: number }> = {
 
 /** 0 not seen, up to 1 in plain sight. Low, careful people and darkness are harder to see. Firelight and a running van are not. */
 export function sees(w: World, me: Entity, o: Entity) {
-  if (o.dead || o.asleep) return 0;
+  if (o.dead) return 0;
   const a = me.body!.pos,
     b = at(o),
     V = VIEW[me.mind!.kind],

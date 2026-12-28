@@ -108,6 +108,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     need: { hands: 'any' },
     offers: (t, w, who) => !!t.van && !t.van.driver && who === w.me,
     done: (w, who, a) => {
+      a.target.touched = true;
       while (who.walker!.load.length) {
         const i = who.walker!.load.at(-1)!;
         drop(w, i);
@@ -129,6 +130,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     offers: t => !!t.cart && !t.cart.by,
     done: (_w, who, a) => {
       const c = a.target.cart!;
+      a.target.touched = true;
       c.hitch = nearestHitch(who, a.target);
       c.by = who;
       who.walker!.towing = a.target;
@@ -450,7 +452,13 @@ export function acting(w: World, dt: number) {
     const def = ACTIONS[a.id],
       emptied = def.need.hands === 'full' && !inHands(who),
       moved = a.target.body && reachOf(who, a.id, a.target) > def.range * 1.4;
-    if (who.walker.state !== 'up' || emptied || (!def.tick && !def.offers(a.target, w, who)) || moved) {
+    if (
+      who.walker.state !== 'up' ||
+      emptied ||
+      (a.target.dead && a.target.body) ||
+      (!def.tick && !def.offers(a.target, w, who)) ||
+      moved
+    ) {
       interrupt(w, who);
       continue;
     }
@@ -472,7 +480,7 @@ export function available(w: World, who: Entity, look: P2, key?: string): Offer[
     top = inHands(who);
   if (who.inside || carriedBy(who)) return [];
   for (const t of w.entities.values()) {
-    if (t === who || t.asleep || !(t.body || t.at) || flat(at(t), p) > (t.van ? 5 : 3.2)) continue;
+    if (t === who || !(t.body || t.at) || flat(at(t), p) > (t.van ? 5 : 3.2)) continue;
     for (const id of Object.keys(ACTIONS) as ActionId[]) {
       const a = ACTIONS[id];
       if (!a.key || (key && a.key !== key) || blocked(w, who, id, t)) continue;

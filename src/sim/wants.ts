@@ -3,8 +3,7 @@ import { BURNT, COOKED } from './matter';
 import { CARRY, GEAR, RULES, TOWNS } from './rules';
 import { Vector3 } from 'three';
 import { rnd, clamp } from '../math';
-import type { P2, Mind, Temper, Want, What, Wish, Entity } from './parts';
-import { notices } from './senses';
+import type { P2, Mind, Temper, What, Wish, Entity } from './parts';
 import { stand } from './decks';
 import { type World, at, flat, footing, local, tilt, seat, driver, riders, cargo, speed } from './world';
 import { burning, fireNear } from './fire';
@@ -13,15 +12,15 @@ import { inHands } from './hands';
 import { type Me, type Step, place, known, taken, shunned, first, nearest, openFloor, berth } from './planning';
 import { inZone } from './systems';
 import { SOAKED } from './life';
-import { townOf } from './towns';
-import { delivered, helpers, thanks } from './loads';
+import { sideOf } from './sides';
 import { wade } from './steering';
-import { arriving, longing, sameRoof, trekking } from './journeys';
+import { arriving, goalOf, home, longing, trekking } from './journeys';
+import { pleading } from './pleading';
 import { against, crew, likes } from './bonds';
 import { canLift } from './hands';
 import { campFor, patience } from './orders';
 import { foe as enemy, helped, unloads, kept, onward, shared, whither } from './chains';
-import { dipped, space, start, useOn } from './actions';
+import { dipped, space, useOn } from './actions';
 import { onward as wayTo } from './ways';
 import { bold, campOf, claim, close, on, stands, suppers } from './jobs';
 import { aloft, borne, inPlace, places, poseOf } from './carrying';
@@ -82,7 +81,7 @@ export function goThere(
   m.wishes.push({ key, id: null, target, point, say, run, about, score });
 }
 
-function hitOut(m: Mull, key: string, score: number, target: Entity, say: string) {
+export function hitOut(m: Mull, key: string, score: number, target: Entity, say: string) {
   m.wishes.push({ key, id: 'shove', target, point: null, score, say, run: true, about: target });
 }
 
@@ -128,9 +127,10 @@ export function options(w: World, me: Me): Wish[] {
   if (!me.mind) tinkering(m);
   const wet = drying(m);
   delivering(m);
-  if (me.agent.want?.thing !== undefined) hauling(m, me.agent.want);
-  else if (me.agent.trek) trekking(m, me.agent.trek);
-  else gathering(m);
+  if (!pleading(m)) {
+    if (me.agent.trek) trekking(m, me.agent.trek);
+    else gathering(m);
+  }
   if (!wet) tidying(m);
   longing(m);
   home(m);
@@ -580,8 +580,7 @@ function haul(m: Mull, o: Order, t: Entity, value: number): boolean {
   }
   if (held === t && aloft(t)) {
     // Off the ground. To where it was said to go, or a fire, or else along with whoever asked
-    const theirHome = t.grips!.find(e => e.agent?.want?.thing === t.id && !e.agent.boss)?.agent!.home, // whoever wants it knows where
-      point = to?.point ?? theirHome ?? camp?.p ?? { x: at(boss).x, z: at(boss).z },
+    const point = to?.point ?? camp?.p ?? { x: at(boss).x, z: at(boss).z },
       led = t.grips!.includes(boss);
     const left = flat(at(t), point);
     if (led || !to || !o.goal || flat(o.goal, point) > 1 || left < (o.far ?? 1e9) - 0.4) {
@@ -782,7 +781,7 @@ function curious(m: Mull) {
   if (w.nav || me.agent.boss || me.mind) return;
   for (const c of w.camps) {
     const d = flat(c.p, here);
-    if (d > c.seen || d < 7 || c.by === me || (townOf(w, me.agent) && flat(c.p, me.agent.home) < 9)) continue;
+    if (d > c.seen || d < 7 || c.by === me || (sideOf(w, me.agent) && flat(c.p, me.agent.home) < 9)) continue;
     const nosy = (w.night ? 0.5 : 0.3) + (0.5 - temper.shy * 0.3) * 0.5 + Math.min(0.2, c.size * 0.04),
       ring = me.agent.fears === 'fire' ? 6.5 : 3.1 + Math.max(0, temper.shy); // near enough to be warm
     goThere(m, 'look at the fire', nosy, beside(c.p, here, ring), 'see whose fire that is', false, null, 'fire');
@@ -821,7 +820,7 @@ function tinkering(m: Mull) {
         e,
       );
   }
-  if (A.boss || !townOf(w, A)) return;
+  if (A.boss || !sideOf(w, A)) return;
   for (const v of m.all) {
     if (!v.van?.wheels?.some(o => o.off) || flat(at(v), A.home) > TOWNS.near) continue;
     const tyre = m.held?.tyre || m.all.some(e => e.tyre && !e.item!.in && canLift(me, e));
@@ -1131,192 +1130,6 @@ function gathering(m: Mull) {
         fire ? use(w, me, e) : e,
       );
   }
-}
-
-/** Something heavy they want home. They try, see that it is too much for them, and look at whoever is there. Anyone who takes hold
- *  of it is welcome. */
-function hauling(m: Mull, want: Want) {
-  const { w, me, here, held } = m,
-    A = me.agent,
-    t = w.entities.get(want.thing!),
-    keep = () => {
-      A.want = { what: 'keep', p: { ...A.home }, about: 'tower', since: w.t, rest: 0, den: want.den };
-      if (held === t) me.walker.towing && start(w, me, 'release', held!);
-    };
-  const by = t ? helpers(w, t).filter(e => e !== me) : [];
-  if (by.length) want.by = [...new Set([...(want.by ?? []), ...by.map(e => e.id)])];
-  if (flat(here, A.home) < 40 && delivered(w, A.home, want.kind!)) {
-    thanks(w, me);
-    return keep();
-  }
-  if (A.boss) return; // later
-  const seen = t && !t.dead && flat(at(t), here) < (t.van ? Math.max(A.sight, 25) : A.sight); // nobody misses that
-  if (seen)
-    want.p = {
-      x: at(t).x,
-      z: at(t).z,
-      on: at(t).y > w.land.y(at(t).x, at(t).z) + 2 ? at(t).y - t.body!.half.y : undefined,
-    };
-  else if (flat(here, want.p) < 8) {
-    w.emit('gaveUp', { who: me }); // it is not there any more
-    return keep();
-  }
-  if (!seen) {
-    const to = wayTo(w, me, want.p);
-    if (to) goThere(m, 'home', RULES.longing, to, 'see to it', false, null, t ?? null);
-    return;
-  }
-  const size = Math.max(t.body!.half.x, t.body!.half.z),
-    ride = t.van ? driver(t) : null;
-  if (ride && ride !== me && !against(me, ride)) {
-    // That is one way to do it. If it is out of sight before they are in, they look for it at home
-    want.p = { ...A.home };
-    if (riders(t).includes(null) && speed(t) < 2) wish(m, 'haul', 1.5, first(w, me, 'enter', t), 'go along', true, t);
-    else goThere(m, 'haul', 0.8, beside(at(t), here, size + 2), 'go along', true, t, t);
-    return;
-  }
-  const others = (t.grips ?? []).filter(e => e !== me),
-    left = flat(at(t), A.home);
-  if (held === t && (aloft(t) || (others.length && speed(t) > 0.15))) {
-    if (!want.try || t.grips!.includes(w.me) || left < want.try.far - 1) want.try = { t: w.t, far: left };
-    if (w.t - want.try.t > 20) return enough(m, want, t); // no way to get it there
-    if (left < 4.5 && speed(t) < 0.3) return wish(m, 'haul', 1.8, first(w, me, 'release', t), 'here will do', false, t);
-    if (aloft(t))
-      m.wishes.push({
-        key: 'haul',
-        id: null,
-        target: t,
-        point: A.home,
-        score: 1.8,
-        say: `bring the ${t.name} home`,
-        about: t,
-        carry: t,
-      });
-    else goThere(m, 'haul', 1.6, pullTo(w, me, t, A.home), `bring the ${t.name} home`, false, null, t);
-    return;
-  }
-  if (held === t) {
-    want.try ??= { t: w.t, far: left };
-    if (left < want.try.far - 0.5) want.try = { t: w.t, far: left };
-    if (w.t - want.try.t < (others.length ? 14 : RULES.strain))
-      return goThere(m, 'haul', 1.4, pullTo(w, me, t, A.home), `pull at the ${t.name}`, false, null, t);
-    return enough(m, want, t);
-  }
-  // Somebody has hold of it: then so do they, however tired
-  if (others.length ? !aloft(t) || borne(t) < CARRY.enough : w.t > want.rest && !w.night) {
-    if (A.task?.key !== 'haul' || A.task.id !== 'grab') want.try = { t: w.t, far: left };
-    if (want.try && w.t - want.try.t > 25) return enough(m, want, t); // they cannot get at it
-    const hold = t.item ? holdAt(w, me, t, others) : null;
-    wish(
-      m,
-      'haul',
-      others.length ? 2 : 0.9,
-      first(w, me, 'grab', t, hold ?? handle(me, t, A.home)),
-      `take hold of the ${t.name}`,
-      false,
-      t,
-    );
-    return;
-  }
-  if (flat(here, at(t)) > size + 3.5)
-    goThere(m, 'haul', 0.4, beside(at(t), here, size + 1.8), 'stay by it', false, t, t);
-  else goThere(m, 'haul', 0.16, { x: here.x, z: here.z }, 'stay by it', false, t, t);
-}
-
-/** It is no use. Who is there? And that is where it should have gone. */
-function enough({ w, me, here }: Mull, want: Want, t: Entity) {
-  const A = me.agent;
-  if (me.walker.towing === t) start(w, me, 'release', t);
-  want.try = undefined;
-  want.rest = w.t + rnd(...RULES.breather);
-  const o = w
-    .near(here, 25)
-    .filter(e => e !== me && e.walker?.state === 'up' && !e.mind && !e.item?.in)
-    .sort((a, b) => flat(at(a), here) - flat(at(b), here))[0];
-  A.freeze = w.t + 2.8;
-  A.turn = { t: w.t + (o ? 1.5 : 0.3), to: A.home };
-  me.walker.gaze = (o ? at(o) : at(t)).clone();
-  me.walker.gazeUntil = A.freeze;
-  w.emit('baffled', { who: me });
-}
-
-/** The way it has to go, from where they have hold of it. */
-function pullTo(w: World, me: Me, t: Entity, home: P2): P2 {
-  const p = at(t),
-    to = (flat(p, home) > 6 && wayTo(w, me, home)) || home,
-    d = flat(p, to) || 1,
-    { pos } = me.body;
-  return { x: pos.x + ((to.x - p.x) / d) * 3, z: pos.z + ((to.z - p.z) / d) * 3 };
-}
-
-/** They have a home to go to, and they are not there. And once a day everyone eats, if there is anything. */
-function home(m: Mull) {
-  const { w, me, here, held } = m,
-    A = me.agent,
-    t = townOf(w, A);
-  if (!t || A.boss) return;
-  if (t.meals > 0 && !A.trek) {
-    const mine = held?.stuff?.edible && flat(here, t.p) < 9,
-      food = mine
-        ? held
-        : nearest(
-            w,
-            me,
-            'pickup',
-            e => !!e.stuff?.edible && !e.item?.in && e.stuff.done < BURNT && flat(at(e), t.p) < 9,
-          );
-    if (food && !taken(w, food, me))
-      wish(m, 'eat', mine ? 1 : 0.7, first(w, me, 'eat', food), 'eat something', false, food); // or it goes back on the pile
-  }
-  if (A.trek || A.want?.thing !== undefined || flat(here, A.home) < (A.task?.key === 'home' ? 7 : 24)) return;
-  const to = wayTo(w, me, A.home);
-  if (to) goThere(m, 'home', 0.6, to, 'go home');
-}
-
-/** Where they would go if it were up to them. */
-export const goalOf = (w: World, e: Entity): P2 | null => {
-  const { want, home } = e.agent!;
-  if (want?.what === 'reach') return want.p;
-  return want?.thing !== undefined || townOf(w, e.agent!) ? home : null;
-};
-
-/** What someone has with them that is worth taking. */
-const loaded = (o: Entity) =>
-  o.walker!.load.some(i => i.item && !i.walker) || (!!seat(o) && cargo(seat(o)!).some(i => i && !i.walker));
-
-/** Those who live off others. They leave alone whoever has nothing, or comes in greater numbers. What falls, they take home. */
-export function robbing(m: Mull) {
-  const { w, me, here, held } = m,
-    { home } = me.agent;
-  if (held) return;
-  const ours = w.near(here, 18).filter(o => o === me || sameRoof(o, me)).length;
-  for (const o of w.near(here, RULES.ambush)) {
-    if (!o.walker || o.mind || sameRoof(o, me) || o.walker.state !== 'up' || o.item?.in?.walker || !loaded(o)) continue;
-    if (flat(at(o), home) > RULES.raid || !notices(w, me, o)) continue;
-    const boss = o.agent?.boss ?? o,
-      theirs = w.near(at(o), 10).filter(e => e === boss || e.agent?.boss === boss).length;
-    if (theirs > ours) goThere(m, 'watch them', 0.7, here, 'let them pass', false, o, o);
-    else hitOut(m, 'rob' + o.id, 1.7, o, `rob ${o.name}`);
-  }
-}
-
-/** Out at dusk, and home again before it is light. What it meets on the way is its own bad luck. */
-export function prowling(m: Mull, want: Want) {
-  const { w, me, here } = m,
-    { home } = me.agent;
-  if (!w.night) {
-    if (flat(here, home) > 8) goThere(m, 'home', 0.5, home, 'go home');
-    return;
-  }
-  const { legs } = me.walker;
-  if (flat(here, want.p) < 5 || flat(want.p, home) < 1 || legs.still > 1.5 || w.t - want.since > 40) {
-    want.since = w.t; // there, or not getting there: somewhere else
-    const a = rnd(0, 6.283),
-      d = rnd(35, RULES.prowl),
-      q = { x: home.x + Math.sin(a) * d, z: home.z + Math.cos(a) * d };
-    if (w.land.chunkAt(q) && w.land.firm(q)) want.p = q;
-  }
-  goThere(m, 'prowl', 0.5, want.p, 'look for something to eat');
 }
 
 /** Things that live somewhere and are not there, or are lying on their side. */

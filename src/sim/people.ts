@@ -14,7 +14,6 @@ import { whither } from './chains';
 import { campFor, send } from './orders';
 import { go, mindEdge } from './steering';
 import { march, setDown } from './carrying';
-import { delivered } from './loads';
 import { after, footsteps } from './footsteps';
 import { knot } from './links';
 import { type Me, place, taken } from './planning';
@@ -179,16 +178,6 @@ function aboard(w: World, me: Me, v: Entity) {
     { boss, order: o } = A,
     drives = driver(v) === me,
     there = o?.target ? at(o.target) : o?.point;
-  if (!boss && A.want?.thing === v.id && driver(v) && !drives && !v.stuff!.burning) {
-    // They go along with it, and look where it has to go. want: see hauling() in wants.ts
-    const { x, z } = A.home,
-      by = driver(v)!;
-    A.want.by = [...new Set([...(A.want.by ?? []), by.id])];
-    me.walker.gaze = me.body.pos.clone().set(x, w.land.y(x, z) + 1, z);
-    me.walker.gazeUntil = w.t + 0.5;
-    if (speed(v) < 0.4 && delivered(w, A.home, v.look)) leave(w, me);
-    return;
-  }
   if (v.stuff!.burning || !boss || (o?.tree && flat(o.point, at(v)) < 9)) {
     leave(w, me);
     return;
@@ -306,8 +295,7 @@ function pursue(w: World, me: Me, task: Wish) {
 function bring(w: World, me: Me, t: Entity, to: P2) {
   const job = me.agent.order?.job,
     said = whither(me.agent.order),
-    theirs = !said && t.grips!.some(e => e.agent?.want?.thing === t.id && flat(e.agent.home, to) < 0.1),
-    fire = theirs || (!said && w.camps.some(c => flat(c.p, to) < 0.1)),
+    fire = !said && w.camps.some(c => flat(c.p, to) < 0.1),
     size = t.body!.half.x;
   if (me.walker.towing !== t) return void (me.agent.next = 0);
   if (
@@ -320,9 +308,7 @@ function bring(w: World, me: Me, t: Entity, to: P2) {
         ? said.into.maker || (said.into.van && t.kilos)
           ? 0.9
           : 1 + size + (said.into.body?.half.x ?? 0)
-        : theirs
-          ? 2.5
-          : 3.5 + size,
+        : 3.5 + size,
       said?.lay ?? null,
     )
   )

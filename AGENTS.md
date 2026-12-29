@@ -12,7 +12,7 @@ While working, run only what covers your change:
 - `node tests/world.mjs 0 4`: one quarter of the checks that the world stays whole (0 to 3)
 - `node tests/chaos.mjs 1 0.3 room`: random trouble for 0.3 game minutes (`room` or `outside`)
 - `node tests/mix.mjs` (or a share, `0 4`): puts every kind of thing with water and fire, nobody acting, and prints what comes of it
-- `node tests/survey.mjs 6 12 1 [folder]`: six valleys from seed 1, after twelve days: what you see from where, how the camps got on, how they join up, and a picture of each from above. Not a test, read it. Turn the numbers in `VALLEY`, `WORLD` and `TOWNS` in `rules.ts`
+- `node tests/survey.mjs 6 12 1 [folder]`: six valleys from seed 1, after twelve days: what you see from where, how the camps got on, how they join up, and a picture of each from above. Not a test, read it. Turn the numbers in `VALLEY`, `WORLD`, `TOWNS` and `ASKS` in `rules.ts`
 - `node tests/scale.mjs far`: what the world costs (`journey`, `smooth`, `far` or `crowd`). Run nothing else meanwhile
 - `node tests/fingerprint.mjs`: run before and after a refactor. The numbers must match.
 
@@ -52,7 +52,9 @@ What happens to things is decided by a rule that looks at their parts every step
 - There are floors above floors. A place up on one has `on`, its height. Ask `stand()`, `floorAt()` or `under()` in `decks.ts` what is there, not `land.y()`.
 - What can be switched on is `gear` (`gear.ts`, numbers in `GEAR`). A winch is a rope that is one too. A new one is a line in `make.ts`, `matter.ts` and `GEAR.found`.
 - A hub without a wheel takes any loose wheel that gets to it (`hubs.ts`). A rope that hangs can be climbed (`climbing.ts`). Neither asks who.
-- What a camp has is what lies there (`towns.ts`). Never give it a stock or a price: carriers walk there with it (`trekking()` in `journeys.ts`, `life.ts` out of sight), and somebody wants something heavy that was there anyway (`loads.ts`).
+- Who belongs together is a side (`sides.ts`), and `agent.side` says which. What a camp has is what lies there. Never give it a stock or a price: carriers walk there with it (`carriers.ts`, `trekking()` in `journeys.ts`, `life.ts` out of sight).
+- What a camp asks for is a line in the table in `asks.ts`, and whether that is done a question about the world in `answers.ts`. There are no quest states: it counts whoever did it, however, and agreed to or not. What they give (`prizes.ts`) is a real thing that lies there, by id.
+- Bubbles (`src/bubbles.ts`, what goes in them in `src/icons.ts`) are the only thing drawn over a head. Nothing in `src/sim` knows about them, or about flags and keys.
 - A way over a gap is found where something lies or hangs (`crossings.ts`), and feet wear paths (`worn.ts`). Both are coarse and kept with the world.
 - Rivers and lakes are `w.land.level()`, `depth()` and `current()`. They cost nothing until something is in them. `water.ts` is only puddles.
 - A noise that can be heard says what made it: the last thing given to `w.noise()`, see `sounds.ts`. `src/sound.ts` plays it. New recordings are CC0 and get a line in `src/sounds/SOURCES.md`.

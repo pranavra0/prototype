@@ -5,6 +5,7 @@ import { scene, THREE } from './engine';
 import { regionOf } from './sim/land';
 import { RULES } from './sim/rules';
 import { manned } from './sim/residents';
+import { sideOf } from './sim/sides';
 import { at, flat, type World } from './sim/world';
 
 interface Signal {
@@ -49,7 +50,7 @@ export class Signals {
     this.all = [];
     if (!valley) return;
     for (const { x, y, z, id } of valley.camps) {
-      const lit = seen(x, z) ? w.towns.get(id)?.lit : w.camps.some(c => flat(c.p, { x, z }) < 9);
+      const lit = seen(x, z) ? w.sides.get(id)?.lit : w.camps.some(c => flat(c.p, { x, z }) < 9);
       if (lit) this.all.push({ x, y, z, out: y + 2, n: n(x, z), lamp: false, big: 1 });
     }
     for (const { dens } of w.land.sites(at(w.me), 900))
@@ -65,7 +66,7 @@ export class Signals {
     // And whoever sits by a fire on the way to somewhere
     for (const r of w.written.values()) {
       const p = r.plan;
-      if (!p?.fire || (r.agent?.want?.den && w.towns.has(r.agent.want.den) && !r.agent.trek)) continue;
+      if (!p?.fire || (sideOf(w, r.agent) && !r.agent!.trek)) continue;
       if (w.t < p.start || !seen(p.to.x, p.to.z) || flat(p.to, at(w.me)) > 900) continue;
       const y = p.to.on ?? w.land.shape(p.to.x, p.to.z);
       this.all.push({ x: p.to.x, y, z: p.to.z, out: y + 1, n: w.land.hash(r.id % 9973, 3, 77), lamp: false, big: 0.7 });

@@ -14,12 +14,17 @@ const bin = (x: number, z: number) => (x + 2 ** 24) * 2 ** 25 + z + 2 ** 24;
 
 export class Trail {
   private bins = new Map<number, number[]>();
+  private bits: Float64Array; // of each two metres: where it begins, how it goes on, that squared, and how high both ends are
   /** way: every two metres. high: the ground there. */
   constructor(
     public way: P2[],
-    private high: number[],
+    high: number[],
   ) {
+    this.bits = new Float64Array(way.length * 7);
     way.forEach((p, i) => {
+      const q = way[i + 1] ?? p,
+        [dx, dz] = [q.x - p.x, q.z - p.z];
+      this.bits.set([p.x, p.z, dx, dz, dx * dx + dz * dz || 1, high[i], high[i + 1] ?? high[i]], i * 7);
       const from = (v: number) => Math.floor((v - WIDE - STEP) / BIN),
         to = (v: number) => Math.floor((v + WIDE + STEP) / BIN);
       for (let x = from(p.x); x <= to(p.x); x++)
@@ -34,18 +39,22 @@ export class Trail {
   near(x: number, z: number) {
     const l = this.bins.get(bin(Math.floor(x / BIN), Math.floor(z / BIN)));
     if (!l) return null;
+    const { bits } = this;
     let d = WIDE * WIDE, // squared, for this is asked very often
       y = 0;
-    for (const i of l) {
-      const a = this.way[i],
-        b = this.way[i + 1] ?? a,
-        dx = b.x - a.x,
-        dz = b.z - a.z,
-        k = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1),
-        off = (x - a.x - dx * k) ** 2 + (z - a.z - dz * k) ** 2;
+    for (let n = 0; n < l.length; n++) {
+      const i = l[n] * 7,
+        ox = x - bits[i],
+        oz = z - bits[i + 1],
+        dx = bits[i + 2],
+        dz = bits[i + 3],
+        k = clamp((ox * dx + oz * dz) / bits[i + 4], 0, 1),
+        ex = ox - dx * k,
+        ez = oz - dz * k,
+        off = ex * ex + ez * ez;
       if (off >= d) continue;
       d = off;
-      y = lerp(this.high[i], this.high[i + 1] ?? this.high[i], k);
+      y = lerp(bits[i + 5], bits[i + 6], k);
     }
     return d < WIDE * WIDE ? { d: Math.sqrt(d), y } : null;
   }
@@ -195,6 +204,7 @@ export interface Way {
   pts: P2[]; // from a to b
   long: number;
   his?: boolean; // over his bridge, or up to his door
+  gap?: P2; // where a piece of it is missing. Nobody goes that way until something lies over it
 }
 export interface Web {
   spots: P2[];

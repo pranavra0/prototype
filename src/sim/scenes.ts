@@ -14,7 +14,7 @@ import { type Box, Land } from './land';
 import { type Wall, Nav } from './nav';
 import { regions } from './regions';
 import { type Kept, restore } from './save';
-import { settle } from './towns';
+import { settle } from './sides';
 
 export function begin(phys: RAPIER.World, R: typeof RAPIER, seed: number, plain: boolean, walls: Box[] = []) {
   seedRng(seed);

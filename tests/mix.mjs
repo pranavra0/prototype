@@ -58,7 +58,10 @@ const THINGS = {
   guard: L.guard,
   bike: (w, p) => L.vehicle(w, 'bike', p),
   ...Object.fromEntries(
-    ['drum', 'tarp', 'lifter', 'lamp', 'siren', 'winch', 'wheel'].map(k => [k, (w, p) => L.thing(w, k, p)]),
+    ['drum', 'tarp', 'lifter', 'lamp', 'siren', 'winch', 'wheel', 'carcass', 'hull'].map(k => [
+      k,
+      (w, p) => L.thing(w, k, p),
+    ]),
   ),
 };
 const MUST = {
@@ -87,6 +90,8 @@ const MUST = {
     lamp: ['sinks'],
     siren: ['sinks'],
     winch: ['sinks'],
+    carcass: ['floats'],
+    hull: ['sinks'],
     person: ['wet'],
     guard: ['hurt'],
   },
@@ -100,6 +105,7 @@ const MUST = {
     rope: ['burns'],
     tarp: ['puts it out'],
     wheel: ['burns'],
+    carcass: ['burns'],
     'full bucket': ['puts it out'],
   },
 };

@@ -21,7 +21,8 @@ import { making } from './maker';
 import { regions } from './regions';
 import { thinking } from './steering';
 import { farLife, SOAKED, weather } from './life';
-import { townLife } from './towns';
+import { answers } from './answers';
+import { sideLife } from './sides';
 import { crossings } from './crossings';
 import { treading } from './worn';
 import { acting } from './actions';
@@ -62,7 +63,10 @@ function awake(w: World) {
   farLife(w);
   thinking(w);
   if (every(15)) regions(w);
-  if (every(2)) townLife(w);
+  if (every(2)) {
+    sideLife(w);
+    answers(w);
+  }
   if (every(6)) treading(w);
   if (every(1)) crossings(w);
   if (!every(4)) return;

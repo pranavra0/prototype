@@ -8,11 +8,11 @@ import { at, type World } from './world';
 import { read, type Rec, untouched, write } from './records';
 import { file } from './life';
 import { regions } from './regions';
-import type { Town } from './towns';
+import type { Side } from './sides';
 import { packed, unpacked } from './worn';
 
 /** Goes up when the seed starts making something else, or records change shape. Older worlds start over. */
-export const VERSION = 10;
+export const VERSION = 11;
 
 /** Kept as one row. Everything near you is in it, so it is written every time. */
 export interface Head {
@@ -29,7 +29,9 @@ export interface Head {
   gone: number[];
   near: Rec[];
   hearth: P2;
-  towns: Town[];
+  sides: Side[];
+  agreed: string[];
+  fallen: World['fallen'];
   crossings: World['crossings'];
   worn: [string, number, string][];
   pools: Record<string, [number, number, number][]>;
@@ -94,7 +96,9 @@ export function save(w: World): Save {
       trees: [...w.land.gone],
       gone: [...gone],
       hearth: { ...w.hearth },
-      towns: structuredClone([...w.towns.values()]),
+      sides: structuredClone([...w.sides.values()]),
+      agreed: [...w.agreed],
+      fallen: structuredClone(w.fallen),
       crossings: structuredClone(w.crossings),
       worn: packed(w),
       near,
@@ -118,7 +122,9 @@ export function restore(w: World, { head, recs, water }: Kept) {
   w.found = new Set(head.found);
   w.gone = new Set(head.gone);
   w.hearth = head.hearth;
-  w.towns = new Map(head.towns.map(t => [t.id, t]));
+  w.sides = new Map(head.sides.map(t => [t.id, t]));
+  w.agreed = new Set(head.agreed);
+  w.fallen = head.fallen;
   w.crossings = head.crossings;
   w.worn = unpacked(head.worn);
   w.land.gone = new Set(head.trees);

@@ -2,7 +2,8 @@
 import { burst, centre, daylight, focus, scene, THREE } from './engine';
 import { cube, WATER, type Model } from './blocks';
 import { Flames } from './flames';
-import { Marks } from './marks';
+import { Bubbles } from './bubbles';
+import { Flags } from './flags';
 import { Rings } from './rings';
 import { dark, MODELS } from './models';
 import { AROUND, type Box, CHUNK, type Chunk } from './sim/land';
@@ -59,7 +60,8 @@ export class View {
   private signs: Signs;
   private boxes = new THREE.InstancedMesh(cube, new THREE.MeshStandardMaterial({ roughness: 1 }), MANY);
   private flames = new Flames();
-  private over = new Marks();
+  private over: Bubbles;
+  private flags: Flags;
   private rings: Rings;
   private wet = new THREE.InstancedMesh(
     new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2),
@@ -101,6 +103,8 @@ export class View {
     this.signals = new Signals(w);
     this.signs = new Signs(w);
     this.rings = new Rings(w);
+    this.over = new Bubbles(w);
+    this.flags = new Flags(w);
   }
   private modelOf(e: Entity, look: Exclude<Look, 'wet'>) {
     const had = this.models.get(e.id);
@@ -154,6 +158,14 @@ export class View {
         break;
       case 'sent':
         this.nod(d.who);
+        break;
+      case 'asks':
+        this.models.get(d.who.id)?.model.kick?.('pleased', 1);
+        break;
+      case 'agreed':
+        this.nod(d.by);
+        this.back = d.yes ? { who: d.who, t: this.w.t + 0.45 } : null;
+        this.models.get(d.who.id)?.model.kick?.(d.yes ? 'pleased' : 'agreed', 1);
         break;
       case 'won':
       case 'joined':
@@ -463,6 +475,7 @@ export class View {
         scene.add(m);
       }
   }
+  private back: { who: Entity; t: number } | null = null; // who is about to nod back
   private looked = -9;
   draw(dt: number) {
     const { w } = this;
@@ -474,6 +487,10 @@ export class View {
     if (w.t - this.looked > 0.5) {
       this.looked = w.t;
       this.landmarks();
+    }
+    if (this.back && w.t > this.back.t) {
+      this.nod(this.back.who);
+      this.back = null;
     }
     this.signals.draw();
     this.signs.draw();
@@ -515,11 +532,11 @@ export class View {
     this.wet.instanceMatrix.needsUpdate = true;
     this.rings.draw(dt);
     this.flames.draw(w, dt, e => this.at(e));
-    this.over.draw(
-      dt,
-      e => this.models.get(e.id)?.model.root.position ?? at(e),
-      this.asking ? w.near(at(w.me), 32).filter(e => e.agent && e !== w.me) : this.one ? [this.one] : [],
-      w,
-    );
+    const back = this.models.get(w.me.id);
+    if (back) this.flags.draw(dt, back.model.root);
+  }
+  /** Once the camera is where it will be: what hangs in the air and faces it. */
+  above(dt: number) {
+    this.over.draw(dt, e => this.models.get(e.id)?.model.root.position ?? at(e), this.one, this.asking);
   }
 }

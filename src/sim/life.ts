@@ -10,7 +10,8 @@ import { forEachRec, type Rec } from './records';
 import { KINDS } from './make';
 import { real } from './regions';
 import { onwards } from './residents';
-import { arrived, townOf } from './towns';
+import { arrived } from './carriers';
+import { sideOf } from './sides';
 import { trodden } from './worn';
 
 export interface Plan {
@@ -107,7 +108,7 @@ export function farLife(w: World) {
       if (w.written.get(r.id) !== r || !unfile(w, r)) continue; // real by now, or gone
       live(w, r, w.t);
       if (w.live.has(keyOf(whereAt(r, w.t)))) {
-        if (!townOf(w, r.agent) && !r.agent.trek) r.agent.home = { ...r.plan!.to };
+        if (!sideOf(w, r.agent) && !r.agent.trek) r.agent.home = { ...r.plan!.to };
         real(w, r);
       } else {
         file(w, r);
@@ -222,10 +223,9 @@ function plan(w: World, r: Alive) {
     { walker: s, agent: a } = r,
     { work, grab, haste } = s.temper,
     here: P2 = { ...spotOf(r), on: near(a.home, r) ? a.home.on : undefined },
-    town = townOf(w, a),
+    town = sideOf(w, a),
     met = !town && (!w.seeded(r.id) || !!r.touched || a.bond.length > 0),
-    after = a.want?.thing !== undefined ? a.want.p : null, // something too heavy for them, that they stay about
-    base: P2 = a.trek ? here : (after ?? a.home); // where they sleep
+    base: P2 = a.trek ? here : a.home; // where they sleep
   seeded(w.land.hash(r.id, Math.round(t * 10), 910) * 2 ** 32, () => {
     const night = nightAt(w, t),
       about = scatter; // the ground is looked at once someone is there to see it: clear() in regions.ts
@@ -236,7 +236,7 @@ function plan(w: World, r: Alive) {
       score = value;
       best = { say, to, secs, more };
     };
-    want('look around', 0.15, () => about(base, after ? 5 : 12), rnd(15, 50));
+    want('look around', 0.15, () => about(base, 12), rnd(15, 50));
     const light = (o: Rec) => (KINDS[o.look as 'wood']?.mass ?? 1e9) <= 60 * (r.size ?? 0.77) ** 3 * RULES.lift;
     const useful = (ok: (r: Rec) => boolean) =>
       w.notes
@@ -254,7 +254,7 @@ function plan(w: World, r: Alive) {
         log = a.fears === 'fire' ? undefined : useful(o => !!MATTER[o.look]?.kindling),
         fire = a.fears !== 'fire' && (town && !a.trek ? town.lit : !!log || rnd(0, 1) < work * 0.8); // or they knocked down a tree
       want('camp', 0.55 + (1 - strength), () => about(base, 3), secs, { fire });
-    } else if (!after) {
+    } else {
       const thing = useful(o => MATTER[o.look] !== undefined && o.look !== 'mop' && flat(spotOf(o), a.home) > 5);
       if (thing) want('gather', 0.42 * work + grab * 0.8, () => spotOf(thing), rnd(5, 20), { thing: thing.id });
       else if (rnd(0, 1) < 0.5)

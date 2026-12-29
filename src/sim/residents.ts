@@ -1,8 +1,9 @@
 // Who lives in each spot, and what lies about. The same every time, whoever comes and from wherever.
 import { seeded } from '../math';
-import type { Entity, Goods, P2, Toy, Want } from './parts';
-import { GEAR } from './rules';
-import type { World } from './world';
+import type { Entity, Goods, Look, P2, Toy, Want } from './parts';
+import type { Placed } from './placed';
+import { GEAR, type Vehicle, VEHICLES } from './rules';
+import { at, type World } from './world';
 import { CHUNK, regionOf } from './land';
 import {
   wood,
@@ -46,16 +47,78 @@ export function densIn(w: World, cx: number, cz: number) {
 }
 type Lived = ReturnType<typeof densIn>[number];
 
-/** Whether anyone is left of those the seed has living there, as far as anybody knows. */
-export function manned(w: World, den: Den) {
+/** Those who are left of the ones the seed has living there, by id. */
+export function dwelling(w: World, den: Den): number[] {
   const [cx, cz] = [regionOf(den.spot.x), regionOf(den.spot.z)],
     l = densIn(w, cx, cz).find(l => l.den === den);
-  if (!l) return false;
+  if (!l) return [];
   const first = w.numbers(cx, cz, 1, (l.at % 16) * 8);
-  for (let i = 0; i < KEEPERS[den.who].many[0]; i++)
-    if (!w.gone.has(first + i) || w.written.has(first + i)) return true;
-  return false;
+  return Array.from({ length: KEEPERS[den.who].many[0] }, (_, i) => first + i).filter(id => exists(w, id));
 }
+export const manned = (w: World, den: Den) => dwelling(w, den).length > 0;
+
+/** Real, written down, or still just as the seed makes it. */
+export const exists = (w: World, id: number) =>
+  w.entities.has(id) || w.written.has(id) || (w.seeded(id) && !w.gone.has(id));
+
+/** Which side those who live there are on. */
+export const sideAt = (site: Pick<Site, 'id'>, den: Den) => (site.id === 'his' ? 'his' : den.id);
+
+/** Where something is now, or where the seed puts it if nobody has been there. */
+export function whereIs(w: World, id: number): P2 | null {
+  const e = w.entities.get(id),
+    r = w.written.get(id);
+  if (e) return flatOf(e.item?.in ? at(e.item.in) : at(e));
+  if (r) return { x: r.at[0], z: r.at[2] };
+  if (!w.seeded(id) || w.gone.has(id)) return null;
+  const { cx, cz, round, n } = w.numbered(id);
+  if (round === 1) return densIn(w, cx, cz).find(l => l.at % 16 === n >> 3)?.den.spot ?? null;
+  return (round === 31 ? placedIn(w.land, cx, cz)[n] : lies(w, cx, cz)[n]) ?? null;
+}
+/** All that the seed has put within reach of there and that is still there, wherever it is now, the nearest first. */
+export function findable(
+  w: World,
+  from: P2,
+  [least, most]: [number, number],
+  ok: (kind: Look, p: Placed | null) => boolean,
+): { id: number; kind: Look; p: P2 }[] {
+  const { valley } = w.land,
+    sites = valley ? sitesNear(w.land, from, most) : [],
+    near = (p: P2) => Math.hypot(p.x - from.x, p.z - from.z) < most,
+    keys = (l: P2[]) => new Set(l.filter(near).map(p => regionOf(p.x) + ',' + regionOf(p.z))),
+    out: { id: number; kind: Look; p: P2 }[] = [],
+    add = (id: number, kind: Look) => {
+      const p = exists(w, id) ? whereIs(w, id) : null,
+        d = p ? Math.hypot(p.x - from.x, p.z - from.z) : Infinity;
+      if (p && d >= least && d <= most) out.push({ id, kind, p });
+    };
+  for (const key of keys(sites.flatMap(s => s.loose.filter(l => ok(l.kind, null))))) {
+    const [cx, cz] = key.split(',').map(Number);
+    for (const l of lies(w, cx, cz)) if (l.kind !== 'mimic' && ok(l.kind, null)) add(l.id, l.kind);
+  }
+  for (const key of keys(sites.flatMap(s => s.placed.filter(p => ok(p.what, p))))) {
+    const [cx, cz] = key.split(',').map(Number);
+    placedIn(w.land, cx, cz).forEach((p, n) => p && ok(p.what, p) && add(w.numbers(cx, cz, 31, n), p.what));
+  }
+  const far = (p: P2) => Math.hypot(p.x - from.x, p.z - from.z);
+  return out.sort((a, b) => far(a.p) - far(b.p));
+}
+
+/** What something is, wherever it is. */
+export function lookOf(w: World, id: number): Look | null {
+  const it = w.entities.get(id) ?? w.written.get(id);
+  if (it) return it.look;
+  if (!w.seeded(id) || w.gone.has(id)) return null;
+  const { cx, cz, round, n } = w.numbered(id);
+  if (round === 31) return placedIn(w.land, cx, cz)[n]?.what ?? null;
+  if (round !== 1) return lies(w, cx, cz)[n]?.kind ?? null;
+  const who = densIn(w, cx, cz).find(l => l.at % 16 === n >> 3)?.den.who;
+  return who
+    ? ({ beast: 'brute', guards: 'guard', little: 'goblin', camp: 'person', raiders: 'person' } as const)[who]
+    : null;
+}
+
+const flatOf = ({ x, z }: P2): P2 => ({ x, z });
 
 /** Those who live in a spot are made. The same ones every time. */
 const moveIn = (w: World, cx: number, cz: number, l: Lived): Entity[] =>
@@ -127,6 +190,13 @@ function hoard(w: World, site: Site, den: Den, add: (l: Lies) => void) {
   for (let i = 0; i < 2; i++) if (h(11 + i) < 0.6) put(plenty, 13 + i, 2.8);
 }
 
+/** Which wheel is missing, or -1: the last one to need one took it from there. */
+export function bareHub(w: World, p: Placed) {
+  const h = w.land.hash(p.x * 7, p.z * 7, 61),
+    V: Vehicle | null = p.what === 'maker' || p.what === 'tank' ? null : VEHICLES[p.what];
+  return V?.wheels && h < GEAR.bare ? Math.floor((h / GEAR.bare) * V.wheels.at.length) : -1;
+}
+
 /** What stands in one region for whoever finds it. Each has a number of its own, whatever has become of the others. */
 export function standing(w: World, cx: number, cz: number) {
   placedIn(w.land, cx, cz).forEach((p, n) => {
@@ -141,8 +211,8 @@ export function standing(w: World, cx: number, cz: number) {
         else {
           const { van } = vehicle(w, p.what, at, p.yaw);
           van!.fuel = p.fuel;
-          const h = w.land.hash(p.x * 7, p.z * 7, 61); // the last one to need a wheel took one from it
-          if (van!.wheels && h < GEAR.bare) van!.wheels[Math.floor((h / GEAR.bare) * van!.wheels.length)].off = true;
+          const n = van!.wheels ? bareHub(w, p) : -1;
+          if (n >= 0) van!.wheels![n].off = true;
         }
       },
       31,
@@ -174,8 +244,8 @@ function dwellers(w: World, { site, den }: Lived) {
       about: 'tower',
       since: w.t,
       rest: 0,
-      den: den.id,
     };
+    e.agent!.side = sideAt(site, den);
   }
 }
 

@@ -16,7 +16,10 @@ import { intake, stores } from './fuelling';
 import { hanging, holdOf } from './climbing';
 import { hub, hubNear } from './hubs';
 import { KINDS, thing } from './make';
-import { ate } from './towns';
+import { askOf } from './asks';
+import { pleads } from './pleading';
+import { agree } from './prizes';
+import { ate } from './sides';
 import { hit } from './sounds';
 import { splash } from './water';
 
@@ -30,7 +33,7 @@ export interface Need {
 
 export interface Action {
   label: string; // a word or two. What it is done to is marked on screen
-  key: 'tap' | 'hold' | null; // how the player asks for it. A tap takes, or puts what you hold to something. Held: what else there is to do
+  key: 'tap' | 'hold' | 'nod' | null; // how the player asks for it. A tap takes, or puts what you hold to something. Held: what else there is to do
   offers(target: Entity, w: World, who?: Entity): boolean; // does this target allow it at all, now?
   need: Need;
   fits?(target: Entity, held: Entity): boolean;
@@ -519,6 +522,16 @@ export const ACTIONS: Record<ActionId, Action> = {
       if (canLift(who, e) && !inHands(who)) take(w, who, e);
       w.noise(p, 12, who, hit(w, e));
     },
+  },
+  /** They ask, you nod. Again: you will not after all. It moves nothing: whether it is done is up to the world, see asks.ts. */
+  agree: {
+    label: 'agree',
+    key: 'nod',
+    range: 2.6,
+    dur: 0,
+    need: { hands: 'any' },
+    offers: (t, w, who) => who === w.me && pleads(w, t),
+    done: (w, _who, a) => agree(w, a.target, askOf(w, a.target)!.side),
   },
   open: {
     label: 'open',

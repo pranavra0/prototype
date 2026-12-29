@@ -70,7 +70,7 @@ export const decksNear = (w: World, p: P2, r: number, but?: Entity): Deck[] => [
 
 /** Whoever lives near knows every way there is. */
 export const atHome = (w: World, e: Entity) =>
-  !!e.agent?.want?.den && w.towns.has(e.agent.want.den) && flat(e.agent.home, e.body!.pos) < RULES.local;
+  !!e.agent && w.sides.has(e.agent.side) && flat(e.agent.home, e.body!.pos) < RULES.local;
 
 /** All that someone knows of: the structures, which anyone can see from afar, and loose things where they last saw them. */
 export function decksKnown(w: World, me: Entity, p: P2, r: number, but?: Entity): Deck[] {

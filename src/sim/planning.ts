@@ -4,6 +4,7 @@ import { type World, at, flat } from './world';
 import { fireNear } from './fire';
 import { inHands } from './hands';
 import { ACTIONS } from './actions';
+import { isKept } from './asks';
 
 export type Me = With<'agent' | 'body' | 'walker'>;
 
@@ -19,8 +20,10 @@ export const place = (me: Me, e: Entity): P2 => me.agent.seen.get(e.id) ?? at(e)
 
 export const known = (me: Me) => [...me.agent.seen.values()].map(s => s.e);
 
+/** Somebody else is at it, or it has been promised to somebody. Those who go along with you do not care about that. */
 export const taken = (w: World, e: Entity, me: Entity) =>
-  !!e.reserved && e.reserved.by !== me && e.reserved.until > w.t && !e.reserved.by.dead;
+  (!!e.reserved && e.reserved.by !== me && e.reserved.until > w.t && !e.reserved.by.dead) ||
+  (!me.agent?.boss && isKept(w, e.id));
 
 /** What to do first in order to do this. Works backwards through what the action needs, whatever the objects are. */
 export function first(w: World, me: Me, id: ActionId, target: Entity, point: P2 | null = null, depth = 0): Step | null {

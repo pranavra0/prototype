@@ -145,6 +145,9 @@ export function creature(e: Entity): Model {
         tall.v += 5;
         jump(2.8);
         twist.v += 11;
+      } else if (what === 'agreed') {
+        tall.v -= 7; // you will not after all
+        alarm = 0;
       } else if (what === 'startled') {
         jump(2.2 + hard * 0.7);
         alarm = 0.8;

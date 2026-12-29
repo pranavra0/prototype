@@ -51,7 +51,7 @@ const HINTS: Hint[] = [
     codes: ['KeyR'],
     word: 'look around',
     long: true,
-    when: w => w.near(at(w.me), RULES.heard).some(e => !!e.agent && e !== w.me),
+    when: w => w.agreed.size > 0 || w.near(at(w.me), RULES.heard).some(e => !!e.agent && e !== w.me),
   },
   { id: 'talk', key: 'G', codes: ['KeyG'], word: 'talk to them', long: true, when: w => crew(w, w.me).length > 0 },
   { id: 'this', key: 'left', codes: ['Mouse'], word: 'this, then there', talk: true, when: () => true },

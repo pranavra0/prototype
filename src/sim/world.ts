@@ -9,7 +9,7 @@ import { CHUNK, type Land, regionOf } from './land';
 import type { Nav } from './nav';
 import type { Note } from './regions';
 import type { Rec } from './records';
-import type { Town } from './towns';
+import type { Side } from './sides';
 import type { Worn } from './worn';
 
 /** Fires close together, seen from far away as one. */
@@ -57,7 +57,9 @@ export class World {
   dueAt = 0; // and how far along that we are
   gone = new Set<number>(); // what the seed makes that has been changed or destroyed, by id
   fading: { rec: Rec; until: number }[] = [];
-  towns = new Map<string, Town>(); // the camps, and how they get on
+  sides = new Map<string, Side>(); // the camps, and how they get on
+  agreed = new Set<string>(); // which of them you have said you would do something for
+  fallen: { id: number; t: number }[] = []; // who has died lately, and when. What a side knows of it is up to the side
   worn = new Map<string, Worn>(); // where people have walked, by region
   crossings: { id: number; x: number; z: number }[] = []; // what lies or hangs over water or a drop, for somebody put it there
   seeks: { who: Entity; way: Generator<void, P2[]>; then: (path: P2[]) => void }[] = []; // who is looking for a way somewhere
@@ -104,6 +106,14 @@ export class World {
   /** Where the numbers of what the seed puts in a region begin. */
   numbers(cx: number, cz: number, round = 0, first = 0) {
     return SEEDED + (round & 31) * 2 ** 47 + ((cx & 0xfffff) * 2 ** 20 + (cz & 0xfffff)) * 128 + first;
+  }
+  /** The other way round: which region something is from, and which one of what is there. */
+  numbered(id: number) {
+    const k = id - SEEDED,
+      round = Math.floor(k / 2 ** 47),
+      n = Math.floor((k - round * 2 ** 47) / 128),
+      near = (c: number) => (c >= 2 ** 19 ? c - 2 ** 20 : c);
+    return { cx: near(Math.floor(n / 2 ** 20)), cz: near(n % 2 ** 20), round, n: k % 128 };
   }
   /** Make what the seed puts in a region. Everything gets the same number every time. Gives back what is new.
    *  round: for those who come after others who lived there before. first: where their numbers begin, of 128. */

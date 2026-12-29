@@ -31,8 +31,9 @@ const SHAPES: Record<SignShape, Bar[]> = {
   ],
   star: [0, 1, 2, 3].map(i => [0, 0, 1.2, i * Q]),
 };
-const THICK = 0.2,
-  LEAST = 13, // pixels across
+export const THICK = 0.2;
+export const barsOf = (shape: SignShape) => SHAPES[shape];
+const LEAST = 13, // pixels across
   FAR = 1000;
 
 export class Signs {

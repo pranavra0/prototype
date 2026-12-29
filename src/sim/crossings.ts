@@ -1,6 +1,8 @@
 // What lies or hangs where there was no way, and now there is one. Everybody who sees it thinks again.
 import { Vector3 } from 'three';
 import type { Entity } from './parts';
+import type { Way } from './trails';
+import { KINDS } from './make';
 import { RULES } from './rules';
 import { at, flat, local, speed, type World } from './world';
 
@@ -55,3 +57,14 @@ export function crossings(w: World) {
     }
   }
 }
+
+/** Whether a way can be gone all along: nothing is missing from it, or something wide enough to walk on lies there. */
+export const passable = (w: World, { gap }: Way) =>
+  !gap ||
+  w.crossings
+    .filter(c => flat(c, gap) < 1.6)
+    .reduce((n, { id }) => {
+      const e = w.entities.get(id),
+        look = e?.look ?? w.written.get(id)?.look;
+      return n + (KINDS[look as 'beam']?.half[2] ?? 0) * 2;
+    }, 0) > 0.7;

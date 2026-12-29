@@ -3,7 +3,7 @@ import { rnd } from '../math';
 import type { Entity, P2 } from './parts';
 import { footing, type World } from './world';
 import { RULES } from './rules';
-import { townOf } from './towns';
+import { sideOf } from './sides';
 
 export const likes = (e: Entity, o: Entity) => e.agent?.bond.get(o.id) ?? 0;
 
@@ -50,7 +50,10 @@ export function part(w: World, e: Entity, why: string) {
   if (!from) return;
   A.boss = A.order = null;
   A.next = 0;
-  if (!townOf(w, A)) A.home = footing(w, e); // here will do
+  const own = sideOf(w, A);
+  if (!own)
+    A.home = footing(w, e); // here will do
+  else if (!own.folk.includes(e.id)) own.folk.push(e.id); // they still have somewhere to go
   w.emit('parted', { who: e, from, why });
 }
 
@@ -58,7 +61,10 @@ export function part(w: World, e: Entity, why: string) {
 export function settle(w: World, e: Entity, by: P2) {
   const A = e.agent!;
   part(w, e, 'they stay');
-  if (A.want?.what === 'keep') A.want = null; // they had left that already
+  if (A.want?.what === 'keep') A.want = null; // they leave that
+  const own = sideOf(w, A);
+  if (own) own.folk = own.folk.filter(id => id !== e.id);
+  A.side = '';
   const { on } = footing(w, e);
   A.home = { x: by.x, z: by.z, on };
   if (A.want) A.want.rest = w.t + rnd(...RULES.sojourn);

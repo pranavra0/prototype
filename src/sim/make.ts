@@ -1,7 +1,20 @@
 // Recipes: everything that can be put into the world.
 import { Vector3, Quaternion } from 'three';
 import { rnd } from '../math';
-import type { P2, Body, Item, ItemKind, Temper, Walker, MonsterState, Mind, Agent, Entity, With } from './parts';
+import type {
+  P2,
+  Body,
+  Item,
+  ItemKind,
+  Temper,
+  Walker,
+  MonsterState,
+  Mind,
+  Agent,
+  Entity,
+  Remains,
+  With,
+} from './parts';
 import { type V3, type Vehicle, type VehicleKind, GEAR, MAKER, RULES, VEHICLES } from './rules';
 import { type World, yawQ } from './world';
 
@@ -86,6 +99,8 @@ export const KINDS: Record<
   siren: { half: [0.2, 0.2, 0.26], mass: 6 },
   winch: { half: [0.24, 0.18, 0.22], mass: 14 },
   wheel: { half: [0.21, 0.6, 0.6], mass: 30, round: 'x' },
+  carcass: { half: [0.85, 0.6, 0.95], mass: 260 },
+  hull: { half: [0.38, 0.3, 0.75], mass: 34 },
 };
 
 /** What there is to it besides being a thing. */
@@ -111,6 +126,14 @@ export function thing(w: World, kind: Exclude<ItemKind, 'living'>, p: P2, y?: nu
     item: item(kind),
     ...parts(kind),
   }) as With<'item' | 'body'>;
+}
+
+/** What is left of somebody. was: who. */
+export function remains(w: World, look: Remains, p: P2, y: number, was: number) {
+  const e = thing(w, look, p, y) as Entity;
+  e.was = was;
+  e.touched = true;
+  return e;
 }
 
 export const wood = (w: World, p: P2, y?: number) => thing(w, 'wood', p, y),
@@ -292,6 +315,7 @@ export const agent = (home: P2, more: Partial<Agent> = {}): Agent => ({
   after: new Map(),
   even: 0,
   home: { x: home.x, z: home.z, on: home.on },
+  side: '',
   dir: { x: 0, z: 1 },
   sight: 12,
   bond: new Map(),

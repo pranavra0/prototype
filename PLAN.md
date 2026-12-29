@@ -185,11 +185,15 @@ type Ask = { from: number; prize: number | null } & ( // who asks, and what they
 | `camping.ts` | Out of the wind, resting, waking at your last fire | new |
 | `signs.ts` (outside `sim`) | Draws the signs of the camps, from afar too | new |
 | `journeys.ts` | What people are out for in the long run | out of `wants.ts` |
-| `sides.ts` | Who belongs together, what they make, need and hold, and sending people out for it | `towns.ts` and `loads.ts`, about half as long |
+| `sides.ts` | Who belongs together, what they make, need and hold | `towns.ts` |
+| `carriers.ts` | Sending people out for it | `towns.ts` and `loads.ts` |
 | `news.ts` | Makes facts, says who saw them, and passes them on | new |
-| `asks.ts` | What a side asks for, and whether it is done or can no longer be | new. Two tables |
+| `asks.ts` | What a side asks for, and why | new. A table |
+| `answers.ts` | Whether that is done or can no longer be | new. The other table |
+| `prizes.ts` | What they give for it, and who makes off with it | new |
+| `pleading.ts` | How they ask | new |
 | `him.ts` | Makes him. Only what makes him himself | new, short |
-| `bubbles.ts` (outside `sim`) | Draws bubbles, flags and moons | `marks.ts` |
+| `bubbles.ts` (outside `sim`) | Draws bubbles and moons, with what goes in them in `icons.ts`. `flags.ts` draws the flags | `marks.ts` |
 
 **Goes:** `countries.ts`, `lab.ts`, the river scene, the monolith and `WORLD.gate`, camps being found as you walk (`openTowns`, `surveyed`, `asked`), dens changing hands by a roll of the dice (`moving.ts`), wanderers sown per region.
 

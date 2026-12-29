@@ -22,6 +22,7 @@ export function call(w: World, who: Entity, one: Entity | null = null) {
     if (!e.agent || e === who || flat(at(e), at(who)) > RULES.heard || e.walker!.out > 0) continue;
     e.walker!.gaze = at(who).clone();
     e.walker!.gazeUntil = w.t + 1.5;
+    e.agent.asked = undefined; // and look over there again, if they ask for something
     if (!trusts(e, who)) continue;
     if (e.item?.in?.bed && !seat(e)) drop(w, e);
     interrupt(w, e);

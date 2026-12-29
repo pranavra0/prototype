@@ -194,6 +194,15 @@ function rope(winch = false): Model {
   };
 }
 
+/** Two bars across each other, where an eye was. */
+function shutEye(to: THREE.Object3D, p: [number, number, number], size: number, up = false) {
+  for (const s of [-1, 1]) {
+    const m = part(to, INK, p, up ? [size, 0.02, size * 0.28] : [size, size * 0.28, 0.02]);
+    if (up) m.rotation.y = (s * Math.PI) / 4;
+    else m.rotation.z = (s * Math.PI) / 4;
+  }
+}
+
 export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
   person: creature,
   guard: creature,
@@ -255,6 +264,19 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
         water.visible = e.liquid!.amount > 4;
       },
     };
+  },
+  // Lying down, with nobody looking out of it any more
+  carcass: () => {
+    const root = new THREE.Group();
+    part(root, '#7d3a34', [0, 0, 0], [1.7, 1.2, 1.9]);
+    for (const x of [-0.42, 0.42]) shutEye(root, [x, 0.25, 0.96], 0.42);
+    return { root };
+  },
+  hull: () => {
+    const root = new THREE.Group();
+    part(root, '#4b5058', [0, 0, 0], [0.76, 0.6, 1.5]);
+    for (const x of [-0.17, 0.17]) shutEye(root, [x, 0.31, 0.45], 0.2, true);
+    return { root };
   },
   tarp: () => {
     const root = new THREE.Group(),

@@ -73,6 +73,7 @@ let w: World,
   rest: Rest | null = null, // how what they carry would lie there
   restAt = 0, // and when that is worked out again
   calling = -1,
+  plea: Offer | null = null, // what somebody wants of you, that F says yes to
   asking = false, // R is held, to see what everyone is after
   talk: { t: number; aim: Aim | null; x: number; y: number; open: boolean } | null = null, // while G is down: where the pointer is, and what a tap is for
   drawn = 0, // how far the camera is drawn back to talk
@@ -91,7 +92,7 @@ function control() {
     i = s.want,
     a = axis(),
     look = { x: -Math.sin(cam.yaw), z: -Math.cos(cam.yaw) };
-  first = second = null;
+  first = second = plea = null;
   aim = null;
   next = [];
   asking = false;
@@ -134,6 +135,8 @@ function control() {
   }
   if (talk) return press.spend();
   if (pressed('Mouse')) shove(w, me, look);
+  plea = available(w, me, look, 'nod')[0] ?? null;
+  if (plea && pressed('KeyF')) start(w, me, plea.id, plea.target);
   first = handy(w, me, look);
   second = available(w, me, look, 'hold')[0] ?? null;
   if (struck && !first && !second) {
@@ -402,6 +405,12 @@ function prompts(me: Entity) {
     const down2 = first.id === 'putdown' || first.id === 'release';
     add(first.target, { key: 'E', word: down2 && learned('put') ? '' : first.label, down: down && !second });
   }
+  if (plea)
+    add(plea.target, {
+      key: 'F',
+      word: w.agreed.has(plea.target.agent!.side) ? 'never mind' : 'agree',
+      down: held('KeyF'),
+    });
   if (second) add(second.target, { key: 'E', word: second.label, down, ring: press.share(w.t) });
 
   if (!ride && !s.acting && s.state === 'up' && !heldUp(me)) nearby(me, add);
@@ -690,6 +699,7 @@ launch({
     view.one = captured() && !talk ? lookedAt(w, w.me, camera.position, pointing()) : null;
     view.draw(dt);
     moveCamera(dt);
+    view.above(dt);
     sounds.draw();
   },
   hud() {

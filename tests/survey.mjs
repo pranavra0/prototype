@@ -53,7 +53,7 @@ o['longest way from camp to camp'] = Math.round(
     ...v.camps.flatMap(a =>
       v.camps
         .filter(b => b !== a)
-        .map(b => L.between(w, w.towns.get(a.id), w.towns.get(b.id))?.length * L.TOWNS.stage || Infinity),
+        .map(b => L.between(w, w.sides.get(a.id), w.sides.get(b.id))?.length * L.TOWNS.stage || Infinity),
     ),
   ),
 );
@@ -107,7 +107,7 @@ for (const form of ['ruin', 's'])
 
 // ---------- how camps get on ----------
 const n = { found: 0, nothing: 0, sent: 0, brought: 0, over: 0, came: 0, left: 0 },
-  towns = () => [...w.towns.values()];
+  towns = () => [...w.sides.values()];
 w.listeners.push((name, d) => name === 'town' && n[d.what]++);
 o['people'] = sum(towns(), t => t.folk.length);
 for (let s = 0; s < (days - 1) * L.RULES.day * 2; s++) {
@@ -115,7 +115,7 @@ for (let s = 0; s < (days - 1) * L.RULES.day * 2; s++) {
   w.clock += 0.5 / L.RULES.day;
   if (w.clock >= 1) (w.clock--, w.days++);
   for (let i = 0; i < 20; i++) L.farLife(w);
-  L.townLife(w);
+  L.sideLife(w);
 }
 o[`people after ${days} days`] = sum(towns(), t => t.folk.length);
 o['camps left'] = towns().length;
@@ -130,7 +130,7 @@ for (const [k, name] of Object.entries({
   left: 'and left',
 }))
   o[name] = n[k];
-o['camps that lack something'] = towns().filter(t => L.lacks(t, L.lots(w, t.p)).length).length;
+o['camps that lack something'] = towns().filter(t => L.lacks(t, L.lots(w, t.home)).length).length;
 o['squares of path worn'] = sum([...w.worn.values()], r => r.cells.filter(c => c > L.WEAR.shows).length);
 
 // ---------- from above ----------

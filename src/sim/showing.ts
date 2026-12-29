@@ -25,14 +25,13 @@ export function errand(e: Entity): What | null {
 }
 
 /** The same, or else what they are short of, or have set their heart on. */
-export function purpose(w: World, e: Entity): What | null {
+export function purpose(e: Entity): What | null {
   const now = errand(e),
     v = seat(e);
   if (now) return now;
   if (v && driver(v) === e && v.van!.fuel < RULES.low) return 'fuel';
   const want = e.agent?.want;
   if (!want || e.mind) return null;
-  if (want.thing !== undefined) return w.entities.get(want.thing) ?? null;
   return want.what === 'reach' ? 'tower' : null;
 }
 

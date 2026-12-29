@@ -365,11 +365,11 @@ if (mine()) {
   k.put(w);
   // people see to things by themselves, so not quite nothing
   // and camps go on whether anybody is there or not
-  const camps = new Set(w.towns.keys()),
+  const camps = new Set(w.sides.keys()),
     theirs = r =>
       r.id === w.van.id || // that one is yours
-      camps.has(r.agent?.want?.den) ||
-      [...w.towns.values()].some(t => Math.hypot(r.at[0] - t.p.x, r.at[2] - t.p.z) < 9),
+      camps.has(r.agent?.side) ||
+      [...w.sides.values()].some(t => Math.hypot(r.at[0] - t.home.x, r.at[2] - t.home.z) < 9),
     rest = [...k.rows.values()].filter(r => !theirs(r)).length,
     near = k.kept().head.near.filter(r => !theirs(r)).length;
   ok('what nobody touched takes no room', rest === 0 && near < 6, `${rest} and ${near}`);
@@ -385,31 +385,34 @@ if (mine()) {
   );
 }
 if (mine()) {
-  // camps, what they have, who is out for them and what somebody wants home: the same after a save, and after you have been there
+  // camps, what they have, who is out for them and what they ask: the same after a save, and after you have been there
   const s = L.world(3, 'outside'),
     { w } = s,
     k = shelf();
-  const [far] = [...w.written.values()].filter(o => o.agent?.want?.thing !== undefined),
+  const [asks] = [...w.sides.values()].filter(t => t.ask),
     pass = (w, days) => {
       for (let i = 0; i < days * L.RULES.day; i++) {
         w.t++;
         w.clock += 1 / L.RULES.day;
         if (w.clock >= 1) (w.clock--, w.days++);
         for (let n = 0; n < 40; n++) L.farLife(w);
-        L.townLife(w);
+        L.sideLife(w);
       }
     };
+  w.agreed.add(asks.id);
+  w.fallen.push({ id: 1, t: 5 });
+  asks.knows.push(1);
   pass(w, 1.3);
   const tell = w =>
-      [...w.towns.values()]
+      [...w.sides.values()]
         .map(t => {
           const who = t.folk.map(id => w.written.get(id) ?? w.entities.get(id));
           return [
             t.id,
-            who.map(e => e?.name + (e?.agent.trek?.kind ?? '') + (e?.agent.want?.thing ?? '')),
-            t.meals,
-            t.bad,
-            L.lots(w, t.p)
+            who.map(e => e?.name + (e?.agent.trek?.kind ?? '')),
+            ...[t.meals, t.bad, t.gave, t.ask, t.mood, t.knows, t.needs].map(o => JSON.stringify(o)),
+            w.agreed.has(t.id),
+            L.lots(w, t.home)
               .map(o => o.id)
               .sort(),
           ].join(' ');
@@ -422,10 +425,13 @@ if (mine()) {
     };
   k.put(w);
   const b = L.world(k.kept(), 'again');
-  ok('camps are kept as they are', w.towns.size > 2 && tell(w) === tell(b.w) && once(b.w), `${w.towns.size} camps`);
-  const t = [...w.towns.values()].find(t => t.folk.includes(far?.id)) ?? [...w.towns.values()][0],
+  ok('camps are kept as they are', w.sides.size > 2 && tell(w) === tell(b.w) && once(b.w), `${w.sides.size} camps`);
+  ok('and what they ask and know', [...w.sides.values()].some(t => t.ask) && b.w.fallen.length === w.fallen.length);
+  const lost = w => [...w.sides.values()].filter(t => t.ask?.prize && !L.exists(w, t.ask.prize)).map(t => t.id);
+  ok('what they would give for it is somewhere', !lost(w).length && !lost(b.w).length, lost(w).join());
+  const t = asks,
     all = t.folk.length;
-  visit(b, t.p.x, t.p.z, 20);
+  visit(b, t.home.x, t.home.z, 20);
   const here = once(b.w) && t.folk.every(id => b.w.entities.has(id) || b.w.written.has(id));
   visit(b, 0, 0, 5);
   ok(
@@ -433,6 +439,32 @@ if (mine()) {
     here && once(b.w) && t.folk.every(id => b.w.entities.has(id) || b.w.written.has(id)),
     `${all} people`,
   );
+}
+if (mine()) {
+  // twelve days with nobody there: they still carry things about and ask for things, and what they would give is not lost
+  const { w } = L.world(4, 'outside'),
+    late = { sent: 0, brought: 0 },
+    lost = new Set(),
+    days = 12;
+  w.listeners.push((name, d) => {
+    if (name === 'town' && w.days > days - 5 && d.what in late) late[d.what]++;
+  });
+  for (let i = 0; i < days * L.RULES.day; i++) {
+    w.t++;
+    w.clock += 1 / L.RULES.day;
+    if (w.clock >= 1) (w.clock--, w.days++);
+    for (let n = 0; n < 40; n++) L.farLife(w);
+    L.sideLife(w);
+    L.answers(w);
+    if (i % 60 === 0) for (const t of w.sides.values()) if (t.ask?.prize && !L.exists(w, t.ask.prize)) lost.add(t.id);
+  }
+  const asks = [...w.sides.values()].filter(t => t.ask).length;
+  ok(
+    'after twelve days goods still move and camps still ask',
+    late.sent > 0 && late.brought > 0 && asks > 0,
+    `sent ${late.sent}, brought ${late.brought}, ${asks} of ${w.sides.size} ask`,
+  );
+  ok('and what they would give is still there', !lost.size, [...lost].join());
 }
 if (mine()) {
   // half a can is half a can
@@ -661,7 +693,7 @@ for (let run = 0; run < RUNS; run++) {
       { camps, his, sites } = land.valley;
     slow = Math.max(slow, performance.now() - t);
     // along the ways people take, which never go over his bridge
-    if (camps.some(p => !L.between({ land }, { p: { x: 0, z: 0 } }, { p }))) alone.push(seed);
+    if (camps.some(p => !L.between({ land, crossings: [] }, { home: { x: 0, z: 0 } }, { home: p }))) alone.push(seed);
     const near = camps.some((a, i) => camps.some((b, j) => i < j && L.flat(a, b) < L.VALLEY.apart)),
       count = camps.length < L.VALLEY.camps[0] || camps.length > L.VALLEY.camps[1],
       wet =

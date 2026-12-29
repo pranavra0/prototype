@@ -57,11 +57,11 @@ const parts = {
     ok('having been everywhere, a step costs the same', after / before, 1.1, 'times');
     ok('and as much is real', s.w.entities.size / things, 1.2, 'times');
     // Camps are kept whole, their people and what lies there. All the rest has to stay small
-    const { towns, notes } = s.w,
+    const { sides: towns, notes } = s.w,
       size = l => JSON.stringify(l).length / 1000,
       ofCamp = r =>
-        towns.has(r.agent?.want?.den) ||
-        [...towns.values()].some(t => Math.hypot(t.p.x - r.at[0], t.p.z - r.at[2]) < 8),
+        towns.has(r.agent?.side) ||
+        [...towns.values()].some(t => Math.hypot(t.home.x - r.at[0], t.home.z - r.at[2]) < 8),
       camps = [...notes.values()].flatMap(n => n.recs ?? []).filter(ofCamp);
     ok('and little is written down, but for the camps', size([...notes]) - size(camps), 40, 'KB');
     ok('and a camp is not much', size(camps) / Math.max(1, towns.size), 6, 'KB each');

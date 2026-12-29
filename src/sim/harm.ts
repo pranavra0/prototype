@@ -4,7 +4,7 @@ import { rnd, clamp } from '../math';
 import type { P2, Entity } from './parts';
 import { facing, flat, type World, seat } from './world';
 import { light } from './fire';
-import { body, thing, wood, fuel, food, crate } from './make';
+import { body, thing, wood, fuel, food, crate, remains } from './make';
 import { drop } from './hands';
 import { blame } from './grudges';
 import { RULES } from './rules';
@@ -43,9 +43,12 @@ export function hurt(w: World, e: Entity, amount: number, by: Entity | null) {
     const p = e.body!.pos.clone();
     w.emit('died', { who: e });
     w.remove(e);
-    if (e.mind?.kind === 'mimic') open(w, crate(w, p, p.y - 0.3), by);
-    else if (e.mind?.kind === 'guard') fuel(w, p, p.y - 0.3);
-    else food(w, p, p.y - 0.2);
+    if (e.mind?.kind === 'mimic') return open(w, crate(w, p, p.y - 0.3), by);
+    const guard = e.mind?.kind === 'guard',
+      beside = { x: p.x + 1.1, z: p.z };
+    if (guard) fuel(w, beside, p.y - 0.3);
+    else food(w, beside, p.y - 0.2);
+    remains(w, guard ? 'hull' : 'carcass', p, p.y - 0.3, e.id);
   }
 }
 

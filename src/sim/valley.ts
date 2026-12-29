@@ -43,6 +43,7 @@ export interface Valley {
   his: Place;
   door: P2; // where the ways to it end
   bridge: [P2, P2];
+  plank: [P2, P2] | null; // a small one, with a piece missing
   camps: Place[];
   sites: Site[]; // see fill.ts
   tries: number; // it took
@@ -124,12 +125,32 @@ function attempt(land: Land, n: number): Omit<Valley, 'tries'> | null {
   const near = flat(bridge[0], his) < flat(bridge[1], his) ? bridge[0] : bridge[1],
     k = (VALLEY.yard + 6) / flat(near, his),
     door = { x: his.x + (near.x - his.x) * k, z: his.z + (near.z - his.z) * k };
-  return ways(land, his, door, bridge, camps) ? { his, door, bridge, camps, sites: [] } : null;
+  const plank = narrow(land, camps, at),
+    // one end on the ground and one on the other side: both lie as high as the higher bank
+    top = plank && Math.max(...plank.map(p => land.level(p.x, p.z))) + 2.6;
+  if (plank) land.pads.push(...plank.map(p => ({ ...p, y: top!, r: 5, last: true })));
+  const joined = ways(land, his, door, bridge, camps, plank);
+  return joined ? { his, door, bridge, plank: joined.plank ? plank : null, camps, sites: [] } : null;
 }
 
-/** Joins every camp to its two nearest, and whatever is left over to the rest. True if all of them can get to all others without
- *  going anywhere near him. */
-function ways(land: Land, his: Place, door: P2, bridge: [P2, P2], camps: Place[]) {
+/** Where the river is a good place for a small bridge: between two camps, away from the big one and the fords. */
+function narrow(land: Land, camps: Place[], bridge: number): [P2, P2] | null {
+  let best: [P2, P2] | null = null,
+    least = 520; // metres from camp to camp that way, at most
+  for (let u = -460; u <= 460; u += 20) {
+    if ([bridge, land.lie.gorge.u, ...land.lie.fords].some(o => Math.abs(o - u) < 80)) continue;
+    const ends = banks(land, u, 6),
+      side = (p: P2) => Math.sign(along(land, p).v - stretch(land, along(land, p).u).v),
+      far = ends.map(e => Math.min(...camps.filter(c => side(c) === side(e)).map(c => flat(c, e)))),
+      long = far[0] + far[1];
+    if (long < least) ((least = long), (best = ends));
+  }
+  return best;
+}
+
+/** Joins every camp to its two nearest, and whatever is left over to the rest. Null unless all of them can get to all others
+ *  without going anywhere near him, or over a bridge that is broken. */
+function ways(land: Land, his: Place, door: P2, bridge: [P2, P2], camps: Place[], plank: [P2, P2] | null) {
   const crossed = land.lie.fords.map(u => banks(land, u, 9)),
     ends = crossed.flat(),
     spots: P2[] = [{ x: 0, z: 0 }, ...camps.map(c => ({ x: c.x, z: c.z })), ...ends],
@@ -137,7 +158,7 @@ function ways(land: Land, his: Place, door: P2, bridge: [P2, P2], camps: Place[]
     set = spots.map((_, i) => i),
     root = (i: number): number => (set[i] === i ? i : root(set[i])),
     tried = new Set<string>(),
-    lines: { pts: P2[]; his: boolean }[] = [],
+    lines: { pts: P2[]; his: boolean; gap?: P2 }[] = [],
     near = (p: P2) => flat(p, his) < VALLEY.yard + 4,
     bed = (x: number, z: number) => land.bed(x, z);
   const lay = (a: P2, b: P2, to: boolean) => {
@@ -171,7 +192,7 @@ function ways(land: Land, his: Place, door: P2, bridge: [P2, P2], camps: Place[]
     .filter(o => side[o.i] === side[o.j])
     .sort((a, b) => a.d - b.d);
   for (const { i, j } of pairs) if (root(i) !== root(j)) join(i, j);
-  if (spots.some((_, i) => root(i) !== root(0))) return false;
+  if (spots.some((_, i) => root(i) !== root(0))) return null;
   // The ways go on straight for a bit where the bridge ends, so that nobody has to turn between its posts
   const past = ([p, q]: P2[], by: number): P2 => {
     const k = 1 + by / flat(p, q);
@@ -179,13 +200,27 @@ function ways(land: Land, his: Place, door: P2, bridge: [P2, P2], camps: Place[]
   };
   const [a, b] = [past([bridge[1], bridge[0]], 6), past(bridge, 6)].sort((p, q) => flat(p, door) - flat(q, door)),
     of = (p: P2) => Math.sign(along(land, p).v - stretch(land, along(land, p).u).v);
-  if (!lay(door, a, true)) return false;
+  if (!lay(door, a, true)) return null;
   lines.push({ pts: even([a, b]), his: true });
   for (const o of nearest(door, of(door)).slice(0, 2)) lay(door, spots[o.i], true);
   for (const o of nearest(b, of(b)).slice(0, 2)) lay(b, spots[o.i], true);
+  const whole =
+    !!plank &&
+    [plank, [...plank].reverse()].every(([p, q]) => {
+      const [o] = nearest(p, of(p)).filter(o => o.i > 0 && o.i <= camps.length);
+      return !!o && lay(past([q, p], 4), spots[o.i], false);
+    });
+  if (plank && whole) {
+    const [p, q] = plank;
+    lines.push({
+      pts: even([past([q, p], 4), past([p, q], 4)]),
+      his: false,
+      gap: { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 },
+    });
+  }
   land.web = web(lines.map(l => l.pts));
-  land.web.ways.forEach((w: Way, i) => (w.his = lines[i].his));
-  return true;
+  land.web.ways.forEach((w: Way, i) => Object.assign(w, { his: lines[i].his, gap: lines[i].gap }));
+  return { plank: whole };
 }
 
 /** Somewhere at random in it, well inside. */

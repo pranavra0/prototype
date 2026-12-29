@@ -198,7 +198,7 @@ export const PLACED = {
 };
 
 /** How camps get on. What one has is what lies by its fire, so there is nothing here but how far, how often and how many.
- *  See towns.ts. */
+ *  See sides.ts. */
 export const TOWNS = {
   yard: 6, // metres from its fire that count as there
   few: 2, // of what it uses: fewer, and it lacks that
@@ -216,9 +216,34 @@ export const TOWNS = {
   bad: 2, // days short of something until people leave, one a day
   good: 2, // and days of plenty until another moves in
   stage: 40, // metres they go along a path at a time, far away
-  hopeless: 0.75, // share of its weight that somebody alone may lift and still get nowhere
-  load: 1 / 3, // how many of them have somebody after something heavy
-  reach: [60, 300] as [number, number], // metres to that
+  heavy: 0.5, // how many of them need a beam or a slab as well
+  wears: 0.5, // chance a day that a rope or a crate they need is used up
+};
+
+/** What camps ask for. See asks.ts. */
+export const ASKS = {
+  // How badly each is wanted. The most wanted one wins
+  want: { heavy: 0.75, bring: 0.55, scarce: 0.65, way: 0.75, fire: 0.95, machine: 0.5, take: 0.45 },
+  chance: 0.35, // and that much more or less of it is luck
+  same: 0.2, // less for each other camp that asks for the same kind of thing
+  grudge: -0.5, // how a side has to feel about another one before it wants somebody there gone
+  begin: -0.75, // and how some of them do from the start
+  sore: 3, // how many of those there are
+  relief: 0.6, // how much better they feel about it once it is done
+  heard: 30, // metres from which one of theirs sees somebody die, or something run
+  body: 10, // metres from the fire that a body is brought to
+  fire: 6, // and anything else
+  there: 10, // and somebody who wants to be there
+  forever: 2, // days after which nobody will find out any more
+  reach: [50, 420] as [number, number], // metres to something heavy, or to a wreck
+  goods: 3, // of a kind there have to be before some of it is given away
+  prize: 15, // metres from the fire to what they would give
+  spare: 4, // people, before one of them goes along with you for it
+  start: [14, 21] as [number, number], // metres from where you begin to whoever asks you first
+  sees: 26, // metres from which they look at you and hop
+  close: 10, // and from which they show what it is
+  hop: [2.5, 5] as [number, number], // seconds from one hop to the next
+  look: 11, // and from one look over there to the next
 };
 
 /** What can be switched on, and cloth. */

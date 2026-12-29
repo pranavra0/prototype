@@ -4,7 +4,9 @@
 import type { P2, P3, Trip } from './parts';
 import type { Me } from './planning';
 import { decksKnown, STEP, under } from './decks';
-import { RULES } from './rules';
+import { passable } from './crossings';
+import { RULES, TOWNS } from './rules';
+import { JOINED } from './trails';
 import { flat, type World } from './world';
 import { rnd } from '../math';
 import { wade } from './steering';
@@ -59,7 +61,7 @@ function plan(w: World, me: Me, to: P2): Trip {
   cross(GOAL, here, to, 0, [to], null, -1);
   spots.forEach((p, i) => cross(i, here, p, 0, [p], null, -1));
   ways.forEach((way, n) => {
-    if (me.agent.shut.has(n)) return;
+    if (me.agent.shut.has(n) || !passable(w, way)) return;
     const k = nearest(way.pts, here),
       share = k / (way.pts.length - 1 || 1);
     cross(way.a, here, way.pts[k], way.long * share, way.pts.slice(0, k + 1).reverse(), null, n);
@@ -83,7 +85,7 @@ function plan(w: World, me: Me, to: P2): Trip {
     done.add(l.spot);
     cross(GOAL, spots[l.spot], to, l.cost, [to], l, -1);
     ways.forEach((way, n) => {
-      if (me.agent.shut.has(n) || (way.a !== l.spot && way.b !== l.spot)) return;
+      if (me.agent.shut.has(n) || !passable(w, way) || (way.a !== l.spot && way.b !== l.spot)) return;
       const on = way.a === l.spot;
       open.push({
         spot: on ? way.b : way.a,
@@ -229,4 +231,34 @@ export function onward(w: World, me: Me, to: P2): P2 | null {
   let i = k;
   while (i < pts.length - 1 && flat(p, pts[i]) < 5) i++;
   return pts[i];
+}
+
+/** Which way they go from one to the other: along the paths, and not past him. Null: they cannot. */
+export function between(w: World, a: { home: P2 }, b: { home: P2 }): P2[] | null {
+  const { spots, ways } = w.land.web,
+    at = (t: { home: P2 }) => spots.findIndex(p => flat(p, t.home) < JOINED),
+    [from, to] = [at(a), at(b)],
+    cost = spots.map((_, i) => (i === from ? 0 : Infinity)),
+    by = spots.map(() => -1),
+    open = new Set(spots.keys());
+  while (open.size) {
+    const i = [...open].reduce((m, j) => (cost[j] < cost[m] ? j : m));
+    open.delete(i);
+    if (i === to || cost[i] === Infinity) break;
+    ways.forEach((way, n) => {
+      if (way.his || !passable(w, way) || (way.a !== i && way.b !== i)) return;
+      const o = way.a === i ? way.b : way.a;
+      if (cost[i] + way.long < cost[o]) ((cost[o] = cost[i] + way.long), (by[o] = n));
+    });
+  }
+  if (from < 0 || to < 0 || cost[to] === Infinity) return null;
+  const via: P2[] = [];
+  for (let i = to; i !== from;) {
+    const way = ways[by[i]],
+      pts = way.b === i ? [...way.pts].reverse() : way.pts,
+      n = Math.max(1, Math.round(way.long / TOWNS.stage));
+    for (let k = 1; k <= n; k++) via.unshift({ ...pts[Math.round((k / n) * (pts.length - 1))] });
+    i = way.a === i ? way.b : way.a;
+  }
+  return via.slice(1); // it starts where they are
 }

@@ -19,6 +19,7 @@ interface Form {
   build(k: Kit): void;
 }
 
+export const GAP = 2.3; // metres missing from the small bridge
 const DEEP = 16; // metres it goes on under the ground, for the hills
 
 /** y: of its underside. */
@@ -324,6 +325,16 @@ function bridge(k: Kit) {
   }
 }
 
+/** Over the river, for people. The middle of it fell in long ago. */
+function plank(k: Kit) {
+  for (const s of [-1, 1]) {
+    const long = (k.long - GAP) / 2;
+    put(k, 0, -0.5, s * (GAP / 2 + long / 2), 2.6, 0.5, long);
+    for (const at of [GAP / 2 + 0.7, k.long / 2 - 4]) put(k, 0, -DEEP, s * at, 1.6, DEEP - 0.5, 0.8, true);
+    for (const x of [-1.4, 1.4]) put(k, x, -1, s * (GAP / 2 + 1.2), 0.3, 2.4, 0.3, true); // and what held it
+  }
+}
+
 // Small things, found on the way. Mostly a corner of something that used to be bigger.
 const corner = (k: Kit) => {
     const high = 3 + k.h(1) * 1.5;
@@ -405,6 +416,7 @@ export const FORMS = {
   stacks: { long: [84, 200], wide: 44, build: stacks },
   frame: { long: [60, 130], wide: 20, build: frame },
   bridge: { long: [40, 60], wide: 5, build: bridge },
+  plank: { long: [20, 40], wide: 3, build: plank },
   camp: { long: [28, 28], wide: 14, build: camp },
   corner: { long: [8, 8], wide: 5, build: corner },
   lean: { long: [10, 10], wide: 4, build: lean },

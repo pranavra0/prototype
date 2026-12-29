@@ -58,6 +58,21 @@ export function fill(land: Land, v: Valley) {
       ...{ y: land.bed(a.x, a.z) + 0.04, yaw: bearing(a, b), long: flat(a, b) + 4, tones: DARK, plenty: 'crate' },
     }),
   );
+  if (v.plank) {
+    const [p, q] = v.plank;
+    sites.push(
+      site(land, {
+        ...{ id: 'plank', form: 'plank', i: 2, big: true, x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 },
+        ...{
+          y: land.bed(p.x, p.z) + 0.04,
+          yaw: bearing(p, q),
+          long: flat(p, q) + 3,
+          tones: ['#8d7a63', '#5c4d3e'],
+          plenty: 'beam',
+        },
+      }),
+    );
+  }
   const prizes = mixed(PRIZES, 3);
   camps.forEach((c, i) => {
     const prize = prizes[i % prizes.length],

@@ -24,10 +24,13 @@ export interface Body {
 }
 
 export type ItemKind =
-  'wood' | 'fuel' | 'food' | 'crate' | 'bucket' | 'mop' | 'rope' | 'beam' | 'slab' | 'tank' | Toy | 'living';
+  'wood' | 'fuel' | 'food' | 'crate' | 'bucket' | 'mop' | 'rope' | 'beam' | 'slab' | 'tank' | Toy | Remains | 'living';
 
 /** Left over from the buildings and the machines. */
 export type Toy = 'drum' | 'tarp' | 'lifter' | 'lamp' | 'siren' | 'winch' | 'wheel';
+
+/** What is left of a brute and of a guard. */
+export type Remains = 'carcass' | 'hull';
 
 /** Which model it is drawn with, and which line of MATTER it follows. */
 export type Look =
@@ -70,7 +73,8 @@ export type ActionId =
   | 'switch'
   | 'climb'
   | 'mount'
-  | 'dismount';
+  | 'dismount'
+  | 'agree';
 
 /** What something does while it is switched on. */
 export interface Gear {
@@ -292,6 +296,7 @@ export interface Agent {
   after: Map<string, number>; // what they have shown they want, and until when that is no news
   even: number; // just hit someone who had it coming
   home: P2;
+  side: string; // who they belong with, by id: a camp, or whoever they live with. '' if nobody
   dir: P2;
   sight: number; // metres
   bond: Map<number, number>; // how much they like whom, by id. 0 a stranger, 1 a friend
@@ -300,6 +305,7 @@ export interface Agent {
   want: Want | null;
   trip: Trip | null;
   shut: Map<number, { at: P3; until: number }>; // ways they have seen to be blocked, and where
+  asked?: number; // when they last looked over to where what they ask for is
   tell: number; // when they stopped to show where they are off to
   turn?: { t: number; to: P2 }; // and when they look up from what is in the way, to where they wanted to be
   likes: ItemKind | null;
@@ -325,11 +331,6 @@ export interface Want {
   about: What;
   since: number;
   rest: number; // they have run out of ideas, and leave it be until then
-  thing?: number; // what they want there, by id
-  kind?: string; // what it is. Another of those will do
-  by?: number[]; // who has helped with it
-  try?: { t: number; far: number }; // since when they are at it, and how far it was from home then
-  den?: string; // which spot that is, if it is one somebody could live in
   roams?: boolean; // once there, it is on to the next
 }
 
@@ -441,6 +442,7 @@ export interface Entity {
   liquid?: { amount: number; capacity: number; dry: number };
   tool?: { rate: number; radius: number };
   wet?: Wet;
+  was?: number; // whose body it is, by id
   goods?: boolean; // wanted at a marking
   home?: P2; // where it belongs
   zone?: { half: number; wanted: boolean; have: number; total: number; settled: number };
@@ -460,7 +462,7 @@ export type With<K extends keyof Entity> = Entity & Required<Pick<Entity, K>>;
 
 export interface Events {
   town: {
-    what: 'found' | 'nothing' | 'sent' | 'brought' | 'came' | 'left' | 'over' | 'moved';
+    what: 'found' | 'nothing' | 'sent' | 'brought' | 'came' | 'left' | 'over';
     town: string;
     kind?: Goods;
   }; // how a camp gets on // somebody comes to live in a spot
@@ -496,8 +498,10 @@ export interface Events {
   broke: { item: Entity };
   tied: { who: Entity; to: Entity | null };
   snapped: { rope: Entity };
-  hoisted: { item: Entity };
-  brought: { who: Entity; by: number[] }; // what somebody wanted home is there // enough hands on it: it is off the ground
+  hoisted: { item: Entity }; // enough hands on it: it is off the ground
+  asks: { who: Entity }; // for something, of you
+  agreed: { who: Entity; by: Entity; yes: boolean }; // you will do what they ask, or no longer
+  settled: { side: string; how: 'done' | 'broken' | 'over' }; // what became of what a side asked for
   swung: { who: Entity };
   woke: { who: Entity };
   alarmed: { who: Entity };

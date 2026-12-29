@@ -4,7 +4,7 @@ import { rnd, clamp } from '../math';
 import type { Entity } from './parts';
 import { type World, at, flat, facing, seat } from './world';
 import { fireNear } from './fire';
-import { RULES } from './rules';
+import { ASKS, RULES } from './rules';
 import { lampAt } from './gear';
 
 const VIEW: Record<string, { r: number; cone: number }> = {
@@ -18,6 +18,10 @@ export const sees = (w: World, me: Entity, o: Entity) => look(w, me, o, VIEW[me.
 
 /** The same for those who lie in wait. */
 export const notices = (w: World, me: Entity, o: Entity) => look(w, me, o, { r: RULES.ambush, cone: -0.3 }) > 0;
+
+/** Whether someone could tell what is going on over there, whichever way they are looking. Not from inside a crate. */
+export const witness = (w: World, me: Entity, o: Entity) =>
+  me.walker!.out <= 0 && look(w, me, o, { r: ASKS.heard, cone: -2 }) > 0;
 
 function look(w: World, me: Entity, o: Entity, V: { r: number; cone: number }) {
   if (o.dead) return 0;

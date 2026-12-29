@@ -21,6 +21,8 @@ export const MATTER: Partial<Record<Look, Matter>> & { tree: Matter } = {
   siren: { sound: 'metal', catches: 99, lasts: 0, size: 0, slow: 3, dense: 1.6 },
   winch: { sound: 'metal', catches: 99, lasts: 0, size: 0, slow: 4, dense: 2 },
   wheel: { sound: 'cloth', catches: 1.2, lasts: 45, size: 1.3, slow: 6, dense: 0.8 },
+  carcass: { sound: 'cloth', catches: 1.5, lasts: 60, size: 1.5, slow: 6, dense: 0.75 },
+  hull: { sound: 'metal', catches: 99, lasts: 0, size: 0, slow: 5, dense: 1.6 },
   cart: { sound: 'wood', catches: 1, lasts: 25, size: 1.5, slow: 5, dense: 0.55 },
   van: { sound: 'metal', catches: 1.1, lasts: 12, size: 1.6, slow: 2.5, dense: 0.8 },
   bike: { sound: 'metal', catches: 1, lasts: 8, size: 0.8, slow: 1.5, dense: 1.3 },

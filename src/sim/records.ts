@@ -38,6 +38,7 @@ export interface Rec {
   seat?: number;
   inside?: number; // the id of what they sit in
   size?: number;
+  was?: number; // whose body it is
   walker?: {
     walk: number;
     run: number;
@@ -51,6 +52,7 @@ export interface Rec {
   };
   agent?: {
     home: P2;
+    side: string;
     sight: number;
     bond: [number, number][];
     likes: ItemKind | null;
@@ -104,6 +106,7 @@ export function write(w: World, e: Entity): Rec {
   if (e.color) r.color = e.color;
   if (e.touched) r.touched = true;
   if (e.goods) r.goods = true;
+  if (e.was !== undefined) r.was = e.was;
   if (e.home) r.home = spot(e.home);
   if (e.item?.owner) r.owner = e.item.owner.id;
   if (e.item?.last) r.last = e.item.last.id;
@@ -142,7 +145,8 @@ export function write(w: World, e: Entity): Rec {
       mood: pairs(k.mood),
     };
   }
-  if (a) r.agent = { home: spot(a.home), sight: a.sight, bond: pairs(a.bond), likes: a.likes, fears: a.fears };
+  if (a)
+    r.agent = { home: spot(a.home), side: a.side, sight: a.sight, bond: pairs(a.bond), likes: a.likes, fears: a.fears };
   if (a?.want) r.agent!.want = { ...a.want, rest: r2(a.want.rest) };
   if (a?.trek) r.agent!.trek = { ...a.trek, via: [...a.trek.via] };
   if (a?.boss) r.agent!.yours = true;
@@ -187,6 +191,7 @@ export function read(w: World, r: Rec): Entity {
   if (r.color) e.color = r.color;
   if (r.touched) e.touched = true;
   if (r.goods) e.goods = true;
+  if (r.was !== undefined) e.was = r.was;
   if (r.home) e.home = { ...r.home };
   if (e.item) {
     e.item.owner = (r.owner !== undefined && w.entities.get(r.owner)) || null;

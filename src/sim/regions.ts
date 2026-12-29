@@ -13,7 +13,7 @@ import { light } from './fire';
 import { wood } from './make';
 import { lying, living, standing } from './residents';
 import { shatter } from './harm';
-import { townOf } from './towns';
+import { sideOf } from './sides';
 import { part } from './bonds';
 
 /** What is known about a region nobody is in. */
@@ -48,7 +48,7 @@ export function real(w: World, r: Rec) {
 function campfire(w: World, e: Entity) {
   const p = e.body!.pos;
   if (w.burning().some(f => flat(at(f), p) < 4)) return;
-  if (townOf(w, e.agent) && !e.agent!.trek) {
+  if (sideOf(w, e.agent) && !e.agent!.trek) {
     const own = w.near(p, 9).find(o => o.stuff?.kindling && o.item && !o.item.in && !o.grips?.length); // one of theirs, or none
     if (own) light(w, own);
     return;

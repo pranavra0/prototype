@@ -6,16 +6,19 @@ import type { Entity, P2, Trek, Want } from './parts';
 import { first, known, type Me, nearest, openFloor, place, taken } from './planning';
 import { onwards } from './residents';
 import { RULES, TOWNS } from './rules';
-import { between, theirs, townOf } from './towns';
-import { beside, goThere, type Mull, prowling, robbing, wish } from './wants';
-import { onward as wayTo } from './ways';
-import { at, flat, footing, seat } from './world';
+import { theirs } from './carriers';
+import { sideOf } from './sides';
+import { beside, goThere, hitOut, type Mull, wish } from './wants';
+import { between, onward as wayTo } from './ways';
+import { notices } from './senses';
+import { BURNT } from './matter';
+import { at, cargo, flat, footing, seat, type World } from './world';
 
 /** Out for whoever they live with: to find something, or to take some of what they have to others and come back with theirs. */
 export function trekking(m: Mull, t: Trek) {
   const { w, me, here, held } = m,
     A = me.agent,
-    own = townOf(w, A),
+    own = sideOf(w, A),
     is = (e: Entity) =>
       e.look === t.kind && !!e.item && !e.item.in && !e.rope?.a && !e.stuff!.burning && canLift(me, e),
     loose = (p: P2, r: number) => nearest(w, me, 'pickup', e => is(e) && !taken(w, e, me) && flat(place(me, e), p) < r),
@@ -44,7 +47,7 @@ export function trekking(m: Mull, t: Trek) {
     head = () => {
       t.back = true;
       t.to = { ...A.home };
-      const from = [...w.towns.values()].find(o => o !== own && flat(o.p, here) < 40);
+      const from = [...w.sides.values()].find(o => o !== own && flat(o.home, here) < 40);
       t.via = (from && own && between(w, from, own)) ?? []; // the way they came
     };
   if (A.boss) return;
@@ -89,7 +92,7 @@ export function trekking(m: Mull, t: Trek) {
       );
     if (t.back) A.trek = null;
     else {
-      const o = w.towns.get(t.town!),
+      const o = w.sides.get(t.town!),
         swap = o && theirs(w, own, o, t.kind);
       if (swap?.e && !taken(w, swap.e, me) && known(me).includes(swap.e)) {
         t.kind = swap.e.look as Trek['kind']; // and one of those for the way back
@@ -132,7 +135,7 @@ export function arriving({ w, me }: Mull) {
 export function longing(m: Mull) {
   const { w, me, here } = m,
     { want, boss } = me.agent;
-  if (!want || boss || want.thing !== undefined || w.t < want.rest) return;
+  if (!want || boss || w.t < want.rest) return;
   if (want.what === 'keep') return keeping(m);
   if (want.what === 'bring') return me.mind ? prowling(m, want) : robbing(m);
   if (there(me, want)) {
@@ -167,4 +170,77 @@ function keeping(m: Mull) {
   if (o && flat(at(o), here) > 3.5) goThere(m, 'who', 0.5, beside(home, at(o), 2.5), 'see who that is', false, o, o);
 }
 
-export const sameRoof = (o: Entity, me: Entity) => !!o.agent?.want?.den && o.agent.want.den === me.agent?.want?.den;
+export const sameRoof = (o: Entity, me: Entity) => !!o.agent?.side && o.agent.side === me.agent?.side;
+
+/** They have a home to go to, and they are not there. And once a day everyone eats, if there is anything. */
+export function home(m: Mull) {
+  const { w, me, here, held } = m,
+    A = me.agent,
+    t = sideOf(w, A);
+  if (!t || A.boss) return;
+  if (t.meals > 0 && !A.trek) {
+    const mine = held?.stuff?.edible && flat(here, t.home) < 9,
+      food = mine
+        ? held
+        : nearest(
+            w,
+            me,
+            'pickup',
+            e => !!e.stuff?.edible && !e.item?.in && e.stuff.done < BURNT && flat(at(e), t.home) < 9,
+          );
+    if (food && !taken(w, food, me))
+      wish(m, 'eat', mine ? 1 : 0.7, first(w, me, 'eat', food), 'eat something', false, food); // or it goes back on the pile
+  }
+  if (A.trek || flat(here, A.home) < (A.task?.key === 'home' ? 7 : 24)) return;
+  const to = wayTo(w, me, A.home);
+  if (to) goThere(m, 'home', 0.6, to, 'go home');
+}
+
+/** Where they would go if it were up to them. */
+export const goalOf = (w: World, e: Entity): P2 | null => {
+  const { want, home } = e.agent!;
+  if (want?.what === 'reach') return want.p;
+  const own = sideOf(w, e.agent!),
+    a = own?.ask;
+  if (a?.kind === 'take' && a.who === e.id) return w.sides.get(a.to)?.home ?? home;
+  return own ? home : null;
+};
+
+/** What someone has with them that is worth taking. */
+const loaded = (o: Entity) =>
+  o.walker!.load.some(i => i.item && !i.walker) || (!!seat(o) && cargo(seat(o)!).some(i => i && !i.walker));
+
+/** Those who live off others. They leave alone whoever has nothing, or comes in greater numbers. What falls, they take home. */
+function robbing(m: Mull) {
+  const { w, me, here, held } = m,
+    { home } = me.agent;
+  if (held) return;
+  const ours = w.near(here, 18).filter(o => o === me || sameRoof(o, me)).length;
+  for (const o of w.near(here, RULES.ambush)) {
+    if (!o.walker || o.mind || sameRoof(o, me) || o.walker.state !== 'up' || o.item?.in?.walker || !loaded(o)) continue;
+    if (flat(at(o), home) > RULES.raid || !notices(w, me, o)) continue;
+    const boss = o.agent?.boss ?? o,
+      theirs = w.near(at(o), 10).filter(e => e === boss || e.agent?.boss === boss).length;
+    if (theirs > ours) goThere(m, 'watch them', 0.7, here, 'let them pass', false, o, o);
+    else hitOut(m, 'rob' + o.id, 1.7, o, `rob ${o.name}`);
+  }
+}
+
+/** Out at dusk, and home again before it is light. What it meets on the way is its own bad luck. */
+function prowling(m: Mull, want: Want) {
+  const { w, me, here } = m,
+    { home } = me.agent;
+  if (!w.night) {
+    if (flat(here, home) > 8) goThere(m, 'home', 0.5, home, 'go home');
+    return;
+  }
+  const { legs } = me.walker;
+  if (flat(here, want.p) < 5 || flat(want.p, home) < 1 || legs.still > 1.5 || w.t - want.since > 40) {
+    want.since = w.t; // there, or not getting there: somewhere else
+    const a = rnd(0, 6.283),
+      d = rnd(35, RULES.prowl),
+      q = { x: home.x + Math.sin(a) * d, z: home.z + Math.cos(a) * d };
+    if (w.land.chunkAt(q) && w.land.firm(q)) want.p = q;
+  }
+  goThere(m, 'prowl', 0.5, want.p, 'look for something to eat');
+}

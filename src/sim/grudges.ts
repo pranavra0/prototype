@@ -2,6 +2,8 @@
 import type { Entity } from './parts';
 import { type World, at, flat } from './world';
 import { warmTo } from './bonds';
+import { ASKS } from './rules';
+import { witness } from './senses';
 
 /** People and monsters remember who did what to them. It wears off. */
 export function grudge(w: World, e: Entity, by: Entity, k: number, why: string) {
@@ -24,6 +26,14 @@ export function remember(w: World) {
       const deserved = (d.by.agent?.even ?? 0) > w.t || (d.by.walker?.mood.get(d.who.id) ?? 0) > 0.4;
       warmTo(w, d.who, d.by, -d.amount * 2);
       grudge(w, d.who, d.by, deserved ? 0.3 * d.who.walker!.temper.haste : 0.7, 'hitting them');
+    }
+    if (name === 'died') {
+      w.fallen.push({ id: d.who.id, t: w.t });
+      // Whoever sees it knows, and so does everyone they live with
+      for (const o of w.near(at(d.who), ASKS.heard)) {
+        const s = o.agent && w.sides.get(o.agent.side);
+        if (s && !s.knows.includes(d.who.id) && witness(w, o, d.who)) s.knows.push(d.who.id);
+      }
     }
     if (name === 'stolen') grudge(w, d.from, d.by, 0.8, `taking the ${d.item.name}`);
     if (name === 'lit' && d.who.agent && d.who.stuff?.by) grudge(w, d.who, d.who.stuff.by, 0.8, 'the fire');

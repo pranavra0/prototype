@@ -3,10 +3,9 @@ import { BURNT, COOKED } from './matter';
 import { CARRY, GEAR, RULES, TOWNS } from './rules';
 import { Vector3 } from 'three';
 import { rnd, clamp } from '../math';
-import type { P2, Mind, Temper, Trek, Want, What, Wish, Entity } from './parts';
+import type { P2, Mind, Temper, Want, What, Wish, Entity } from './parts';
 import { notices } from './senses';
 import { stand } from './decks';
-import { onwards } from './residents';
 import { type World, at, flat, footing, local, tilt, seat, driver, riders, cargo, speed } from './world';
 import { burning, fireNear } from './fire';
 import { lampAt } from './gear';
@@ -14,10 +13,11 @@ import { inHands } from './hands';
 import { type Me, type Step, place, known, taken, shunned, first, nearest, openFloor, berth } from './planning';
 import { inZone } from './systems';
 import { SOAKED } from './life';
-import { theirs, townOf } from './towns';
+import { townOf } from './towns';
 import { delivered, helpers, thanks } from './loads';
 import { wade } from './steering';
-import { against, crew, likes, part } from './bonds';
+import { arriving, longing, sameRoof, trekking } from './journeys';
+import { against, crew, likes } from './bonds';
 import { canLift } from './hands';
 import { campFor, patience } from './orders';
 import { foe as enemy, helped, unloads, kept, onward, shared, whither } from './chains';
@@ -28,7 +28,7 @@ import { aloft, borne, inPlace, places, poseOf } from './carrying';
 import type { Job, Order } from './parts';
 
 /** What someone has in mind while they weigh things up. */
-interface Mull {
+export interface Mull {
   w: World;
   me: Me;
   here: Vector3;
@@ -40,7 +40,7 @@ interface Mull {
 }
 
 /** Wanting something that takes a first step. Worth less the longer it takes, and nothing if someone else is on it. */
-function wish(
+export function wish(
   m: Mull,
   key: string,
   value: number,
@@ -69,7 +69,7 @@ function wish(
   });
 }
 
-function goThere(
+export function goThere(
   m: Mull,
   key: string,
   score: number,
@@ -90,7 +90,7 @@ function hitOut(m: Mull, key: string, score: number, target: Entity, say: string
 const floorOf = (p: P2) => (typeof p.on === 'number' ? p.on : undefined);
 
 /** The point r metres from p, on the side of someone standing at `from`. */
-function beside(p: P2, from: P2, r: number): P2 {
+export function beside(p: P2, from: P2, r: number): P2 {
   const d = flat(p, from) || 1;
   return { x: p.x + ((from.x - p.x) / d) * r, z: p.z + ((from.z - p.z) / d) * r, on: floorOf(p) };
 }
@@ -1133,100 +1133,6 @@ function gathering(m: Mull) {
   }
 }
 
-/** Out for whoever they live with: to find something, or to take some of what they have to others and come back with theirs. */
-function trekking(m: Mull, t: Trek) {
-  const { w, me, here, held } = m,
-    A = me.agent,
-    own = townOf(w, A),
-    is = (e: Entity) =>
-      e.look === t.kind && !!e.item && !e.item.in && !e.rope?.a && !e.stuff!.burning && canLift(me, e),
-    loose = (p: P2, r: number) => nearest(w, me, 'pickup', e => is(e) && !taken(w, e, me) && flat(place(me, e), p) < r),
-    // Not one of those that belong to a camp, nor one they cannot get at
-    wild = (r: number) => {
-      const some = nearest(
-        w,
-        me,
-        'pickup',
-        e =>
-          is(e) &&
-          !taken(w, e, me) &&
-          flat(place(me, e), here) < r &&
-          flat(at(e), A.home) > 13 &&
-          !w.camps.some(c => flat(c.p, at(e)) < 9),
-      );
-      if (!some || t.after?.id !== some.id) t.after = some && { id: some.id, t: w.t };
-      if (t.after && w.t - t.after.t > 25) {
-        A.avoid.set('pickup' + t.after.id, w.t + RULES.shut);
-        t.after = undefined;
-        return;
-      }
-      return some;
-    },
-    value = 0.85,
-    head = () => {
-      t.back = true;
-      t.to = { ...A.home };
-      t.via = [];
-    };
-  if (A.boss) return;
-  if (!own || w.t - t.since > RULES.day * 1.5) {
-    A.trek = null;
-    return;
-  }
-  const mine = held?.look === t.kind;
-  // First they need some of it in hand
-  if (t.town && !t.back && !mine) {
-    const some = flat(here, A.home) < 14 ? loose(A.home, TOWNS.yard + 2) : loose(here, 10); // or what they have just dropped
-    if (some) wish(m, 'trek', value, first(w, me, 'pickup', some), `take the ${some.name} along`, false, some);
-    else if (flat(here, A.home) < 14) A.trek = null;
-    else head();
-    return;
-  }
-  if (t.via.length && flat(here, t.via[0]) < 9) t.via.shift();
-  const next = t.via[0] ?? t.to,
-    d = flat(here, next);
-  if (t.via.length || d > (t.town || t.back ? 5 : 8)) {
-    if (!t.town && !t.back && !mine && flat(here, A.home) > TOWNS.yard + 6) {
-      const some = wild(20); // there is one already
-      if (some) return wish(m, 'trek', value, first(w, me, 'pickup', some), `fetch the ${some.name}`, false, some);
-      if (mine) head();
-    }
-    if (!t.town && !t.back && mine) head();
-    if (w.night && !t.back) return; // in the morning
-    const to = wayTo(w, me, next);
-    if (to) goThere(m, 'trek', value, to, t.back ? 'bring it home' : 'be on my way', false, null, held ?? t.kind);
-    return;
-  }
-  if (t.back || t.town) {
-    if (held?.item && !held.walker && held !== me.walker.towing)
-      return wish(
-        m,
-        'trek',
-        value,
-        first(w, me, 'putdown', held, openFloor(w, me, next, 2.2)),
-        'put it down here',
-        false,
-        held,
-      );
-    if (t.back) A.trek = null;
-    else {
-      const o = w.towns.get(t.town!),
-        swap = o && theirs(w, own, o, t.kind);
-      if (swap?.e && !taken(w, swap.e, me) && known(me).includes(swap.e)) {
-        t.kind = swap.e.look as Trek['kind']; // and one of those for the way back
-        t.town = null;
-        t.to = { ...here };
-        return;
-      }
-      head();
-    }
-    return;
-  }
-  const some = wild(25);
-  if (some) return wish(m, 'trek', value, first(w, me, 'pickup', some), `fetch the ${some.name}`, false, some);
-  head();
-}
-
 /** Something heavy they want home. They try, see that it is too much for them, and look at whoever is there. Anyone who takes hold
  *  of it is welcome. */
 function hauling(m: Mull, want: Want) {
@@ -1367,28 +1273,6 @@ function home(m: Mull) {
   if (to) goThere(m, 'home', 0.6, to, 'go home');
 }
 
-const there = (me: Me, { p }: Want) => {
-  const { pos, half } = me.body,
-    feet = pos.y - half.y - me.walker.lift;
-  return flat(pos, p) < RULES.there && Math.abs((p.on ?? feet) - feet) < 2;
-};
-
-/** This is where they were going all along. They go along with nobody any more, and are none the less fond of them for it. */
-function arriving({ w, me }: Mull) {
-  const { want, order, task } = me.agent;
-  if (!want || want.what !== 'reach' || !me.agent.boss || !there(me, want)) return;
-  if (
-    order?.job?.why === 'sent' ||
-    inHands(me) ||
-    me.walker.acting ||
-    seat(me) ||
-    /^(flee|fight|get)/.test(task?.key ?? '')
-  )
-    return; // first things first
-  part(w, me, 'there');
-  me.agent.home = footing(w, me);
-}
-
 /** Where they would go if it were up to them. */
 export const goalOf = (w: World, e: Entity): P2 | null => {
   const { want, home } = e.agent!;
@@ -1396,94 +1280,12 @@ export const goalOf = (w: World, e: Entity): P2 | null => {
   return want?.thing !== undefined || townOf(w, e.agent!) ? home : null;
 };
 
-/** What they want in the long run. Anything pressing comes first, and they go on with it afterwards. */
-function longing(m: Mull) {
-  const { w, me, here } = m,
-    { want, boss } = me.agent;
-  if (!want || boss || want.thing !== undefined || w.t < want.rest) return;
-  if (want.what !== 'have' && outdone(m, want)) return;
-  if (want.what === 'keep') return keeping(m);
-  if (want.what === 'bring') return me.mind ? prowling(m, want) : robbing(m);
-  if (want.what === 'have') driveOut(m, want);
-  if (there(me, want)) {
-    me.agent.trip = null;
-    me.agent.home = want.what === 'have' ? { ...want.p } : footing(w, me);
-    w.emit('arrived', { who: me });
-    w.emit('pleased', { who: me });
-    me.agent.want =
-      want.what === 'have'
-        ? { ...want, what: me.walker.temper.grab > 0.5 || me.look === 'brute' ? 'bring' : 'keep', since: w.t }
-        : want.roams
-          ? onwards(w, here, rnd(0, 1))
-          : null;
-    if (want.roams && me.agent.want) me.agent.want.rest = w.t + rnd(...RULES.sojourn);
-    return;
-  }
-  const to = wayTo(w, me, want.p);
-  if (to)
-    goThere(
-      m,
-      'long',
-      RULES.longing,
-      to,
-      want.what === 'have' ? 'have that spot' : 'get over there',
-      false,
-      null,
-      want.about,
-    );
-}
-
-/** It is theirs, and they see to it that it stays so: a fire before it gets dark, and an eye on whoever comes. */
-function keeping(m: Mull) {
-  const { w, me, here, temper, held } = m,
-    { home, fears } = me.agent;
-  if (me.mind) return; // a guard looks out for itself
-  const dusk = w.clock > RULES.dusk - 0.04 && w.clock < RULES.dawn;
-  if (dusk && me.walker.chill && fears !== 'fire' && !w.camps.some(c => flat(c.p, home) < 9)) {
-    const log = held?.stuff?.kindling
-      ? held
-      : nearest(w, me, 'pickup', e => !!e.stuff?.kindling && !e.item?.in && e.stuff.wet < 0.2 && canLift(me, e));
-    if (log && held !== log) wish(m, 'hearth', 0.8, first(w, me, 'pickup', log), 'get a fire going', false, 'fire');
-    else if (log && flat(here, home) > 4) goThere(m, 'hearth', 0.9, home, 'get a fire going', false, null, 'fire');
-    else if (log) wish(m, 'hearth', 0.9, first(w, me, 'light', log), 'get a fire going', false, 'fire');
-  }
-  if (temper.shy > 0.3 || me.look !== 'person') return;
-  const o = w.near(home, 13).find(o => o.walker && o !== me && !sameRoof(o, me) && likes(me, o) < 0.3 && !o.item?.in);
-  if (o && flat(at(o), here) > 3.5) goThere(m, 'who', 0.5, beside(home, at(o), 2.5), 'see who that is', false, o, o);
-}
-
-const sameRoof = (o: Entity, me: Entity) => !!o.agent?.want?.den && o.agent.want.den === me.agent?.want?.den;
-
-/** Somebody else is after it and has the better of them: off somewhere else. */
-function outdone(m: Mull, want: Want) {
-  const { w, me, here } = m,
-    { strength, whole, hurtBy: by } = me.walker,
-    theirs = by?.agent?.want?.den;
-  if (strength > whole * 0.55 || !want.den || !by || by.dead || !theirs || theirs === want.den) return false;
-  if (theirs.split('#')[0] !== want.den.split('#')[0] || !w.near(here, 16).includes(by)) return false;
-  me.agent.want = onwards(w, here, rnd(0, 1));
-  me.agent.home = awayFrom(at(by), here, 30);
-  return true;
-}
-
-/** Whoever lives where they mean to live has to go. */
-function driveOut(m: Mull, want: Want) {
-  const { w, me, here } = m,
-    spot = want.den?.split('#')[0];
-  if (!spot || me.mind) return;
-  for (const o of w.near(here, 14)) {
-    if (!o.walker || o.walker.state !== 'up' || sameRoof(o, me) || o.item?.in) continue;
-    if (o.agent?.want?.den?.startsWith(spot + '#') && flat(at(o), want.p) < 16)
-      hitOut(m, 'get' + o.id, 1.5, o, `drive ${o.name} out`);
-  }
-}
-
 /** What someone has with them that is worth taking. */
 const loaded = (o: Entity) =>
   o.walker!.load.some(i => i.item && !i.walker) || (!!seat(o) && cargo(seat(o)!).some(i => i && !i.walker));
 
 /** Those who live off others. They leave alone whoever has nothing, or comes in greater numbers. What falls, they take home. */
-function robbing(m: Mull) {
+export function robbing(m: Mull) {
   const { w, me, here, held } = m,
     { home } = me.agent;
   if (held) return;
@@ -1499,7 +1301,7 @@ function robbing(m: Mull) {
 }
 
 /** Out at dusk, and home again before it is light. What it meets on the way is its own bad luck. */
-function prowling(m: Mull, want: Want) {
+export function prowling(m: Mull, want: Want) {
   const { w, me, here } = m,
     { home } = me.agent;
   if (!w.night) {

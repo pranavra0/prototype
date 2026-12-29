@@ -1,5 +1,5 @@
 // Ways worn into the ground: firm, never too steep, and clear of trees. Like the rest of the land .
-import { clamp, lerp } from '../math';
+import { clamp, lerp, smooth } from '../math';
 import type { Land } from './land';
 import type { P2 } from './parts';
 import { byRiver } from './rivers';
@@ -9,11 +9,6 @@ const S = 8, // metres per square, where it looks for a way
   STEP = 2, // metres between two points of it
   BIN = 16,
   WIDE = 20; // metres from its middle beyond which the ground is as it was
-
-const smooth = (a: number, b: number, v: number) => {
-  const k = clamp((v - a) / (b - a), 0, 1);
-  return k * k * (3 - 2 * k);
-};
 
 const bin = (x: number, z: number) => (x + 2 ** 24) * 2 ** 25 + z + 2 ** 24;
 
@@ -39,7 +34,7 @@ export class Trail {
   near(x: number, z: number) {
     const l = this.bins.get(bin(Math.floor(x / BIN), Math.floor(z / BIN)));
     if (!l) return null;
-    let d = WIDE,
+    let d = WIDE * WIDE, // squared, for this is asked very often
       y = 0;
     for (const i of l) {
       const a = this.way[i],
@@ -47,25 +42,38 @@ export class Trail {
         dx = b.x - a.x,
         dz = b.z - a.z,
         k = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1),
-        off = Math.hypot(x - a.x - dx * k, z - a.z - dz * k);
+        off = (x - a.x - dx * k) ** 2 + (z - a.z - dz * k) ** 2;
       if (off >= d) continue;
       d = off;
       y = lerp(this.high[i], this.high[i + 1] ?? this.high[i], k);
     }
-    return d < WIDE ? { d, y } : null;
-  }
-  /** The ground with the trail in it. The more it had to be cut or filled, the wider its sides. */
-  press(x: number, z: number, h: number) {
-    const t = this.near(x, z);
-    if (!t) return h;
-    const { half } = TRAILS;
-    return lerp(t.y, h, smooth(half, Math.min(WIDE, half + 4 + Math.abs(h - t.y) * 2.5), t.d));
+    return d < WIDE * WIDE ? { d: Math.sqrt(d), y } : null;
   }
 }
 
-/** A trail from one point to another.  Null if there is no way without getting wet. */
-export function trailTo(land: Land, bare: (x: number, z: number) => number, from: P2, to: P2): Trail | null {
-  const rough = search(land, bare, from, to);
+/** The ground with the trails in it. The more it had to be cut or filled, the wider their sides. The nearest has the last word. */
+export function pressed(trails: Trail[], x: number, z: number, h: number) {
+  const { half } = TRAILS;
+  let all: { d: number; y: number }[] | null = null; // mostly there is none, and this is asked for every bit of ground
+  for (const t of trails) {
+    const n = t.near(x, z);
+    if (n) (all ??= []).push(n);
+  }
+  if (!all) return h;
+  if (all.length > 1) all.sort((a, b) => b.d - a.d);
+  for (const { d, y } of all) h = lerp(y, h, smooth(half, Math.min(WIDE, half + 4 + Math.abs(h - y) * 2.5), d));
+  return h;
+}
+
+/** A trail from one point to another. Null if there is no way without getting wet. shut: where it may not go. */
+export function trailTo(
+  land: Land,
+  bare: (x: number, z: number) => number,
+  from: P2,
+  to: P2,
+  shut: (p: P2) => boolean = () => false,
+): Trail | null {
+  const rough = search(land, bare, from, to, shut);
   if (!rough) return null;
   const way = even(round(even(rough))),
     high = gentle(way.map(q => Math.max(bare(q.x, q.z), land.level(q.x, q.z) + 0.6)));
@@ -73,7 +81,13 @@ export function trailTo(land: Land, bare: (x: number, z: number) => number, from
 }
 
 /** The easiest way there. Climbing costs more the steeper it is, so it goes round a hill rather than over it. */
-function search(land: Land, bare: (x: number, z: number) => number, from: P2, to: P2): P2[] | null {
+function search(
+  land: Land,
+  bare: (x: number, z: number) => number,
+  from: P2,
+  to: P2,
+  no: (p: P2) => boolean,
+): P2[] | null {
   const room = 100,
     x0 = Math.min(from.x, to.x) - room,
     z0 = Math.min(from.z, to.z) - room,
@@ -87,7 +101,7 @@ function search(land: Land, bare: (x: number, z: number) => number, from: P2, to
     if (Number.isNaN(high[i])) {
       const p = centre(i);
       high[i] = bare(p.x, p.z);
-      shut[i] = +(high[i] < land.level(p.x, p.z) + 0.3 || byRiver(land, p));
+      shut[i] = +(high[i] < land.level(p.x, p.z) + 0.3 || byRiver(land, p) || no(p));
     }
     return high[i];
   };
@@ -153,9 +167,12 @@ export function even(way: P2[]): P2[] {
   return out;
 }
 
-/** Halfway between filling every dip and cutting every rise, so that it is nowhere steeper than it may be. */
+/** Halfway between filling every dip and cutting every rise, so that it is nowhere steeper than it may be. It begins and ends at
+ *  the ground there is, or it would bury a bridge, and is only steeper if it has to be for that. */
 function gentle(high: number[]): number[] {
-  const most = TRAILS.grade * STEP,
+  const last = high.length - 1,
+    ends = [0, last],
+    most = Math.max(TRAILS.grade * STEP, Math.abs(high[last] - high[0]) / Math.max(1, last)),
     cut = [...high],
     fill = [...high];
   const limit = (i: number, o: number) => {
@@ -164,7 +181,12 @@ function gentle(high: number[]): number[] {
   };
   for (let i = 1; i < high.length; i++) limit(i, i - 1);
   for (let i = high.length - 2; i >= 0; i--) limit(i, i + 1);
-  return high.map((_, i) => (cut[i] + fill[i]) / 2);
+  return high.map((_, i) =>
+    ends.reduce(
+      (y, e) => clamp(y, high[e] - most * Math.abs(i - e), high[e] + most * Math.abs(i - e)),
+      (cut[i] + fill[i]) / 2,
+    ),
+  );
 }
 
 export interface Way {
@@ -172,13 +194,14 @@ export interface Way {
   b: number;
   pts: P2[]; // from a to b
   long: number;
+  his?: boolean; // over his bridge, or up to his door
 }
 export interface Web {
   spots: P2[];
   ways: Way[];
 }
 
-const JOINED = 4, // metres between two ends that are the same spot
+export const JOINED = 6, // metres between two ends that are the same spot
   flat = (a: P2, b: P2) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** Joins lines up where their ends meet. */

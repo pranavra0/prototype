@@ -8,7 +8,8 @@ import { type Deck, footAt, STEP, structure, under } from './decks';
 const C = CELL, // metres per cell
   MOST = 60, // cells across
   FLOORS = 7, // over one square, the ground included
-  SLICE = 40, // how much is looked at in one go
+  SLICE = 40, // how much is looked at in one go: squares, more or less
+  HELD = 0.06, // of that, for holding one point against one slab
   HOP = 0.32, // metres up that take a jump
   HEAD = 1.4; // metres of room anyone needs
 
@@ -64,6 +65,7 @@ export function* seek(
   for (const b of land.boxesOver({ x: x0 + half, z: z0 + half }, half * 1.42)) solid.push(structure(b));
   if (round)
     for (const b of land.boxesNear({ x: x0 + half, z: z0 + half }, half * 1.5)) if (b.tree) lying = [...lying, b];
+  let work = 0; // since it last let the rest of the world go on
   const over: Deck[][] = [];
   for (const d of [...solid, ...decks.filter(d => !d.low)]) {
     const r = d.r + 0.8,
@@ -74,8 +76,11 @@ export function* seek(
     for (let i = i0; i <= i1; i++)
       for (let k = k0; k <= k1; k++)
         if (!d.low || d.touches!(x0 + (i + 0.5) * C, z0 + (k + 0.5) * C, C)) (over[i + k * n] ??= []).push(d);
+    if ((work += ((i1 - i0 + 1) * (k1 - k0 + 1)) / 8) > SLICE) {
+      work = 0;
+      yield;
+    }
   }
-  let work = 0; // since it last let the rest of the world go on
   const NONE: Deck[] = [],
     around = (p: P2) => over[cell(p)] ?? NONE;
 
@@ -87,27 +92,32 @@ export function* seek(
     wall = new Uint8Array(M),
     looked = new Uint8Array(M);
   /** Finds the floors over a square. Only for those the search comes to. */
-  const look = (i: number) => {
+  const look = function* (i: number): Generator<void, void> {
     if (looked[i]) return;
     looked[i] = 1;
     const all = over[i];
     if (!all) return;
-    work += 6;
     const mid = centre(i),
       small = all.some(d => d.r < 4);
-    const sample = (dx: number, dz: number, off: number) => {
+    const sample = function* (dx: number, dz: number, off: number): Generator<void, void> {
+      if (work > SLICE) {
+        work = 0;
+        yield;
+      }
       const x = mid.x + dx,
         z = mid.z + dz,
-        ground = land.y(x, z);
-      let good = false;
-      for (const d of all) {
+        ground = land.y(x, z),
+        by = all.filter(d => !d.touches || d.touches(x, z, 0.65)); // feet and all
+      work += all.length * HELD;
+      for (const d of by) {
         const top = d.top(x, z);
         if (top === null || top < ground + 0.2) continue; // no better than the ground
-        if (all.some(o => o !== d && o.low && blocks(o, x, z, top))) continue;
-        if (footAt(land, all, x, z, top - STEP) !== top) continue; // something steps up from it, or it is too narrow
+        work += by.length * 6 * HELD; // every floor is held against all the others
+        if (by.some(o => o !== d && o.low && blocks(o, x, z, top))) continue;
+        if (footAt(land, by, x, z, top - STEP) !== top) continue; // something steps up from it, or it is too narrow
+        work += by.length * 20 * HELD;
         let bad = d.off ? d.off(x, z) + off * 0.1 : off; // along the middle of a slab, wherever the squares are
-        for (const [a, b] of SIDES) if (footAt(land, all, x + a, z + b, top) === null) bad += 0.7;
-        good ||= !bad;
+        for (const [a, b] of SIDES) if (footAt(land, by, x + a, z + b, top) === null) bad += 0.7;
         let j = 1;
         while (j <= floors[i] && Math.abs(ups[i + j * M] - top) > 0.8) j++;
         if (j >= FLOORS) continue;
@@ -119,11 +129,11 @@ export function* seek(
         spotX[q] = x;
         spotZ[q] = z;
       }
-      return good;
     };
-    sample(0, 0, 0);
-    if (!small) for (const [a, b] of SIDES) sample(a * 2.8, b * 2.8, 0.7);
-    else for (let a = -0.8; a < 0.9; a += 0.4) for (let b = -0.8; b < 0.9; b += 0.4) sample(a, b, Math.hypot(a, b));
+    yield* sample(0, 0, 0);
+    if (!small) for (const [a, b] of SIDES) yield* sample(a * 2.8, b * 2.8, 0.7);
+    else
+      for (let a = -0.8; a < 0.9; a += 0.4) for (let b = -0.8; b < 0.9; b += 0.4) yield* sample(a, b, Math.hypot(a, b));
     wall[i] ||= +[[0, 0], ...SIDES].some(([a, b]) => {
       const x = mid.x + a * 4 * (girth + 0.2),
         z = mid.z + b * 4 * (girth + 0.2),
@@ -165,6 +175,7 @@ export function* seek(
     for (let k = 0.4; k < d; k += 0.4) {
       const p = { x: a.x + ((b.x - a.x) * k) / d, z: a.z + ((b.z - a.z) * k) / d },
         on = under(land, around(p), p.x, p.z, h);
+      work += around(p).length * 7 * HELD;
       if (Math.abs(on.y - h) > STEP || on.deep > deep) return false;
       if (around(p).some(o => o.low && blocks(o, p.x, p.z, on.y))) return false;
       if (girth > 0.6)
@@ -179,35 +190,44 @@ export function* seek(
     return Math.abs(y(q) - h) <= STEP;
   };
   /** The floor there that is nearest to that height. */
-  const nearest = (p: P2, h: number) => {
+  const nearest = function* (p: P2, h: number): Generator<void, number> {
     const i = cell(p);
-    look(i);
+    yield* look(i);
     let best = i;
     for (let j = 1; j <= floors[i]; j++) if (Math.abs(ups[i + j * M] - h) < Math.abs(y(best) - h)) best = i + j * M;
     return best;
   };
   /** That floor, in the square itself or right beside it. */
-  const floorBy = (p: P2, h: number) => {
+  const floorBy = function* (p: P2, h: number): Generator<void, number | null> {
     let best: number | null = null;
     for (let a = -1; a <= 1; a++)
       for (let b = -1; b <= 1; b++) {
-        const i = nearest({ x: p.x + a * C, z: p.z + b * C }, h),
+        const i = yield* nearest({ x: p.x + a * C, z: p.z + b * C }, h),
           off = (i: number) => Math.abs(y(i) - h) * 3 + flat(at(i), p);
         if (Math.abs(y(i) - h) < 1 && (best === null || off(i) < off(best))) best = i;
       }
     return best;
   };
+  if (to.on !== undefined)
+    for (let a = -1; a <= 1; a++)
+      for (let b = -1; b <= 1; b++) {
+        yield* look(cell({ x: to.x + a * C, z: to.z + b * C }));
+        if (work > SLICE) {
+          work = 0;
+          yield;
+        }
+      }
   const goal = cell(to),
-    start = high > land.y(from.x, from.z) + 0.3 ? nearest(from, high) : cell(from),
-    wanted = to.on === undefined ? -1 : floorBy(to, to.on), // -1: any of them, null: there is no such floor
+    start = high > land.y(from.x, from.z) + 0.3 ? yield* nearest(from, high) : cell(from),
+    wanted = to.on === undefined ? -1 : yield* floorBy(to, to.on), // -1: any of them, null: there is no such floor
     cost = new Float32Array(M * FLOORS).fill(Infinity),
     prev = new Int32Array(M * FLOORS).fill(-1),
     done = new Uint8Array(M * FLOORS),
     left = (i: number) => Math.hypot((i % n) - (goal % n), (Math.floor(i / n) % n) - Math.floor(goal / n));
   if (wanted === null) return [];
   for (const p of shut) if (Math.abs(p.x - x0 - half) < half && Math.abs(p.z - z0 - half) < half) wall[cell(p)] = 1;
-  look(start % M);
-  look(goal);
+  yield* look(start % M);
+  yield* look(goal);
   wall[start % M] = wall[goal] = 0;
   const open: number[][] = []; // by whole steps of cost, which is near enough and needs no sorting
   let b = 0; // how far it is
@@ -235,8 +255,16 @@ export function* seek(
         for (let e = -1; e <= 1; e++) {
           if ((!a && !e) || x + a < 0 || z + e < 0 || x + a >= n || z + e >= n) continue;
           const q = (i % M) + a + e * n;
-          look(q);
+          yield* look(q);
+          if (work > SLICE) {
+            work = 0;
+            yield;
+          }
           for (let j = 1; j <= floors[q]; j++) {
+            if (work > SLICE) {
+              work = 0;
+              yield;
+            }
             const u = q + j * M;
             if (done[u] || Math.abs(ups[u] - y(i)) > 2 || !sure(i, u)) continue;
             const c = cost[i] + flat(at(i), at(u)) / C;

@@ -1,15 +1,16 @@
 # Prototype
 
-Travel a generated world on foot or in whatever you find. Light a fire, win over whoever turns up, and send them to do things. Fire, water, weight and noise affect everything.
+Cross a valley on foot or in whatever you find, and get through the nights. Every camp has a sign on a pole and smoke over it, so look for those. Light a fire, win over whoever turns up, and send them to do things. Fire, water, weight and noise affect everything.
 
 ```
 npm install
 npm run dev
 ```
 
-- http://localhost:5173 is the open world. Add `?seed=7` for a different one.
+- http://localhost:5173 is the valley. Add `?seed=7` for a different one.
 - http://localhost:5173/?scene=room is a small test room with the same rules.
-- http://localhost:5173/?scene=river starts you by a river with company and one of everything. Nothing there is kept, so reload to begin again.
+
+Nights are cold, and only a fire gives all your strength back. Daylight stops at half. Out of the wind, so in a vehicle, under something or between two walls, it is half as cold. Sit still by a fire in peace and the night goes by faster. If you die, you wake at the last fire you sat by, without your company and what you carried.
 
 ## Controls
 

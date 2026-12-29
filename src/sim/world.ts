@@ -11,7 +11,6 @@ import type { Note } from './regions';
 import type { Rec } from './records';
 import type { Town } from './towns';
 import type { Worn } from './worn';
-import type { Who } from './countries';
 
 /** Fires close together, seen from far away as one. */
 export interface Camp {
@@ -58,16 +57,16 @@ export class World {
   dueAt = 0; // and how far along that we are
   gone = new Set<number>(); // what the seed makes that has been changed or destroyed, by id
   fading: { rec: Rec; until: number }[] = [];
-  cleared = new Map<string, number>(); // which spots somebody drove everyone out of, and on what day
-  towns = new Map<string, Town>(); // the camps you have been anywhere near, and how they get on
-  asked = new Set<string>(); // regions that have been looked through for camps
+  towns = new Map<string, Town>(); // the camps, and how they get on
   worn = new Map<string, Worn>(); // where people have walked, by region
   crossings: { id: number; x: number; z: number }[] = []; // what lies or hangs over water or a drop, for somebody put it there
-  held = new Map<string, Who | null>(); // who has each spot near you, as far as you could see
   seeks: { who: Entity; way: Generator<void, P2[]>; then: (path: P2[]) => void }[] = []; // who is looking for a way somewhere
   warmth = 0;
   nextVisitor = 0;
-  blackout = 0;
+  blackout = 0; // seconds until you wake up
+  hearth: P2 = { x: 0, z: 0 }; // where that will be: the last fire you sat by
+  sat = 0; // seconds you have been sitting by one
+  calm = 0; // and in peace
   next = 1;
   private naming: ((look: Look) => number) | null = null;
   private lists = new Map<string, Entity[]>();
@@ -291,6 +290,9 @@ export const footing = (w: World, e: Entity): P2 => {
     y = pos.y - half.y - (e.walker?.lift ?? 0);
   return { x: pos.x, z: pos.z, on: y > w.land.y(pos.x, pos.z) + 1 ? y : undefined };
 };
+
+/** It shows: they are slower, and lift less. */
+export const weak = (e: Entity) => e.walker!.strength < e.walker!.whole * RULES.weak;
 
 export const speed = (e: Entity) => (e.body ? Math.hypot(e.body.vel.x, e.body.vel.z) : 0);
 

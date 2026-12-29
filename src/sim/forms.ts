@@ -1,5 +1,5 @@
 // What was built, long ago. Each form is a small recipe for something with a character of its own. It knows nothing about the
-// hills it stands in, about the others, or about who might live in it. A new one is a function, and a name in countries.ts.
+// hills it stands in, about the others, or about who might live in it. A new one is a function, and a name in fill.ts.
 import type { Box } from './land';
 
 /** A box, counted from the middle of the site and the ground there. It runs along z. */
@@ -8,6 +8,7 @@ export type Piece = Omit<Box, 'color'> & { dark: boolean };
 export interface Kit {
   h(n: number): number; // 0 to 1, always the same for the same number
   long: number; // metres
+  ways?: number[]; // the directions somebody comes from
   out: Piece[];
 }
 
@@ -307,14 +308,20 @@ function frame(k: Kit) {
       }
 }
 
-/** The thing on the horizon. There is one. */
-function gate(k: Kit) {
-  for (let s = -1; s <= 1; s += 2)
-    for (let y = -60, w = 34; y < (s < 0 ? 980 : 800); y += 60, w *= 0.988)
-      for (const a of [-0.5, 0.5]) for (const b of [-0.5, 0.5]) put(k, s * 190 + a * w, y, b * w, w, 60, w);
-  for (const x of [-190, 190]) put(k, x, -960, 0, 66, 900, 66); // or its feet show under the haze
-  for (let x = -297; x <= 297; x += 33) for (const z of [-15, 15]) put(k, x, 800, z, 33, 84, 30, true);
-  put(k, -190, 980, 0, 30, 130, 30, true);
+/** His: a flat deck on two legs, with a post at every corner. */
+function bridge(k: Kit) {
+  const { long } = k,
+    n = Math.ceil(long / 12),
+    d = long / n;
+  for (let i = 0; i < n; i++) {
+    const z = (i + 0.5 - n / 2) * d;
+    put(k, 0, -0.8, z, 6.4, 0.8, d);
+    for (const s of [-1, 1]) put(k, s * 3, 0, z, 0.4, 0.5, d, true);
+  }
+  for (const s of [-1, 1]) {
+    put(k, 0, -DEEP, s * long * 0.17, 4.6, DEEP - 0.8, 1.8, true);
+    for (const x of [-3.6, 3.6]) put(k, x, -6, s * (long / 2 - 1), 1, 12, 1, true);
+  }
 }
 
 // Small things, found on the way. Mostly a corner of something that used to be bigger.
@@ -360,6 +367,34 @@ const corner = (k: Kit) => {
     if (k.h(3) < 0.6) put(k, 0, 3.4 + k.h(4), 0, 10, 0.8, 10, true, k.h(1) * 6);
   };
 
+/** Two or three shelters round a fire, open towards it, and a pole to be seen by. */
+function camp(k: Kit) {
+  const { h, ways = [] } = k,
+    off = (a: number) => Math.min(9, ...ways.map(b => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))))),
+    taken: number[] = [],
+    order = Array.from({ length: 16 }, (_, i) => i * 0.3927 + h(1)).sort(
+      (a, b) => Math.min(off(b), 1) - Math.min(off(a), 1),
+    );
+  for (const a of order) {
+    if (taken.length === 3 || (taken.length === 2 && (h(2) < 0.4 || off(a) < 0.5))) break;
+    if (taken.some(b => Math.cos(a - b) > 0.35)) continue;
+    const part: Kit = { h: n => h(n + taken.length * 40 + 50), long: 8, out: [] },
+      [sin, cos] = [Math.sin(a + Math.PI), Math.cos(a + Math.PI)];
+    (taken.length === 1 ? lean : corner)(part);
+    for (const p of part.out)
+      k.out.push({
+        ...p,
+        x: Math.sin(a) * 9.5 + p.x * cos + p.z * sin,
+        z: Math.cos(a) * 9.5 - p.x * sin + p.z * cos,
+        yaw: p.yaw + a + Math.PI,
+      });
+    taken.push(a);
+  }
+  put(k, POLE.x, -3, POLE.z, 0.4, POLE.high + 3, 0.4, true);
+}
+/** Where that pole is, from the fire. */
+export const POLE = { x: 2.6, z: 2.6, high: 14 };
+
 export const FORMS = {
   wall: { long: [420, 1300], wide: 8, build: wall },
   decks: { long: [66, 176], wide: 40, build: decks },
@@ -369,7 +404,8 @@ export const FORMS = {
   hall: { long: [66, 180], wide: 38, build: hall },
   stacks: { long: [84, 200], wide: 44, build: stacks },
   frame: { long: [60, 130], wide: 20, build: frame },
-  gate: { long: [90, 90], wide: 320, build: gate },
+  bridge: { long: [40, 60], wide: 5, build: bridge },
+  camp: { long: [28, 28], wide: 14, build: camp },
   corner: { long: [8, 8], wide: 5, build: corner },
   lean: { long: [10, 10], wide: 4, build: lean },
   stub: { long: [8, 8], wide: 4, build: stub },

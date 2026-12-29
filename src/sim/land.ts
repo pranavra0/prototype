@@ -1,20 +1,21 @@
 // The ground, made from a seed as it is needed. Everything here is a function of the place, so it is the same every time you come back.
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { clamp, lerp } from '../math';
+import { lerp, smooth } from '../math';
 import type { P2 } from './parts';
-import { BANK, carve, currentAt, downhill, fallen, riverAt } from './rivers';
-import { RIVERS, TRAILS } from './rules';
-import { forgetSites, heaped, placedNear, raise, type Site, sitesNear, unraised } from './sites';
+import { fill } from './fill';
+import { along, BANK, carve, currentAt, fallen, riverAt } from './rivers';
+import { RIVER, TRAILS, VALLEY } from './rules';
+import { heaped, placedNear, type Site, sitesNear } from './sites';
 import { topOf, turned } from './solid';
-import type { Trail, Web } from './trails';
+import { pressed, type Trail, type Web } from './trails';
+import { type Lie, type Pad, rim, roll, split, type Valley } from './valley';
 
 export const CELL = 2,
   N = 24,
   CHUNK = CELL * N,
   AROUND = 3; // metres per square, squares per chunk, chunks kept each way
 
-export const SEEN = 900; // metres to what is worked out beforehand
 const STEEP = 0.77; // how upright the ground has to be to stand on
 
 export interface Box {
@@ -61,20 +62,8 @@ export interface Surface {
   kind: number;
 }
 
-/** Ground laid out by hand in place of what the seed would make, for the lab. The seed still puts trees and stones on it. */
-export interface Lay {
-  high(x: number, z: number): number;
-  level: number; // of the water
-  current(x: number, z: number): P2;
-}
-
 /** Which row of regions a point is in. A region is one piece of ground and everything on it. */
 export const regionOf = (v: number) => Math.floor(v / CHUNK);
-
-const smooth = (a: number, b: number, v: number) => {
-  const k = clamp((v - a) / (b - a), 0, 1);
-  return k * k * (3 - 2 * k);
-};
 
 export class Land {
   chunks = new Map<string, Chunk>();
@@ -82,11 +71,13 @@ export class Land {
   version = 0; // trees that are no longer standing
   trails: Trail[] = [];
   web: Web = { spots: [], ways: [] }; // what is joined to what by those
-  down: P2 = { x: 0, z: 1 }; // which way the country falls, and the rivers run
+  roll = 0; // how often everything was made anew before it joined up
+  lie: Lie = { down: { x: 0, z: 1 }, fords: [], gorge: { u: 0, side: 1, long: 0 } };
+  pads: Pad[] = [];
+  valley: Valley | null = null;
   private heights = new Map<number, number>();
   private table: (Chunk | undefined)[] = []; // the same chunks, quicker to find
   private job: Generator<void, Chunk> | null = null;
-  private ahead: Generator<void> | null = null; // what is being worked out beyond that
   constructor(
     public seed: number,
     private phys: RAPIER.World,
@@ -94,13 +85,15 @@ export class Land {
     public plain = false,
     public walls: Box[] = [],
     private base: P2 = { x: 0, z: 0 }, // see World.base
-    private lay: Lay | null = null,
   ) {
-    this.down = downhill(this);
+    if (plain) return;
+    this.valley = roll(this);
+    fill(this, this.valley);
+    this.heights.clear();
   }
-  /** The seed makes the hills, the rivers, what was built and who lives there. */
+  /** The seed makes the hills, the river, what was built and who lives there. */
   get wild() {
-    return !this.plain && !this.lay;
+    return !this.plain;
   }
   /** Metres to the middle of the nearest trail. */
   offTrail(x: number, z: number) {
@@ -109,7 +102,10 @@ export class Land {
 
   /** 0..1, always the same for the same numbers. */
   hash(a: number, b: number, salt = 0) {
-    let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(salt + this.seed * 7919, 1274126177);
+    let h =
+      Math.imul(a | 0, 374761393) ^
+      Math.imul(b | 0, 668265263) ^
+      Math.imul(salt + this.seed * 7919 + this.roll * 104729, 1274126177);
     h = Math.imul(h ^ (h >>> 13), 1103515245);
     h = Math.imul(h ^ (h >>> 16), 2246822519);
     return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
@@ -128,13 +124,12 @@ export class Land {
     );
   }
   /** Mostly open country. In large patches there are hills, or flat shelves with short cliffs between them, and here and there
-   *  a mountain. */
+   *  a mountain. More of those all round. */
   raw(x: number, z: number) {
-    if (this.lay) return this.lay.high(x, z);
     const rough = smooth(0.42, 0.62, this.noise(x / 340, z / 340, 8)),
       hills =
         15 + (this.noise(x / 130, z / 130, 1) * 0.8 + this.noise(x / 48, z / 48, 2) * 0.2 - 0.5) * lerp(12, 34, rough);
-    const range = smooth(0.66, 0.95, this.noise(x / 420, z / 420, 3)) * 75 * smooth(80, 300, Math.hypot(x, z));
+    const range = smooth(0.66, 0.95, this.noise(x / 420, z / 420, 3)) * 55 * smooth(80, 300, Math.hypot(x, z));
     const h = hills + range + 24 * (1 - smooth(18, 120, Math.hypot(x, z))), // you start on top of something
       step = 5,
       f = h / step - Math.floor(h / step);
@@ -142,15 +137,27 @@ export class Land {
     let rel =
       lerp(h, shelf, smooth(0.5, 0.62, this.noise(x / 260, z / 260, 4)) * smooth(45, 110, Math.hypot(x, z))) +
       this.noise(x / 6, z / 6, 5) * 0.4;
-    const { by, step: brink } = fallen(x * this.down.x + z * this.down.z),
+    const p = { x, z },
+      { by, step: brink } = fallen(along(this, p).u),
       river = riverAt(this, x, z);
-    rel = lerp(rel, Math.max(rel, RIVERS.level + 1), brink); // no lake lies on a slope
-    return by + (river ? carve(river, rel) : rel);
+    rel = lerp(rel, Math.max(rel, RIVER.level + 1), brink); // no lake lies on a slope
+    rel = split(this, p, rel) + rim(this, x, z);
+    if (!river) return by + rel;
+    const far = Math.hypot(x - VALLEY.middle.x, z - VALLEY.middle.z);
+    return by + lerp(carve(river, rel), rel, smooth(VALLEY.rim[0] + 18, VALLEY.rim[0] + 42, far)); // it goes into the mountain
+  }
+  /** The same, flat where people live. */
+  bed(x: number, z: number, h = this.raw(x, z), last = false) {
+    for (const p of this.pads) {
+      if (last && !p.last) continue;
+      const d = Math.hypot(x - p.x, z - p.z);
+      if (d < p.r * 2) h = lerp(p.y, h, smooth(p.r, p.r * 2, d));
+    }
+    return h;
   }
   /** How high the water stands, or would if the ground were lower. */
   level(x: number, z: number) {
-    if (this.lay) return this.lay.level;
-    return this.plain ? -Infinity : RIVERS.level + fallen(x * this.down.x + z * this.down.z).by;
+    return this.plain ? -Infinity : RIVER.level + fallen(along(this, { x, z }).u).by;
   }
   /** Metres of water over the ground. */
   depth(x: number, z: number) {
@@ -172,24 +179,16 @@ export class Land {
   }
   /** Which way it runs, metres a second. */
   current(x: number, z: number): P2 {
-    return this.lay ? this.lay.current(x, z) : currentAt(this, x, z);
+    return currentAt(this, x, z);
   }
   /** Height before it is cut into squares. */
   shape(x: number, z: number) {
     if (this.plain) return 0;
     const own = this.raw(x, z);
-    let h = own;
-    const level = (px: number, pz: number, r: number, y: number) => {
-      const d = Math.hypot(x - px, z - pz);
-      if (d < r * 2) h = lerp(y, h, smooth(r, r * 2, d));
-    };
-    if (this.wild) level(0, 0, 13, this.raw(0, 0));
-    if (this.wild && Math.abs(x) + Math.abs(z) > 60) h += heaped(this, x, z);
-    const was = h;
-    for (const t of this.trails) h = t.press(x, z, h);
+    const h = this.bed(x, z, pressed(this.trails, x, z, this.bed(x, z, own) + heaped(this, x, z)), true);
+    if (h === own) return h;
     const r = riverAt(this, x, z);
-    if (r && h !== own) h = lerp(own, h, smooth(r.half, r.half + BANK, r.d)); // nothing fills up a river
-    return this.lay ? lerp(was, h, smooth(this.lay.level, this.lay.level + 1.5, was)) : h; // trails end at the bank there
+    return r ? lerp(own, h, smooth(r.half, r.half + BANK, r.d)) : h; // nothing fills up a river
   }
   private find(cx: number, cz: number) {
     const c = this.table[(cx & 15) * 16 + (cz & 15)];
@@ -322,7 +321,6 @@ export class Land {
     const inside = (p: P2) => p.x >= x0 && p.x < x0 + CHUNK && p.z >= z0 && p.z < z0 + CHUNK,
       about: Box[] = []; // and what reaches in from next door
     for (const s of sitesNear(this, { x: x0 + CHUNK / 2, z: z0 + CHUNK / 2 }, CHUNK * 1.1)) {
-      yield* raise(this, s);
       boxes.push(...(s.by.get(key) ?? []));
       for (let i = -1; i <= 1; i++)
         for (let k = -1; k <= 1; k++) about.push(...(s.by.get(cx + i + ',' + (cz + k)) ?? []));
@@ -430,29 +428,13 @@ export class Land {
       for (let k = -1; k <= 1; k++) if (!this.chunks.has(cx + i + ',' + (cz + k))) return false;
     return true;
   }
-  /** What can be seen from afar has to be known before anybody gets there. A slice at a time. */
-  private lookAhead(p: P2) {
-    if (!this.ahead) {
-      if (this.waiting-- > 0) return;
-      const s = unraised(this, p, SEEN, 'big') ?? unraised(this, p, SEEN, 'all');
-      if (!s) {
-        this.waiting = 60;
-        return;
-      }
-      this.ahead = raise(this, s);
-    }
-    if (this.ahead.next().done) this.ahead = null;
-  }
-  private waiting = 0;
-  /** Everything big that is known within so far. */
+  /** Everything big within so far. */
   sites(p: P2, range: number): Site[] {
-    return sitesNear(this, p, range, 'big').filter(s => s.done);
+    return sitesNear(this, p, range, 'big');
   }
   /** Keep the ground around someone solid: a slice of the nearest missing piece, or all of it at once. */
   keep(p: P2, all = false) {
     if (this.heights.size > 400_000) this.heights.clear(); // only a memory of what shape() says, so it can be forgotten
-    forgetSites(this, p);
-    if (this.wild) this.lookAhead(p);
     const cx = regionOf(p.x),
       cz = regionOf(p.z);
     for (const [key, c] of this.chunks)

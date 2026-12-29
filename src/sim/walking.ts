@@ -6,7 +6,7 @@ import { Vector3 } from 'three';
 import { rnd, clamp, damp, lerp, angleDiff } from '../math';
 import type { Body, Entity, P2, With } from './parts';
 import { RULES } from './rules';
-import { type World, flat, yawQ, leanQ, loadOf } from './world';
+import { type World, flat, yawQ, leanQ, loadOf, weak } from './world';
 import { blame, grudge } from './grudges';
 import { drop, letGo } from './hands';
 import { push, hurt } from './harm';
@@ -258,6 +258,7 @@ function pushOff(w: World, e: With<'walker'>, step: Stride, dt: number) {
   const top =
     (lerp(legsOnly, Math.min(legsOnly, swim), Math.min(1, step.sub * 1.15)) / (1 + load / 160)) *
     (s.towing ? 0.8 : 1) *
+    (weak(e) ? RULES.limp : 1) *
     busy;
   const rate = 13 / (1 + load / 28),
     legs = (s.grounded ? 24 : 6) / (1 + load / 60);

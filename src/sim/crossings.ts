@@ -1,8 +1,7 @@
-// What lies or hangs where there was no way, and now there is one. Everybody who sees it, or lives near, thinks again.
+// What lies or hangs where there was no way, and now there is one. Everybody who sees it thinks again.
 import { Vector3 } from 'three';
 import type { Entity } from './parts';
 import { RULES } from './rules';
-import { newWay } from './towns';
 import { at, flat, local, speed, type World } from './world';
 
 const DEEP = 0.9, // metres of water most people will not go into
@@ -40,13 +39,11 @@ export function crossings(w: World) {
     const e = w.entities.get(c.id);
     if (e ? (e.rope ? hangs(w, e) : spans(w, e)) && flat(at(e), c) < 2 : w.written.has(c.id)) continue;
     w.crossings.splice(w.crossings.indexOf(c), 1);
-    newWay(w);
   }
   for (const e of w.near({ x, z }, RULES.far)) {
     if (!e.item || e.walker || w.crossings.some(c => c.id === e.id) || !(e.rope ? hangs(w, e) : spans(w, e))) continue;
     if (!e.touched && !e.item.last && w.seeded(e.id)) continue; // it has always been like that
     w.crossings.push({ id: e.id, x: at(e).x, z: at(e).z });
-    newWay(w);
     for (const o of w.with('agent')) {
       if (flat(at(o), at(e)) > 40) continue;
       const A = o.agent;

@@ -1,12 +1,12 @@
 // Draws the simulation: boxes, a grid on the ground, nothing else. It reads and never changes.
-import { burst, camera, centre, daylight, focus, scene, THREE } from './engine';
+import { burst, centre, daylight, focus, scene, THREE } from './engine';
 import { cube, WATER, type Model } from './blocks';
 import { Flames } from './flames';
 import { Marks } from './marks';
 import { Rings } from './rings';
 import { dark, MODELS } from './models';
 import { AROUND, type Box, CHUNK, type Chunk } from './sim/land';
-import { horizon, raised, type Site } from './sim/sites';
+import type { Site } from './sim/sites';
 import { turned } from './sim/solid';
 import type { Entity, EventArgs, Look, P3 } from './sim/parts';
 import { at, type World, seat } from './sim/world';
@@ -15,6 +15,7 @@ import { wornAt } from './sim/worn';
 import { TRAILS } from './sim/rules';
 import { clamp } from './math';
 import { Signals } from './signals';
+import { Signs } from './signs';
 import { Waves } from './waves';
 
 const GROUND = ['#c3c8cd', '#8b9198', '#d08a48'].map(c => new THREE.Color(c)), // firm, loose, steep
@@ -55,6 +56,7 @@ export class View {
   private pieces = new Map<string, THREE.Mesh>();
   private sites = new Map<Site, THREE.InstancedMesh>();
   private signals: Signals;
+  private signs: Signs;
   private boxes = new THREE.InstancedMesh(cube, new THREE.MeshStandardMaterial({ roughness: 1 }), MANY);
   private flames = new Flames();
   private over = new Marks();
@@ -75,7 +77,6 @@ export class View {
   private waves: Waves;
   private far: THREE.Mesh;
   private lakes: THREE.Mesh;
-  private horizon: THREE.Group | null = null;
   private farAt = { x: 1e9, z: 1e9 };
   private k = 1;
   asking = false; // to see what everyone about is after
@@ -98,6 +99,7 @@ export class View {
     scene.add(this.far, this.lakes);
     this.waves = new Waves(w);
     this.signals = new Signals(w);
+    this.signs = new Signs(w);
     this.rings = new Rings(w);
   }
   private modelOf(e: Entity, look: Exclude<Look, 'wet'>) {
@@ -284,7 +286,7 @@ export class View {
         off = this.w.land.offTrail(x, z);
       tint
         .copy(GROUND[c.kind[Math.floor(i / 3)]])
-        .lerp(WORN, Math.max(clamp(1.4 - off / TRAILS.worn, 0, 1), wornAt(this.w, x, z) * 0.85))
+        .lerp(WORN, Math.max(clamp(1.4 - off / TRAILS.worn, 0, 1) * 0.45, wornAt(this.w, x, z) * 0.9))
         .toArray(col, i * 3);
     }
     return col;
@@ -345,7 +347,7 @@ export class View {
     if (changed) this.waves.follow(land.chunks);
     this.beyondGround(changed);
   }
-  /** The country beyond: the same shape in big squares, sunk out of the way where the real ground is. */
+  /** The valley beyond: the same shape in big squares, sunk out of the way where the real ground is. */
   private beyondGround(changed: boolean) {
     const { land } = this.w,
       p = at(this.w.me),
@@ -415,34 +417,6 @@ export class View {
     pos.needsUpdate = sea.needsUpdate = true;
     this.waves.farOff(p.x, p.z, FAR);
   }
-  /** Too far to draw where it is, so it is drawn nearer and smaller, which looks the same. */
-  private beyond() {
-    const far = horizon(this.w.land);
-    if (!far) return;
-    if (!this.horizon) {
-      raised(this.w.land, far);
-      const g = (this.horizon = new THREE.Group()),
-        haze = new THREE.MeshBasicMaterial({ fog: false });
-      for (const b of far.boxes) {
-        const m = new THREE.Mesh(cube, haze);
-        m.position.set(b.x - far.x, b.y - far.y, b.z - far.z);
-        m.quaternion.copy(facing(b));
-        m.scale.set(b.w, b.h, b.d);
-        g.add(m);
-      }
-      g.userData.haze = haze;
-      scene.add(g);
-    }
-    const p = camera.position,
-      d = Math.hypot(far.x - p.x, far.z - p.z),
-      k = Math.min(1, 1250 / d);
-    this.horizon.visible = d > FAR * 0.9;
-    this.horizon.position.set(p.x + (far.x - p.x) * k, p.y + (far.y - p.y) * k, p.z + (far.z - p.z) * k);
-    this.horizon.scale.setScalar(k);
-    (this.horizon.userData.haze as THREE.MeshBasicMaterial).color
-      .copy(scene.background as THREE.Color)
-      .multiplyScalar(0.8);
-  }
   private high = new Map<string, { y: number; loose: number; sea: number }>();
   private older = this.high; // what was not used lately goes, but never all of it at once
   private height(x: number, z: number) {
@@ -497,12 +471,12 @@ export class View {
     centre(w.base);
     this.terrain();
     daylight(dark(w));
-    this.beyond();
     if (w.t - this.looked > 0.5) {
       this.looked = w.t;
       this.landmarks();
     }
     this.signals.draw();
+    this.signs.draw();
     this.waves.draw(dt);
     focus.y = at(w.me).y;
     for (const [id, { look, model }] of this.models)

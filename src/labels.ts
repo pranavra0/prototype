@@ -1,7 +1,6 @@
 // Words that float over things.
 import { INK } from './blocks';
 import { camera, hud, scene, THREE } from './engine';
-import type { Trace } from './sim/trace';
 import { at, type World } from './sim/world';
 
 export function label(p: { x: number; y: number; z: number }, lines: string[]) {
@@ -18,8 +17,8 @@ export function label(p: { x: number; y: number; z: number }, lines: string[]) {
   hud.fillStyle = INK;
   lines.forEach((l, i) => hud.fillText(l, x, y - h + 17 + i * 18));
 }
-/** The best ideas each person had, with their scores, and what everyone else is up to. In the lab, also what led to it. */
-export function thoughts(w: World, trace: Trace | null) {
+/** The best ideas each person had, with their scores, and what everyone else is up to. */
+export function thoughts(w: World) {
   for (const e of w.with('walker')) {
     const s = e.walker,
       p = e.body!.pos;
@@ -44,10 +43,6 @@ export function thoughts(w: World, trace: Trace | null) {
       `${e.name}: ${now}`,
       ...(e.agent?.options.slice(0, 3).map(o => `${o.score.toFixed(2)}  ${o.say}`) ?? []),
       ...(e.agent ? [`likes you ${bond}%${e.agent.boss === w.me ? ', with you' : ''}`] : []),
-      ...(trace
-        ?.why(e)
-        .slice(-4, -1)
-        .map(n => `because ${n.who.name} ${n.say}`) ?? []),
       ...(cross.length ? ['cross with ' + cross.join(', ')] : []),
     ]);
   }

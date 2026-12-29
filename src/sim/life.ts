@@ -40,16 +40,17 @@ export function weather(
   fire: boolean,
   night: boolean,
   wet = 0, // far away they have long dried
-  seated = false, // in a vehicle: half the cold of the night, and no fire to sit by
+  sheltered = false, // out of the wind: half as cold
+  rest = RULES.rest, // share that daylight brings back
 ) {
-  if (fire && !seated) s.strength = Math.min(s.whole, s.strength + secs * 0.02);
+  if (fire) s.strength = Math.min(s.whole, s.strength + secs * 0.02);
   else if ((night || wet > SOAKED) && s.chill) {
-    s.strength -= secs * RULES.cold * ((night ? (seated ? 0.5 : 1) : 0) + chilled(wet)) * s.chill;
+    s.strength -= secs * RULES.cold * ((night ? 1 : 0) + chilled(wet)) * (sheltered ? 0.5 : 1) * s.chill;
     if (s.strength <= 0) {
       s.strength = 0.01;
       s.out = 25;
     }
-  } else s.strength = Math.max(s.strength, Math.min(s.whole * RULES.rest, s.strength + secs * 0.004));
+  } else s.strength = Math.max(s.strength, Math.min(s.whole * rest, s.strength + secs * 0.004));
 }
 
 const clockAt = (w: World, t: number) => (((w.clock - (w.still ? 0 : (w.t - t) / RULES.day)) % 1) + 1) % 1,
@@ -168,7 +169,14 @@ export const put = (w: World, r: Rec) => (w.live.has(keyOf(spotOf(r))) ? real(w,
 function done(w: World, r: Alive) {
   const p = r.plan!,
     secs = p.until - r.t;
-  weather(r.walker, secs, !!p.fire, nightAt(w, (p.until + r.t) / 2), 0, r.inside !== undefined);
+  weather(
+    r.walker,
+    secs,
+    !!p.fire && r.inside === undefined,
+    nightAt(w, (p.until + r.t) / 2),
+    0,
+    r.inside !== undefined,
+  );
   if (r.walker.out > 0) {
     r.walker.out = 0;
     r.walker.strength = 0.35 * r.walker.whole;
@@ -261,14 +269,12 @@ function plan(w: World, r: Alive) {
     }
     // Off to somewhere, a stretch at a time, so that they pass by whoever is on the way
     const far = a.want;
-    if (far && (far.what === 'reach' || far.what === 'have') && t > far.rest && !night)
-      want('get there', 0.9, () => stretch(here, far.p), 1);
+    if (far && far.what === 'reach' && t > far.rest && !night) want('get there', 0.9, () => stretch(here, far.p), 1);
     const to = best.to();
     if (best.say === 'move on' || best.say === 'get there') a.home = { ...to };
     if (best.say === 'get there' && to === far!.p) {
       const next = far!.roams ? onwards(w, to, rnd(0, 1)) : null;
-      if (far!.what === 'have') a.want = { ...far!, what: s.temper.grab > 0.5 ? 'bring' : 'keep' };
-      else if (next) a.want = { ...next, since: t, rest: t + rnd(...RULES.sojourn) + 60 };
+      if (next) a.want = { ...next, since: t, rest: t + rnd(...RULES.sojourn) + 60 };
       else delete a.want;
     }
     r.plan = {
@@ -331,7 +337,14 @@ export function catchUp(w: World, r: Rec): boolean {
     const p = r.plan!,
       q = whereAt(r, w.t),
       there = flat(q, p.to) < 0.1;
-    weather(r.walker, w.t - r.t, !!p.fire && there, nightAt(w, w.t), 0, r.inside !== undefined);
+    weather(
+      r.walker,
+      w.t - r.t,
+      !!p.fire && there && r.inside === undefined,
+      nightAt(w, w.t),
+      0,
+      r.inside !== undefined,
+    );
     r.at = [q.x, q.on ?? 0, q.z];
     if (!there) delete p.fire;
   }

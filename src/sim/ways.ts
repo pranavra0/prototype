@@ -17,6 +17,8 @@ const AHEAD = 10, // metres they look along a way
 
 const nearest = (pts: P2[], p: P2) => pts.reduce((k, q, i) => (flat(q, p) < flat(pts[k], p) ? i : k), 0);
 
+const pace = (me: Me) => RULES.wild + me.walker.temper.care * 0.5; // what a metre with nothing to follow counts for
+
 /** What it takes to go straight there, with nothing to follow. Anyone can see a cliff or a river from afar. */
 function across(w: World, me: Me, a: P2, b: P2) {
   const d = flat(a, b),
@@ -31,59 +33,68 @@ function across(w: World, me: Me, a: P2, b: P2) {
     bad = Math.abs(h - y) > LOOK * RULES.foothold || (!bold && land.depth(x, z) > deep);
     y = h;
   }
-  return d * (RULES.wild + me.walker.temper.care * 0.5) + (bad ? RULES.ford : 0);
+  return d * pace(me) + (bad ? RULES.ford : 0);
 }
 
-/** The least trouble from here to there, as far as they know. */
+/** One way to get to a spot, or to the end of it all. */
+interface Lead {
+  spot: number; // GOAL: where they want to be
+  cost: number; // at least
+  wild: [P2, P2] | null; // the part of it straight across, that nobody has looked at yet
+  legs: P2[];
+  before: Lead | null;
+  way: number;
+}
+const GOAL = -1;
+
+/** The least trouble from here to there, as far as they know. Only what may still turn out best is looked at closely, for the
+ *  valley is wide. */
 function plan(w: World, me: Me, to: P2): Trip {
   const { spots, ways } = w.land.web,
     here = { x: me.body.pos.x, z: me.body.pos.z },
-    cost = spots.map(() => Infinity),
-    from: (P2[] | null)[] = spots.map(() => null), // the last piece of the way there
-    before = spots.map(() => -1),
-    by = spots.map(() => -1),
-    done = new Set<number>();
-  const reach = (i: number, c: number, legs: P2[] | null, prev: number, way: number) => {
-    if (c >= cost[i]) return;
-    cost[i] = c;
-    from[i] = legs;
-    before[i] = prev;
-    by[i] = way;
-  };
+    done = new Set<number>(),
+    open: Lead[] = [];
+  const cross = (spot: number, a: P2, b: P2, more: number, legs: P2[], before: Lead | null, way: number) =>
+    open.push({ spot, cost: flat(a, b) * pace(me) + more, wild: [a, b], legs, before, way });
+  cross(GOAL, here, to, 0, [to], null, -1);
+  spots.forEach((p, i) => cross(i, here, p, 0, [p], null, -1));
   ways.forEach((way, n) => {
     if (me.agent.shut.has(n)) return;
     const k = nearest(way.pts, here),
-      off = across(w, me, here, way.pts[k]),
       share = k / (way.pts.length - 1 || 1);
-    reach(way.a, off + way.long * share, way.pts.slice(0, k + 1).reverse(), -1, n);
-    reach(way.b, off + way.long * (1 - share), way.pts.slice(k), -1, n);
+    cross(way.a, here, way.pts[k], way.long * share, way.pts.slice(0, k + 1).reverse(), null, n);
+    cross(way.b, here, way.pts[k], way.long * (1 - share), way.pts.slice(k), null, n);
   });
-  spots.forEach((p, i) => reach(i, across(w, me, here, p), null, -1, -1));
   for (;;) {
-    let i = -1;
-    cost.forEach((c, j) => {
-      if (!done.has(j) && c < Infinity && (i < 0 || c < cost[i])) i = j;
-    });
-    if (i < 0) break;
-    done.add(i);
+    const l = open.reduce((a, b) => (b.cost < a.cost ? b : a));
+    if (l.wild) {
+      const [a, b] = l.wild;
+      l.cost += across(w, me, a, b) - flat(a, b) * pace(me);
+      l.wild = null;
+      continue;
+    }
+    if (l.spot === GOAL) {
+      const legs: Trip['legs'] = [];
+      for (let o: Lead | null = l; o; o = o.before) legs.unshift({ pts: o.legs, way: o.way });
+      return { to, legs, close: Infinity, since: w.t, seen: w.t };
+    }
+    open.splice(open.indexOf(l), 1);
+    if (done.has(l.spot)) continue;
+    done.add(l.spot);
+    cross(GOAL, spots[l.spot], to, l.cost, [to], l, -1);
     ways.forEach((way, n) => {
-      if (me.agent.shut.has(n) || (way.a !== i && way.b !== i)) return;
-      const on = way.a === i;
-      reach(on ? way.b : way.a, cost[i] + way.long, on ? way.pts : [...way.pts].reverse(), i, n);
+      if (me.agent.shut.has(n) || (way.a !== l.spot && way.b !== l.spot)) return;
+      const on = way.a === l.spot;
+      open.push({
+        spot: on ? way.b : way.a,
+        cost: l.cost + way.long,
+        wild: null,
+        legs: on ? way.pts : [...way.pts].reverse(),
+        before: l,
+        way: n,
+      });
     });
   }
-  let last = -1,
-    least = across(w, me, here, to);
-  spots.forEach((p, i) => {
-    const c = cost[i] + across(w, me, p, to);
-    if (c < least) {
-      least = c;
-      last = i;
-    }
-  });
-  const legs: Trip['legs'] = [{ pts: [to], way: -1 }];
-  for (let i = last; i >= 0; i = before[i]) legs.unshift({ pts: from[i] ?? [spots[i]], way: by[i] });
-  return { to, legs, close: Infinity, since: w.t, seen: w.t };
 }
 
 /** Where along these points it stops being possible, starting at that height. Null: not as far as they can see. */

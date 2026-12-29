@@ -2,51 +2,24 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { seedRng } from '../math';
 import type { P2 } from './parts';
-import { RULES } from './rules';
+import { RULES, VALLEY } from './rules';
 import { World } from './world';
 import { remember } from './grudges';
 import { copying } from './jobs';
 import { shocks } from './showing';
-import {
-  wood,
-  fuel,
-  food,
-  crate,
-  bucket,
-  mop,
-  cart,
-  zone,
-  person,
-  PEOPLE,
-  villager,
-  van,
-  beam,
-  rope,
-  slab,
-  vehicle,
-  stranger,
-  guard,
-  goblin,
-} from './make';
-import { join } from './bonds';
-import { stretch } from './rivers';
+import { wood, fuel, food, crate, bucket, mop, cart, zone, person, PEOPLE, villager, van, rope, thing } from './make';
+import { stow } from './hands';
 import { Water } from './water';
-import { type Box, Land, type Lay } from './land';
+import { type Box, Land } from './land';
 import { type Wall, Nav } from './nav';
 import { regions } from './regions';
 import { type Kept, restore } from './save';
+import { settle } from './towns';
 
-export function begin(
-  phys: RAPIER.World,
-  R: typeof RAPIER,
-  seed: number,
-  plain: boolean,
-  walls: Box[] = [],
-  lay: Lay | null = null,
-) {
+export function begin(phys: RAPIER.World, R: typeof RAPIER, seed: number, plain: boolean, walls: Box[] = []) {
   seedRng(seed);
   const w = new World(phys, R);
-  w.land = new Land(seed, phys, R, plain, walls, w.base, lay);
+  w.land = new Land(seed, phys, R, plain, walls, w.base);
   w.water = new Water(w);
   remember(w);
   copying(w);
@@ -74,71 +47,23 @@ export function flatland(phys: RAPIER.World, R: typeof RAPIER, seed = 1) {
   return w;
 }
 
-/** The country. You are alone on a hill, with a few logs. */
+/** The valley. You are alone on the edge of it, with a van that has seen better days, and what is in the back. */
 export function outside(phys: RAPIER.World, R: typeof RAPIER, seed = 1) {
-  const w = begin(phys, R, seed, false);
+  const w = begin(phys, R, seed, false),
+    out = Math.atan2(VALLEY.middle.x, VALLEY.middle.z);
   w.land.keep({ x: 0, z: 0 }, true);
   w.me = you(w, { x: 0, z: 0 });
-  wood(w, { x: -2, z: 3 });
-  wood(w, { x: -2.6, z: 3.8 });
-  wood(w, { x: -1.5, z: 4.2 });
-  wood(w, { x: 1.2, z: 3.4 });
-  food(w, { x: 0.6, z: 4.4 });
+  w.van = van(w, { x: 4.5, z: 0.5 }, out);
+  w.van.van!.fuel = 0.25;
+  [wood, wood, wood, food, food, fuel].forEach((make, i) => stow(w.van!, make(w, { x: -3, z: i })));
+  rope(w, { x: -1.6, z: 2 });
+  thing(w, 'tarp', { x: -2, z: 4 });
+  settle(w);
   regions(w, 99);
   return w;
 }
 
-/** The country again, but you start by a river, in company, with one of everything to try in it. Not kept. */
-export function riverside(phys: RAPIER.World, R: typeof RAPIER, seed = 1) {
-  const w = begin(phys, R, seed, false),
-    { land } = w,
-    { x: ux, z: uz } = land.down;
-  // The first deep stretch with an easy bank. on: metres from the edge of the water, along: down the river
-  const deep = (u: number) => stretch(land, 0, u);
-  let u = 0;
-  const spot = (on: number, along: number): P2 => {
-    const r = deep(u + along),
-      v = r.v - r.half - on;
-    return { x: ux * (u + along) + uz * v, z: uz * (u + along) - ux * v };
-  };
-  const easy = () =>
-    [-15, 0, 15].every(a => {
-      const p = spot(16, a);
-      return deep(u + a).deep > 1.4 && Math.abs(land.shape(p.x, p.z) - land.level(p.x, p.z)) < 5;
-    });
-  while (!easy() && u < 20_000) u += 10;
-  const start = spot(7, 0);
-  w.rebase(start);
-  land.keep(start, true);
-  w.me = you(w, start);
-  bucket(w, spot(4, 1.5), 0);
-  bucket(w, spot(4, 3), 0);
-  mop(w, spot(4, 4.5));
-  for (let i = 0; i < 4; i++) beam(w, spot(4 + i * 0.9, -7));
-  for (let i = 0; i < 5; i++) rope(w, spot(8 + i * 0.6, -3));
-  for (let i = 0; i < 2; i++) slab(w, spot(5 + i * 2.2, -13));
-  for (let i = 0; i < 4; i++) crate(w, spot(5 + i, 7));
-  for (let i = 0; i < 6; i++) wood(w, spot(9 + (i % 3) * 0.6, 3 + Math.floor(i / 3) * 1.2));
-  for (let i = 0; i < 3; i++) food(w, spot(9 + i * 0.6, 6));
-  for (let i = 0; i < 2; i++) fuel(w, spot(12 + i, 9));
-  cart(w, spot(12, -9));
-  (['bike', 'van', 'hauler'] as const).forEach((kind, i) => {
-    let on = 15;
-    const clear = () =>
-      [0, 5, 10].every(a => !land.boxesNear(spot(on, i * 8 - 8 + a), 3.5).length && land.firm(spot(on, i * 8 - 8 + a)));
-    while (!clear() && on < 34) on++;
-    vehicle(w, kind, spot(on, i * 8 - 8), Math.atan2(ux, uz)).van!.fuel = 1; // with a way out
-  });
-  const friends = [0.6, 1, 1.3].map((size, i) => stranger(w, spot(9, -1 - i * 1.5), undefined, size));
-  for (const e of [...friends, guard(w, spot(11, 1)), goblin(w, spot(11, -2))]) {
-    e.agent!.bond.set(w.me.id, 0.8);
-    join(w, e, w.me);
-  }
-  regions(w, 99);
-  return w;
-}
-
-/** The country as you left it. */
+/** The valley as you left it. */
 export function again(phys: RAPIER.World, R: typeof RAPIER, kept: Kept) {
   const w = begin(phys, R, kept.head.seed, false);
   restore(w, kept);

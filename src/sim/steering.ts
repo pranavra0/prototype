@@ -168,9 +168,11 @@ export function mindEdge(w: World, me: Entity) {
     b = me.body!,
     k = Math.hypot(i.x, i.z);
   if (!me.walker!.grounded || me.walker!.legs.still > 8) return;
+  let decks: Deck[] | undefined; // mostly nobody has to know
   const feet = b.pos.y - b.half.y - me.walker!.lift,
     low = (x: number, z: number) =>
-      w.land.y(x, z) < feet - RULES.ledge && under(w.land, decksNear(w, b.pos, 3), x, z, feet).y < feet - RULES.ledge,
+      w.land.y(x, z) < feet - RULES.ledge &&
+      under(w.land, (decks ??= decksNear(w, b.pos, 3)), x, z, feet).y < feet - RULES.ledge,
     v = speed(me);
   if (v > 0.5 && low(b.pos.x + b.vel.x * 0.25, b.pos.z + b.vel.z * 0.25)) {
     i.x = -b.vel.x / v; // too fast: lean back

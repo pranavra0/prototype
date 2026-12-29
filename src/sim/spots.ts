@@ -1,6 +1,6 @@
 // Reads what is left standing. It finds the places where someone could be and measures each of them, without knowing what it was
 // built as. Who likes which is in keepers.ts.
-import type { P3 } from './parts';
+import type { P2, P3 } from './parts';
 import type { Box, Land } from './land';
 import { topOf, thick } from './solid';
 import { clamp } from '../math';
@@ -64,7 +64,7 @@ interface Node extends P3 {
 }
 
 /** All there is to stand on, and what of it hangs together. */
-export function* footholds(land: Land, built: Built): Generator<void, { nodes: Node[]; root(i: number): number }> {
+export function footholds(land: Land, built: Built): { nodes: Node[]; root(i: number): number } {
   const nodes: Node[] = [{ x: 0, y: 0, z: 0, g: 0, set: 0 }]; // the first is the ground
   const root = (i: number) => {
     while (nodes[i].set !== i) i = nodes[i].set = nodes[nodes[i].set].set;
@@ -76,10 +76,8 @@ export function* footholds(land: Land, built: Built): Generator<void, { nodes: N
     nodes[Math.max(p, q)].set = Math.min(p, q); // the ground stays first
   };
   const near = new Map<number, number[]>();
-  let n = 0;
   for (const b of built.boxes) {
     if (Math.min(b.w, b.d) < 1) continue;
-    if (++n % 2 === 0) yield;
     const s = Math.sin(b.yaw),
       c = Math.cos(b.yaw),
       long = b.d * Math.cos(b.tip ?? 0),
@@ -136,9 +134,9 @@ export function* footholds(land: Land, built: Built): Generator<void, { nodes: N
 const DIRS = Array.from({ length: 8 }, (_, i) => [Math.sin((i * Math.PI) / 4), Math.cos((i * Math.PI) / 4)]),
   SIGHT = 26;
 
-/** The spots in it, a dozen metres or more apart. */
-export function* read(land: Land, built: Built): Generator<void, Spot[]> {
-  const { nodes, root } = yield* footholds(land, built),
+/** The spots in it, a dozen metres or more apart. round: somewhere flat, to look at those round about it first. */
+export function read(land: Land, built: Built, round: P2 | null = null): Spot[] {
+  const { nodes, root } = footholds(land, built),
     at = new Map<string, { x: number; y: number; z: number; up: boolean; reach: boolean; off: number }>();
   const offer = (p: P3, up: boolean, reach: boolean) => {
     const i = Math.round(p.x / 12),
@@ -149,9 +147,14 @@ export function* read(land: Land, built: Built): Generator<void, Spot[]> {
     if (!had || off < had.off) at.set(key, { x: p.x, y: p.y, z: p.z, up, reach, off });
   };
   nodes.forEach((n, i) => i && n.y > n.g + 0.6 && offer(n, true, !root(i)));
-  yield;
+  for (let i = 0; round && i < 10; i++) {
+    const r = i % 2 ? 6.5 : 12.5,
+      x = round.x + Math.sin(i * 0.63) * r,
+      z = round.z + Math.cos(i * 0.63) * r,
+      y = land.shape(x, z);
+    if (!built.blocked(x, z, y + 0.2, y + 1.7)) at.set('r' + i, { x, y, z, up: false, reach: true, off: 0 });
+  }
   const seen = new Set<string>();
-  let n = 0;
   for (const b of built.boxes) {
     if (b.h < 1.5 && b.y < land.shape(b.x, b.z) + 1.5) continue; // rubble
     for (let i = Math.floor((b.x - b.w / 2 - 6) / 12); i <= Math.ceil((b.x + b.w / 2 + 6) / 12); i++)
@@ -159,7 +162,6 @@ export function* read(land: Land, built: Built): Generator<void, Spot[]> {
         const key = i + ',' + k;
         if (seen.has(key)) continue;
         seen.add(key);
-        if (++n % 4 === 0) yield;
         const x = i * 12 + (land.hash(i, k, 940) - 0.5) * 5,
           z = k * 12 + (land.hash(i, k, 941) - 0.5) * 5,
           y = land.shape(x, z);
@@ -176,11 +178,7 @@ export function* read(land: Land, built: Built): Generator<void, Spot[]> {
       }
   }
   const out: Spot[] = [];
-  n = 0;
-  for (const p of at.values()) {
-    if (++n % 2 === 0) yield;
-    out.push(measure(land, built, p));
-  }
+  for (const p of at.values()) out.push(measure(land, built, p));
   return out;
 }
 

@@ -4,6 +4,7 @@ import { camera, hud, scene, THREE } from './engine';
 import { clamp } from './math';
 import { colorOf } from './puppet';
 import type { Entity, Look, P3, What } from './sim/parts';
+import { RULES } from './sim/rules';
 
 const PAPER = '#ffffff',
   EMPTY = '#d5d9dd',
@@ -13,7 +14,6 @@ const PAPER = '#ffffff',
   FACE = 16,
   ROW = 32,
   MOST = 6; // faces in a row before the rest is a number
-export const WEAK = 0.3; // share of their own strength
 
 const rect = (x: number, y: number, w: number, h: number, color: string) => {
   hud.fillStyle = color;
@@ -220,7 +220,7 @@ export function key(name: string, x: number, y: number, down = false, ring: numb
 export function cube(e: Entity, x: number, y: number, size: number, was?: number) {
   const s = e.walker!,
     k = clamp(s.strength / s.whole, 0, 1),
-    weak = k < WEAK,
+    weak = k < RULES.weak,
     shut = s.out > 0;
   rect(x - 3, y - 3, size + 6, size + 6, INK);
   rect(x - 2, y - 2, size + 4, size + 4, PAPER);

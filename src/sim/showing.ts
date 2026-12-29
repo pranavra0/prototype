@@ -3,9 +3,10 @@
 import { Vector3 } from 'three';
 import { clamp } from '../math';
 import type { Entity, P3, What, Wish } from './parts';
-import { type World, at, driver, flat, seat } from './world';
+import { type World, at, driver, flat, seat, weak } from './world';
 import { RULES } from './rules';
 import { fireNear } from './fire';
+import { resting } from './camping';
 import { SOAKED } from './life';
 import { aloft } from './carrying';
 import type { Me } from './planning';
@@ -32,7 +33,7 @@ export function purpose(w: World, e: Entity): What | null {
   const want = e.agent?.want;
   if (!want || e.mind) return null;
   if (want.thing !== undefined) return w.entities.get(want.thing) ?? null;
-  return want.what === 'reach' || want.what === 'have' ? 'tower' : null;
+  return want.what === 'reach' ? 'tower' : null;
 }
 
 /** They stand still first, looking at it: the careful longer than the rash. Not in deep water. */
@@ -91,7 +92,7 @@ export function telling(w: World, me: Me) {
   if (k > 1.15 && flat(at(w.me), me.body.pos) < 14) me.walker.gaze = at(w.me).clone();
 }
 
-export type Mood = 'cold' | 'scared' | 'cross' | 'stuck' | 'idle' | 'strain';
+export type Mood = 'cold' | 'scared' | 'cross' | 'stuck' | 'idle' | 'strain' | 'weak' | 'rest';
 export interface Feeling {
   what: Mood;
   how: number; // 1 is ordinary. It depends on who they are
@@ -124,8 +125,10 @@ export function feeling(w: World, e: Entity): Feeling | null {
   if (foe && A) return { what: 'cross', how: 0.6 + haste * 0.4, at: at(foe) };
   const still = !s.want.x && !s.want.z;
   if (A && (w.t < A.lost || (still && s.legs.wait && t?.point))) return { what: 'stuck', how: 1, at: null };
+  if (still && !s.acting && resting(w) && fireNear(w, p, 4.5, e)) return { what: 'rest', how: 1, at: null };
+  if (weak(e) && !e.mind) return { what: 'weak', how: clamp(1.5 - (s.strength / s.whole) * 1.5, 1, 1.4), at: null };
   if (s.chill && ((w.night && !w.still) || e.stuff!.wet > SOAKED) && (seat(e) || !fireNear(w, p, 4.5, e)))
-    return { what: 'cold', how: clamp(1.4 - (s.strength / s.whole) * 0.6, 0.7, 1.3), at: null };
+    return { what: 'cold', how: s.shelter?.is ? 0.6 : clamp(1.4 - (s.strength / s.whole) * 0.6, 0.8, 1.3), at: null };
   if (A && still && !s.acting && !s.load.length && !s.towing && !errand(e) && t?.key !== 'watch')
     return { what: 'idle', how: clamp(1.4 - work * 0.5, 0.7, 1.3), at: null };
   return null;

@@ -19,12 +19,10 @@ function under(p: Piece, f: (x: number, z: number) => void) {
 }
 
 /** What goes into the ground goes down as far as the ground is, however deep the valley. */
-export function* rooted(pieces: Piece[], ground: Ground): Generator<void> {
-  let n = 0;
+export function rooted(pieces: Piece[], ground: Ground): void {
   for (const p of pieces) {
     const low = p.y - p.h / 2;
     if (p.tip || low > -2.5) continue;
-    if (++n % 8 === 0) yield;
     let deep = low;
     under(p, (x, z) => (deep = Math.min(deep, ground(x, z) - 3)));
     p.h += low - deep;
@@ -76,14 +74,12 @@ function touch(a: Shape, b: Shape) {
 }
 
 /** Which of them nothing holds up. */
-export function* unheld(pieces: Piece[], ground: Ground): Generator<void, Set<Piece>> {
+export function unheld(pieces: Piece[], ground: Ground): Set<Piece> {
   const shapes = pieces.map(shape),
     cells = new Map<string, number[]>(),
     out = pieces.map(() => Infinity), // metres it hangs out from whatever stands
     open: number[] = [];
-  let n = 0;
   for (let i = 0; i < pieces.length; i++) {
-    if (++n % 10 === 0) yield;
     const p = pieces[i],
       r = Math.hypot(p.w, p.d) / 2;
     for (let a = Math.floor((p.x - r) / CELL); a <= Math.floor((p.x + r) / CELL); a++)
@@ -103,7 +99,6 @@ export function* unheld(pieces: Piece[], ground: Ground): Generator<void, Set<Pi
     if (out[i] === 0) open.push(i);
   }
   for (let j = 0; j < open.length; j++) {
-    if (++n % 12 === 0) yield;
     const i = open[j],
       p = pieces[i],
       r = Math.hypot(p.w, p.d) / 2,

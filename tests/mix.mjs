@@ -200,6 +200,22 @@ const says = (ok, what) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
 };
 const at = { x: 30, z: 30 };
+/** On its edge beside them, and held up over them. */
+function stood(w, yaw) {
+  const e = L.thing(w, 'slab', { x: 30 + Math.sin(yaw) * 1.4, z: 30 + Math.cos(yaw) * 1.4 }, yaw),
+    { half, q, pos, rb } = e.body;
+  q.setFromAxisAngle(new L.w3(0, 1, 0), yaw).multiply(q.clone().setFromAxisAngle(new L.w3(1, 0, 0), Math.PI / 2));
+  pos.y = half.z;
+  rb.setRotation(q, true);
+  w.put(e);
+  rb.setBodyType(w.R.RigidBodyType.Fixed, true);
+}
+function over(w, kind) {
+  const e = L.thing(w, kind, at);
+  e.body.pos.y = 3;
+  w.put(e);
+  e.body.rb.setBodyType(w.R.RigidBodyType.Fixed, true);
+}
 // Fuel that lies on an open drum runs in, and out again into a vehicle. Then it goes off like any other.
 if (mine()) {
   const s = empty(),
@@ -351,6 +367,31 @@ if (mine()) {
   s.step(120 * 8);
   const d = Math.hypot(b.body.pos.x - 30, b.body.pos.z - 30);
   says(d < was - 5, `siren and a brute: ${d.toFixed(0)} m off, was ${was}`);
+}
+// Anything that is in the way of the wind keeps it off, whoever put it there. Half as cold, but no warmer.
+for (const [name, build, out] of [
+  ['nothing', () => {}, false],
+  ['a slab on one side', w => stood(w, 0), false],
+  ['a slab on two sides', w => (stood(w, 0), stood(w, Math.PI / 2)), true],
+  ['a slab overhead', w => over(w, 'slab'), true],
+  ['a tarp overhead', w => over(w, 'tarp'), true],
+  ['the seat of a van', (w, e) => L.sit(L.vehicle(w, 'van', at), e), true],
+]) {
+  if (!mine()) continue;
+  const { w, step } = empty(),
+    e = w.me; // the only one who stays put
+  L.move(w, e, { ...at, y: 0.8 });
+  w.clock = 0.75;
+  step(60);
+  build(w, e);
+  step(70);
+  const was = e.walker.strength;
+  step(600);
+  const lost = (was - e.walker.strength) / (e.walker.whole ?? 1);
+  says(
+    near(lost * 1000, out ? 11.75 : 23.5, 1),
+    `out of the wind, ${name}: ${(lost * 1000).toFixed(1)} lost in five seconds`,
+  );
 }
 await L.close();
 console.log(bad ? `${bad} failed` : 'all as it should be');

@@ -145,6 +145,7 @@ export interface Walker {
   temper: Temper;
   mood: Map<number, number>; // mood: how cross they are with whom, by id
   chill: number; // how much the cold gets to them
+  shelter?: { is: boolean; next: number }; // whether anything keeps the wind off, and when to look again
   named?: number; // the id of whoever they last called alone. The next order is theirs
   legs: {
     x: number;
@@ -318,9 +319,8 @@ export interface Trek {
 
 /** How someone wants the world to be, however long it takes. Never how to get there: that is worked out again and again. */
 export interface Want {
-  /** reach: to be there. have: the same, and to live there. keep: that it stays theirs. bring: to bring something back to it,
-   *  whoever has it now. */
-  what: 'reach' | 'have' | 'keep' | 'bring';
+  /** reach: to be there. keep: that it stays theirs. bring: to bring something back to it, whoever has it now. */
+  what: 'reach' | 'keep' | 'bring';
   p: P2;
   about: What;
   since: number;
@@ -459,7 +459,6 @@ export interface Entity {
 export type With<K extends keyof Entity> = Entity & Required<Pick<Entity, K>>;
 
 export interface Events {
-  moving: { who: string; den: string };
   town: {
     what: 'found' | 'nothing' | 'sent' | 'brought' | 'came' | 'left' | 'over' | 'moved';
     town: string;
@@ -517,7 +516,7 @@ export interface Events {
   blocked: { who: Entity; at: P3 }; // sees that this way does not go on
   arrived: { who: Entity }; // where they wanted to be all along
   gaveUp: { who: Entity }; // on what they want, for a while
-  passedOut: Record<string, never>;
+  perished: Record<string, never>;
 }
 
 /** Name and data together, so checking the name tells the compiler what the data is. */

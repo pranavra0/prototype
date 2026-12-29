@@ -166,6 +166,8 @@ export interface Game {
   init(world: RAPIER.World): Promise<void>;
   /** One fixed step, 120 a second. The physics step follows straight after. */
   update(dt: number): void;
+  /** How many steps to take for every one that is due, as far as there is time for them. */
+  pace?(): number;
   draw(dt: number): void;
   hud(): void;
 }
@@ -203,7 +205,9 @@ export async function start(game: Game) {
     const dt = Math.max(0, Math.min((now - last) / 1000, 0.1));
     last = now;
     if (manual) return;
-    for (left += dt; left >= STEP; left -= STEP) step();
+    let due = 0;
+    for (left += dt; left >= STEP; left -= STEP, due++) step();
+    for (let n = due * ((game.pace?.() ?? 1) - 1); n > 0 && performance.now() - now < 11; n--) step();
     draw(dt);
   });
   // For the console and for tests: game.step(120) stops real time and moves one second on.

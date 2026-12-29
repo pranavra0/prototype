@@ -13,7 +13,7 @@ import { light } from './fire';
 import { wood } from './make';
 import { lying, living, standing } from './residents';
 import { shatter } from './harm';
-import { openTowns, townOf } from './towns';
+import { townOf } from './towns';
 import { part } from './bonds';
 
 /** What is known about a region nobody is in. */
@@ -37,7 +37,7 @@ export function real(w: World, r: Rec) {
   }
   const fire = r.plan?.fire;
   delete r.plan;
-  const to = r.agent ? clear(w, r.at) : null,
+  const to = r.agent ? openAt(w, r.at) : null,
     e = read(w, r);
   if (to && e.walker) settleAt(w, e, to);
   if (w.van?.id === e.id) w.van = e;
@@ -66,7 +66,7 @@ function campfire(w: World, e: Entity) {
 }
 
 /** Not inside a wall, in the water or on a cliff, and on the floor they were on if it is still there. */
-function clear(w: World, [x, y, z]: Rec['at']): P3 {
+export function openAt(w: World, [x, y, z]: Rec['at']): P3 {
   for (const high of y > w.land.y(x, z) + 1.5 ? [y, undefined] : [undefined])
     for (let k = 0; k < 60; k++) {
       const q = { x: x + Math.sin(k * 2.4) * k * 0.4, z: z + Math.cos(k * 2.4) * k * 0.4 },
@@ -83,7 +83,6 @@ const settleAt = (w: World, e: Entity, p: P3) =>
 function enter(w: World, cx: number, cz: number) {
   const key = cx + ',' + cz,
     n = w.notes.get(key);
-  openTowns(w, cx, cz);
   w.live.add(key);
   for (const r of [...(n?.recs ?? [])]) {
     unfile(w, r);
@@ -106,7 +105,7 @@ function enter(w: World, cx: number, cz: number) {
     if (!e.agent) continue;
     const r = write(w, e);
     sinceDawn(w, r);
-    settleAt(w, e, clear(w, r.at));
+    settleAt(w, e, openAt(w, r.at));
     e.walker!.strength = Math.min(e.walker!.whole, r.walker!.strength); // what is written down is rounded
     if (r.plan?.fire) campfire(w, e);
   }

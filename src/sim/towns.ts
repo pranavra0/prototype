@@ -1,27 +1,26 @@
 // How camps get on. What one has is what lies by its fire, and what it makes, uses or sends away is a real thing that comes from
 // there or goes there. Near you they do all of it themselves (wants.ts). Far off it goes on in rough strokes, four times a day.
-import { rnd } from '../math';
+import { rnd, seeded } from '../math';
 import type { Entity, Goods, P2, Trek } from './parts';
-import { type Who } from './countries';
 import { KEEPERS } from './keepers';
-import { CHUNK, regionOf } from './land';
-import { yearn, yearning } from './loads';
-import { file, put, replan, spotOf, unfile } from './life';
+import { regionOf } from './land';
+import { yearn } from './loads';
+import { file, replan, spotOf, unfile } from './life';
 import * as make from './make';
-import { placedNear, sitesNear } from './sites';
+import { placedNear } from './sites';
 import { type Rec, write } from './records';
-import { densIn, isTown, lies, type Lived, moveIn, named, onwards } from './residents';
+import { onwards } from './residents';
 import { RULES, TOWNS } from './rules';
+import { JOINED } from './trails';
+import type { Place } from './valley';
 import { at, flat, type World } from './world';
 
 export interface Town {
-  id: string; // which spot, and which ones since the beginning have it
-  den: string;
-  who: Who;
+  id: string; // the same as its place in the valley
   p: P2; // where its fire is
   folk: number[]; // who lives there, by id
-  makes: Goods | null; // what they go out for, as the country has plenty of it
-  none: Goods; // and what it has none of
+  makes: Goods | null; // what they go out for
+  none: Goods | null; // and what they seldom find
   feeds: boolean; // a vehicle or a machine stands near
   tick: number; // quarters of a day it has been through
   lit: boolean; // there was wood for the fire
@@ -29,7 +28,6 @@ export interface Town {
   bad: number; // days short of something, one after another
   good: number; // and days without want
   coming: [Goods, number][]; // what somebody is on the way with, and until when that counts
-  asked?: [to: string, day: number, way: P2[] | null][]; // the ways to others it has looked for. Not written down
 }
 
 /** Something that lies there, whether or not it is real just now. */
@@ -104,77 +102,61 @@ const person = (w: World, id: number) => {
 export const townOf = (w: World, a: { want?: { den?: string } | null } | undefined) =>
   a?.want?.den ? w.towns.get(a.want.den) : undefined;
 
-// ---------- getting to know them ----------
+// ---------- the beginning ----------
 
-/** Everything a region needs to be put together the same way twice. */
-const settled = (w: World, cx: number, cz: number) =>
-  sitesNear(w.land, { x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK }, CHUNK * 0.75).every(s => s.done);
-
-/** All they might want something from has been worked out, a slice at a time. All at once would be a hitch. */
-const surveyed = (w: World, p: P2) =>
-  sitesNear(w.land, p, yearning(w, p) ? TOWNS.reach[1] + CHUNK * 3 : CHUNK * 1.5).every(s => s.done);
-
-/** The camps of one region, before anybody comes there. */
-export function openTowns(w: World, cx: number, cz: number) {
-  if (!w.land.wild || !settled(w, cx, cz)) return;
-  for (const l of densIn(w, cx, cz)) {
-    if (!isTown(l.who) || w.towns.has(named(l))) continue;
-    if (w.live.has(cx + ',' + cz)) continue; // they come on foot, see moving.ts
-    const home = { x: l.den.spot.x, z: l.den.spot.z, on: l.den.spot.up ? l.den.spot.y : undefined };
-    if (!l.round)
-      for (const [i, k] of round(home, TOWNS.yard)) {
-        if (w.live.has(i + ',' + k) || !settled(w, i, k)) continue;
-        for (const o of lies(w, i, k)) {
-          if (!(o.kind in make.KINDS) || flat(o, home) > TOWNS.yard || w.gone.has(o.id) || w.written.has(o.id))
-            continue;
-          w.gone.add(o.id);
-          file(w, { ...fresh(w, o.kind as Goods, o), id: o.id, at: [o.x, o.y ?? 0, o.z] });
+/** The people of every camp, and what they have. Once, in a new valley. */
+export function settle(w: World) {
+  for (const [i, c] of (w.land.valley?.camps ?? []).entries())
+    seeded(w.land.hash(i, 0, 903) * 2 ** 32, () => {
+      const t = found(w, c, Math.round(rnd(...KEEPERS.camp.many)) + (c.big ? 2 : 0));
+      for (const [kind, n] of stock(c))
+        for (let k = 0; k < n; k++) {
+          const a = rnd(0, 6.283),
+            d = kind === 'fuel' ? rnd(5, 5.9) : rnd(2.2, 4.4); // not by the fire, if they can help it
+          file(w, fresh(w, kind, { x: c.x + Math.sin(a) * d, z: c.z + Math.cos(a) * d }));
         }
-      }
-    const made = moveIn(w, cx, cz, l).map(e => {
-      const r = write(w, e);
-      w.forget(e);
-      w.gone.add(r.id);
-      r.touched = true;
-      return r;
+      t.feeds = feeding(w, t);
+      const folk = t.folk.map(id => w.written.get(id)!),
+        out = yearn(w, t, folk);
+      if (!out) return;
+      unfile(w, out);
+      delete out.plan;
+      file(w, out);
     });
-    const t = found(
-        w,
-        l,
-        made.map(r => r.id),
-      ),
-      out = t && yearn(w, t, made);
-    for (const r of made) r === out ? put(w, r) : file(w, r);
-  }
 }
 
-/** From now on there is a camp there, with these people. */
-export function found(w: World, l: Lived, folk: number[]) {
-  const { spot } = l.den,
-    { plenty, none } = l.site.country,
-    p = { x: spot.x, z: spot.z, on: spot.up ? spot.y : undefined },
-    makes = LIGHT.includes(plenty) ? plenty : 'wood';
-  if (!folk.length) return null;
-  const t: Town = {
-    id: named(l),
-    den: l.den.id,
-    who: l.who!,
-    p,
-    folk,
-    makes: makes === none ? null : makes,
-    none,
-    feeds: false,
-    tick: quarter(w, l.den.id),
-    lit: true,
-    meals: 0,
-    bad: 0,
-    good: 0,
-    coming: [],
-  };
-  t.feeds = feeding(w, t);
-  t.lit = countOf(lots(w, p), 'wood') > 0;
+/** What a camp begins with: enough for a day or two, and much of what it makes. */
+const stock = (c: Place): [Goods, number][] => [
+  ['wood', c.makes === 'wood' ? 6 : 3],
+  ['food', c.makes === 'food' ? 6 : 3],
+  ...(c.makes === 'wood' || c.makes === 'food' ? [] : [[c.makes, 4] as [Goods, number]]),
+];
+
+/** From now on there is a camp there, with so many people. */
+function found(w: World, c: Place, many: number) {
+  const p = { x: c.x, z: c.z },
+    t: Town = {
+      ...{ id: c.id, p, folk: [], makes: c.makes, none: c.none, feeds: false },
+      ...{ tick: quarter(w, c.id), lit: true, meals: 0, bad: 0, good: 0, coming: [] },
+    };
   w.towns.set(t.id, t);
+  for (let i = 0; i < many; i++)
+    join(w, t, { x: c.x + Math.sin(i * 2.4) * 2.4, z: c.z + Math.cos(i * 2.4) * 2.4 }, false);
   return t;
+}
+
+/** Somebody new lives there from now on. */
+function join(w: World, t: Town, from: P2, live: boolean) {
+  const e = make.stranger(w, from, { ...t.p }, t.folk.length < 2 ? rnd(0.85, 1.25) : undefined), // two who can lift a log
+    { temper } = e.walker!;
+  e.agent!.want = { what: 'keep', p: { ...t.p }, about: 'tower', since: w.t, rest: 0, den: t.id };
+  temper.shy = Math.min(0.2, temper.shy);
+  e.touched = true;
+  t.folk.push(e.id);
+  if (live) return;
+  const r = write(w, e);
+  w.forget(e);
+  file(w, r);
 }
 
 /** Is there anything near that runs on fuel? */
@@ -197,20 +179,10 @@ function quarter(w: World, den: string) {
   return Math.floor((w.days + w.clock) * 4 - (h / 97) * 0.8);
 }
 
-/** Twice a second: gets to know one camp nearby, and sees to those whose time has come. */
+/** Twice a second: sees to those whose time has come. */
 export function townLife(w: World) {
-  if (!w.land.wild) return;
-  const p = at(w.me);
-  for (const s of sitesNear(w.land, p, TOWNS.known))
-    for (const d of s.done ? s.dens : []) {
-      const key = keyAt(d.spot);
-      if (!w.asked.has(key) && surveyed(w, d.spot)) {
-        w.asked.add(key);
-        openTowns(w, regionOf(d.spot.x), regionOf(d.spot.z));
-      }
-    }
   for (const t of [...w.towns.values()]) {
-    const now = quarter(w, t.den);
+    const now = quarter(w, t.id);
     if (now <= t.tick) continue;
     t.tick = now;
     pass(w, t);
@@ -227,7 +199,6 @@ function pass(w: World, t: Town) {
   });
   if (!t.folk.length) return over(w, t);
   if (part === 0) {
-    if (moved(w, t)) return;
     t.feeds = feeding(w, t);
     t.meals = Math.ceil(t.folk.length / TOWNS.eat);
   }
@@ -254,21 +225,8 @@ function burn(w: World, t: Town) {
   if (log) take(w, log);
 }
 
-/** Somebody else has the spot now, or nobody. */
-function moved(w: World, t: Town) {
-  const l = densIn(w, regionOf(t.p.x), regionOf(t.p.z)).find(l => l.den.id === t.den);
-  if (!l || named(l) === t.id) return false;
-  w.emit('town', { what: 'moved', town: t.id });
-  w.towns.delete(t.id);
-  w.asked.delete(keyAt(t.p)); // whoever it is now, they may be another camp
-  if (!w.live.has(keyAt(t.p))) for (const id of t.folk) off(w, t, id);
-  return true;
-}
-
 function over(w: World, t: Town) {
   w.towns.delete(t.id);
-  w.cleared.set(t.den, w.days);
-  if (w.held.has(t.den)) w.held.set(t.den, null);
   w.emit('town', { what: 'over', town: t.id });
 }
 
@@ -291,25 +249,17 @@ function evening(w: World, t: Town, live: boolean) {
   const poor = !t.lit || t.meals > 0;
   t.bad = poor ? t.bad + 1 : 0;
   t.good = poor ? 0 : t.good + 1;
-  if (t.bad >= TOWNS.bad) {
+  if (t.bad >= TOWNS.bad && t.folk.length > TOWNS.stay) {
     const id = t.folk.pop()!;
     off(w, t, id);
     w.emit('town', { what: 'left', town: t.id });
-    if (!t.folk.length) over(w, t);
-  } else if (t.good >= TOWNS.good && t.folk.length < KEEPERS[t.who].many[1]) {
+  } else if (
+    t.folk.length < KEEPERS.camp.many[0] ? rnd(0, 1) < TOWNS.over : t.good >= TOWNS.good && t.folk.length < TOWNS.full
+  ) {
     const from = live ? comesFrom(w, t.p) : t.p;
     if (!from) return;
-    const e = make.stranger(w, from, { ...t.p });
-    e.agent!.want = { what: 'keep', p: { ...t.p }, about: 'tower', since: w.t, rest: 0, den: t.id };
-    e.walker!.temper.shy = Math.min(0, e.walker!.temper.shy);
-    e.touched = true;
-    t.folk.push(e.id);
+    join(w, t, from, live);
     t.good = 0;
-    if (!live) {
-      const r = write(w, e);
-      w.forget(e);
-      file(w, r);
-    }
     w.emit('town', { what: 'came', town: t.id });
   }
 }
@@ -341,9 +291,7 @@ function send(w: World, t: Town) {
   const go = (trek: Omit<Trek, 'back' | 'since'>) => setOut(w, free.pop()!, { ...trek, back: false, since: w.t }),
     room = () => free.length > 0 && (t.folk.length < 2 || free.length > 1);
   // What is wanted first, then what there is always more of
-  const look = [...lacks(t, l).filter(k => k !== t.none), t.makes].filter(
-    (k, i, all) => k && all.indexOf(k) === i,
-  ) as Goods[];
+  const look = [...lacks(t, l), t.makes].filter((k, i, all) => k && all.indexOf(k) === i) as Goods[];
   // To others, as long as there is plenty
   for (const kind of LIGHT) {
     let n = countOf(l, kind);
@@ -354,7 +302,7 @@ function send(w: World, t: Town) {
     for (const o of others) {
       if (!lacks(o, lots(w, o.p)).includes(kind)) continue;
       const way = between(w, t, o);
-      if (!way) continue;
+      if (!way || way.length * TOWNS.stage > TOWNS.apart) continue;
       for (let i = 0; i < 2 && n >= TOWNS.much && room(); i++, n--) {
         go({ kind, to: { ...o.p }, via: way.map(p => ({ ...p })), town: o.id });
         w.emit('town', { what: 'sent', town: t.id, kind });
@@ -427,7 +375,7 @@ export function arrived(w: World, r: Rec) {
     }
     const way = o && own && between(w, o, own);
     trek.via = way ? way.map(p => ({ ...p })) : [];
-  } else if (own && (trek.kind === own.makes || rnd(0, 1) < TOWNS.luck)) {
+  } else if (own && (trek.kind === own.makes || rnd(0, 1) < (trek.kind === own.none ? TOWNS.scarce : TOWNS.luck))) {
     r.load = [fresh(w, trek.kind, spotOf(r))];
     w.emit('town', { what: 'found', town: own.id, kind: trek.kind });
   } else w.emit('town', { what: 'nothing', town: own?.id ?? '', kind: trek.kind });
@@ -447,44 +395,34 @@ export function theirs(w: World, own: Town | undefined, o: Town, brought: Goods)
 
 // ---------- the way there ----------
 
-const LOOK = 5; // metres between two points of the country they look at
-
-/** Can anyone walk straight from here to there? Something that lies over the water will do. */
-function passable(w: World, a: P2, b: P2) {
-  const d = flat(a, b),
-    n = Math.ceil(d / LOOK);
-  let y = w.land.shape(a.x, a.z);
-  for (let i = 1; i <= n; i++) {
-    const x = a.x + ((b.x - a.x) * i) / n,
-      z = a.z + ((b.z - a.z) * i) / n,
-      h = w.land.shape(x, z),
-      over = () => w.crossings.some(c => Math.hypot(c.x - x, c.z - z) < 12);
-    if ((w.land.level(x, z) - h > 1 || Math.abs(h - y) > (d / n) * 1.1) && !over()) return false;
-    y = h;
-  }
-  return true;
-}
-
-/** Which way they go from one to the other: straight, some way round, or over what somebody has laid there. Null: they cannot. */
+/** Which way they go from one to the other: along the paths, and not past him. Null: they cannot. */
 export function between(w: World, a: Town, b: Town): P2[] | null {
-  a.asked = a.asked?.filter(o => o[1] === w.days) ?? [];
-  const had = a.asked.find(o => o[0] === b.id);
-  if (had) return had[2];
-  const d = flat(a.p, b.p) || 1,
-    side = (k: number): P2 => ({
-      x: (a.p.x + b.p.x) / 2 + ((b.p.z - a.p.z) / d) * k,
-      z: (a.p.z + b.p.z) / 2 - ((b.p.x - a.p.x) / d) * k,
-    }),
-    over = w.crossings.filter(c => flat(c, a.p) + flat(c, b.p) < d + TOWNS.ways),
-    ways: P2[][] = [[], ...over.map(c => [{ x: c.x, z: c.z }]), ...[0.5, -0.5, 1, -1].map(k => [side(k * TOWNS.ways)])];
-  const way = ways.find(via => [a.p, ...via, b.p].every((p, i, all) => !i || passable(w, all[i - 1], p))) ?? null;
-  a.asked.push([b.id, w.days, way]);
-  return way;
-}
-
-/** Somebody has laid something over a gap, or taken it away: everyone thinks again. */
-export function newWay(w: World) {
-  for (const t of w.towns.values()) t.asked = undefined;
+  const { spots, ways } = w.land.web,
+    at = (t: Town) => spots.findIndex(p => flat(p, t.p) < JOINED),
+    [from, to] = [at(a), at(b)],
+    cost = spots.map((_, i) => (i === from ? 0 : Infinity)),
+    by = spots.map(() => -1),
+    open = new Set(spots.keys());
+  while (open.size) {
+    const i = [...open].reduce((m, j) => (cost[j] < cost[m] ? j : m));
+    open.delete(i);
+    if (i === to || cost[i] === Infinity) break;
+    ways.forEach((way, n) => {
+      if (way.his || (way.a !== i && way.b !== i)) return;
+      const o = way.a === i ? way.b : way.a;
+      if (cost[i] + way.long < cost[o]) ((cost[o] = cost[i] + way.long), (by[o] = n));
+    });
+  }
+  if (from < 0 || to < 0 || cost[to] === Infinity) return null;
+  const via: P2[] = [];
+  for (let i = to; i !== from;) {
+    const way = ways[by[i]],
+      pts = way.b === i ? [...way.pts].reverse() : way.pts,
+      n = Math.max(1, Math.round(way.long / TOWNS.stage));
+    for (let k = 1; k <= n; k++) via.unshift({ ...pts[Math.round((k / n) * (pts.length - 1))] });
+    i = way.a === i ? way.b : way.a;
+  }
+  return via.slice(1); // it starts where they are
 }
 
 /** Near you somebody has eaten. */

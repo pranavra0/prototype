@@ -20,8 +20,6 @@ export interface Placed extends P2 {
   r: number;
 }
 
-const ROWS = ['vehicle', 'maker', 'tank'] as const;
-
 /** The room something needs on the floor, and over it. */
 function room(what: Placed['what']): { half: [number, number]; high: number } {
   if (what === 'maker') return { half: [MAKER.half[0] + 0.2, MAKER.mouth + 0.5], high: MAKER.half[1] * 2 + 0.3 };
@@ -75,22 +73,18 @@ export function inWay(b: Box, p: Placed): boolean {
 export const overlap = (a: Placed, b: Placed) =>
   Math.hypot(a.x - b.x, a.z - b.z) < a.r + b.r && a.y < b.y + b.high && b.y < a.y + a.high;
 
-export function* placing(land: Land, s: Site, spots: Spot[], built: Built): Generator<void, Placed[]> {
+export function placing(land: Land, s: Site, spots: Spot[], built: Built): Placed[] {
   const out: Placed[] = [];
-  for (const [row, name] of ROWS.entries()) {
-    const h = (n: number, m = 0) => land.hash(s.i * 31 + n, s.k * 17 + m, s.salt + 700 + row * 7),
-      { big, small, likes } = PLACED[name];
-    if (h(0) >= (s.big ? big : small) || (name === 'tank' && s.country.none === 'fuel')) continue;
-    const what = name === 'vehicle' ? pick(h(1)) : name,
+  s.stands.forEach((what, row) => {
+    const h = (n: number, m = 0) => land.hash(s.i * 31 + n, m, s.salt + 700 + row * 7),
+      likes = PLACED.likes[what === 'maker' || what === 'tank' ? what : 'vehicle'],
       { half, high } = room(what),
       weight = (p: Spot) => Object.entries(likes).reduce((n, [k, v]) => n + p[k as Trait] * v, 1);
     // Whichever comes first in this order is picked as often as its weight says, among those with room
     const order = spots
       .map((p, i) => ({ p, i, at: -Math.log(1 - h(2, i + 1)) / weight(p) }))
       .sort((a, b) => a.at - b.at || a.i - b.i);
-    let n = 0;
-    search: for (const { p, i } of order) {
-      if (++n % 4 === 0) yield;
+    for (const { p, i } of order) {
       const under = p.up
         ? built.over(p.x, p.z).find(b => Math.abs((topOf(b, p.x, p.z) ?? Infinity) - p.y) < 0.1)
         : null;
@@ -115,16 +109,9 @@ export function* placing(land: Land, s: Site, spots: Spot[], built: Built): Gene
             r: Math.hypot(...half),
           };
         if (out.some(o => overlap(o, it)) || !fits(land, built, it)) continue;
-        out.push(it);
-        break search;
+        return void out.push(it);
       }
     }
-  }
+  });
   return out;
-}
-
-function pick(v: number): VehicleKind {
-  const all = Object.entries(PLACED.kinds) as [VehicleKind, number][];
-  let left = v * all.reduce((n, [, k]) => n + k, 0);
-  return all.find(([, n]) => (left -= n) < 0)?.[0] ?? all[0][0];
 }

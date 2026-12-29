@@ -2,7 +2,7 @@
 import { Vector3 } from 'three';
 import { sit } from './hands';
 import type { VehicleKind } from './rules';
-import type { Entity } from './parts';
+import type { Entity, P2 } from './parts';
 import { regionOf } from './land';
 import { at, type World } from './world';
 import { read, type Rec, untouched, write } from './records';
@@ -12,7 +12,7 @@ import type { Town } from './towns';
 import { packed, unpacked } from './worn';
 
 /** Goes up when the seed starts making something else, or records change shape. Older worlds start over. */
-export const VERSION = 9;
+export const VERSION = 10;
 
 /** Kept as one row. Everything near you is in it, so it is written every time. */
 export interface Head {
@@ -28,7 +28,7 @@ export interface Head {
   trees: string[];
   gone: number[];
   near: Rec[];
-  cleared: [string, number][];
+  hearth: P2;
   towns: Town[];
   crossings: World['crossings'];
   worn: [string, number, string][];
@@ -93,8 +93,8 @@ export function save(w: World): Save {
       found: [...w.found],
       trees: [...w.land.gone],
       gone: [...gone],
-      cleared: [...w.cleared],
-      towns: [...w.towns.values()].map(({ asked: _, ...t }) => structuredClone(t)),
+      hearth: { ...w.hearth },
+      towns: structuredClone([...w.towns.values()]),
       crossings: structuredClone(w.crossings),
       worn: packed(w),
       near,
@@ -117,10 +117,10 @@ export function restore(w: World, { head, recs, water }: Kept) {
   });
   w.found = new Set(head.found);
   w.gone = new Set(head.gone);
-  w.cleared = new Map(head.cleared);
-  w.towns = new Map((head.towns ?? []).map(t => [t.id, t]));
-  w.crossings = head.crossings ?? [];
-  w.worn = unpacked(head.worn ?? []);
+  w.hearth = head.hearth;
+  w.towns = new Map(head.towns.map(t => [t.id, t]));
+  w.crossings = head.crossings;
+  w.worn = unpacked(head.worn);
   w.land.gone = new Set(head.trees);
   if (head.van)
     w.van = {

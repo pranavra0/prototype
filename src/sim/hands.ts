@@ -5,10 +5,11 @@ import type { Entity } from './parts';
 import { aloft } from './carrying';
 import { surface } from './links';
 import { RULES } from './rules';
-import { cargo, flat, local, riders, seat, type World } from './world';
+import { cargo, flat, local, riders, seat, weak, type World } from './world';
 
 /** Anyone can pick up what is light enough for them. Whether it is alive does not come into it. */
-export const canLift = (who: Entity, t: Entity) => t.body!.mass <= who.body!.mass * RULES.lift;
+export const canLift = (who: Entity, t: Entity) =>
+  t.body!.mass <= who.body!.mass * RULES.lift * (weak(who) ? RULES.limp : 1);
 
 export const inHands = (who: Entity) => who.walker!.load.at(-1) ?? who.walker!.towing;
 

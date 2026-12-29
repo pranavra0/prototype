@@ -5,10 +5,12 @@ type Solid = Omit<Box, 'color'>;
 
 /** How high its top is over a point, or null beside it. room: metres past its edge that still count. */
 export function topOf(b: Solid, x: number, z: number, room = 0): number | null {
+  const dx = x - b.x,
+    dz = z - b.z,
+    far = (b.w + b.d + (b.tip ? b.h : 0)) / 2 + room * 2; // however it is turned. Most of what is asked about is nowhere near
+  if (dx * dx + dz * dz > far * far) return null;
   const s = Math.sin(b.yaw),
-    c = Math.cos(b.yaw),
-    dx = x - b.x,
-    dz = z - b.z;
+    c = Math.cos(b.yaw);
   if (Math.abs(dx * c - dz * s) > b.w / 2 + room) return null;
   const along = dx * s + dz * c;
   if (!b.tip) return Math.abs(along) > b.d / 2 + room ? null : b.y + b.h / 2;

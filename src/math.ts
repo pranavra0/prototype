@@ -26,6 +26,11 @@ export const rnd = (a: number, b: number) => a + random() * (b - a);
 
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+/** 0 up to a, 1 from b on, and an even curve between them. */
+export const smooth = (a: number, b: number, v: number) => {
+  const k = clamp((v - a) / (b - a), 0, 1);
+  return k * k * (3 - 2 * k);
+};
 export const approach = (v: number, to: number, by: number) => (v < to ? Math.min(to, v + by) : Math.max(to, v - by));
 export const damp = (a: number, b: number, rate: number, dt: number) => lerp(b, a, Math.exp(-rate * dt)); // smooth follow, frame-rate independent
 export const angleDiff = (from: number, to: number) => {

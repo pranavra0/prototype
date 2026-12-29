@@ -20,7 +20,6 @@ import {
   spot,
   thread,
   towards,
-  WEAK,
   word,
 } from './hud';
 import type { Row } from './hud';
@@ -51,13 +50,12 @@ import { Press } from './sim/press';
 import { MAKER, RULES } from './sim/rules';
 import { KINDS } from './sim/make';
 import { type Kept, save } from './sim/save';
-import { lab } from './sim/lab';
-import { again, outside, riverside, room } from './sim/scenes';
-import { Trace } from './sim/trace';
+import { again, outside, room } from './sim/scenes';
+import { resting } from './sim/camping';
 import { Storage } from './storage';
 import { update } from './sim/update';
 import type { ActionId, Aim, Entity, Job, Rest } from './sim/parts';
-import { at, cargo, flat, riders, speed, type World, heldUp, driver, seat } from './sim/world';
+import { at, cargo, flat, riders, speed, type World, heldUp, driver, seat, weak } from './sim/world';
 import { errand } from './sim/showing';
 import { thoughts } from './labels';
 import { Sounds } from './sound';
@@ -70,7 +68,6 @@ let w: World,
   second: Offer | null = null, // and for holding it
   refused = -9, // when E last had nothing to do
   showing = false,
-  trace: Trace | null = null, // only in the lab
   aim: Aim | null = null,
   next: Entity[] = [], // who would be sent there
   rest: Rest | null = null, // how what they carry would lie there
@@ -569,7 +566,6 @@ function people(me: Entity) {
   for (const [job, list] of groups) {
     if (!list.length) continue;
     const from = x,
-      weak = (e: Entity) => e.walker!.strength < e.walker!.whole * WEAK,
       why = (e: Entity) => {
         const t = tied(me, e);
         return t === 'busy' ? null : t;
@@ -627,20 +623,11 @@ function around(me: Entity) {
 }
 const ask = new URLSearchParams(location.search),
   seed = Number(ask.get('seed')) || 1,
-  indoors = ask.get('scene') === 'room',
-  playing = ask.get('scene') === 'river',
-  testing = import.meta.env.DEV && ask.get('scene') === 'lab'; // none of these is kept
+  indoors = ask.get('scene') === 'room'; // not kept
 const link = document.getElementById('scene') as HTMLAnchorElement;
 link.href = indoors ? './' : './?scene=room';
 link.textContent = indoors ? 'Go outside' : 'Go to the room';
-const river = document.getElementById('river') as HTMLAnchorElement;
-river.href = playing ? './' : './?scene=river';
-river.textContent = playing ? 'Back to your world' : 'Play by a river';
-const other = document.getElementById('lab') as HTMLAnchorElement; // for looking at how people get on, not part of the game
-other.hidden = !import.meta.env.DEV;
-other.href = `./?scene=lab&seed=${testing ? seed + 1 : 1}`;
-other.textContent = testing ? `Lab ${seed}: the next one` : 'The lab';
-// The country is kept in the browser: every half a minute, and when you look away.
+// The valley is kept in the browser: every half a minute, and when you look away.
 let storage: Storage | null = null,
   savedAt = 0;
 async function keep() {
@@ -660,7 +647,7 @@ async function keep() {
 document.addEventListener('visibilitychange', () => document.hidden && void keep());
 addEventListener('pagehide', () => void keep());
 const restart = document.getElementById('again') as HTMLAnchorElement;
-restart.hidden = indoors || playing || testing;
+restart.hidden = indoors;
 restart.onclick = async e => {
   e.preventDefault();
   if (!confirm('Start this world over? Everything you did in it is lost.')) return;
@@ -671,7 +658,7 @@ restart.onclick = async e => {
 launch({
   async init(phys) {
     let kept: Kept | null = null;
-    if (!indoors && !playing && !testing)
+    if (!indoors)
       try {
         storage = await Storage.open(seed);
         kept = await storage.load();
@@ -679,19 +666,7 @@ launch({
         storage = null;
         say('This browser does not keep worlds, so nothing is saved', 10);
       }
-    w = indoors
-      ? room(phys, RAPIER, seed)
-      : playing
-        ? riverside(phys, RAPIER, seed)
-        : testing
-          ? lab(phys, RAPIER, seed)
-          : kept
-            ? again(phys, RAPIER, kept)
-            : outside(phys, RAPIER, seed);
-    if (testing) {
-      trace = new Trace(w);
-      cam.yaw = w.me.walker!.yaw + Math.PI;
-    }
+    w = indoors ? room(phys, RAPIER, seed) : kept ? again(phys, RAPIER, kept) : outside(phys, RAPIER, seed);
     savedAt = w.t;
     view = new View(w);
     sounds = new Sounds(w);
@@ -699,7 +674,7 @@ launch({
       (((window as any).world = w), ((window as any).sounds = sounds), ((window as any).cam = cam));
     w.listeners.push((name, d) => {
       if (name === 'say') say(d.text);
-      if (name === 'passedOut') say('You passed out', 5);
+      if (name === 'perished') say('You died', 5);
       if (name === 'woke') say('That was not a crate');
       if (name === 'lost' && seat(w.me)) say('Cargo fell off', 2);
     });
@@ -707,9 +682,9 @@ launch({
   update(dt) {
     if (import.meta.env.DEV && pressed('KeyT')) showing = !showing;
     update(w, dt, control);
-    trace?.look();
     if (w.t - savedAt > 30) void keep();
   },
+  pace: () => (resting(w) ? RULES.rests : 1),
   draw(dt) {
     view.asking = asking;
     view.one = captured() && !talk ? lookedAt(w, w.me, camera.position, pointing()) : null;
@@ -722,7 +697,7 @@ launch({
       W = innerWidth,
       H = innerHeight;
     clean();
-    if (showing) thoughts(w, trace);
+    if (showing) thoughts(w);
     document.getElementById('start')!.hidden = captured();
     if (captured() && w.blackout <= 0) {
       if (!seat(me) && !talk?.open) dot();

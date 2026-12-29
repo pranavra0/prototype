@@ -93,21 +93,26 @@ const visit = (s, x, z, secs) =>
     s.me.walker.strength = 1;
     s.w.blackout = 0;
   });
-// the nearest spot that somebody lives in, and somewhere in the open beside a point
+// beside the nearest camp, and somewhere empty, too far off for what is at the start to stay real
 const lived = w => {
-  const all = L.sitesNear(w.land, { x: 0, z: 0 }, 900).flatMap(s =>
-    L.raised(w.land, s)
-      .dens.filter(d => d.first)
-      .map(d => ({ ...d, s })),
-  );
-  all.sort((a, b) => Math.hypot(a.spot.x, a.spot.z) - Math.hypot(b.spot.x, b.spot.z));
-  for (const { spot, s } of all) if (beside(w, spot, s)) return beside(w, spot, s);
+  const camps = [...w.land.valley.camps].sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+  for (const c of camps) if (beside(w, c)) return beside(w, c);
 };
-const beside = (w, p, s) => {
+const beside = (w, p) => {
+  const boxes = L.sitesNear(w.land, p, 60).flatMap(s => s.boxes);
   for (let k = 0; k < 250; k++) {
     const q = { x: p.x + Math.sin(k * 2.4) * (8 + k * 0.1), z: p.z + Math.cos(k * 2.4) * (8 + k * 0.1) };
-    const free = !s.boxes.some(b => L.topOf(b, q.x, q.z, 1.5) !== null);
+    const free = !boxes.some(b => L.topOf(b, q.x, q.z, 1.5) !== null);
     if (free && w.land.firm(q) && w.land.shape(q.x, q.z) > w.land.level(q.x, q.z) + 0.5) return q;
+  }
+};
+const off = (w, far = 300) => {
+  const { his, camps, bridge } = w.land.valley;
+  for (let k = 0; ; k++) {
+    const p = L.anywhere(w.land, 999, k);
+    if (Math.hypot(p.x, p.z) < far || [his, ...camps, ...bridge].some(o => L.flat(o, p) < 130)) continue;
+    if (L.sitesNear(w.land, p, 20).length || w.land.shape(p.x, p.z) < w.land.level(p.x, p.z) + 3) continue;
+    if (w.land.firm(p)) return p;
   }
 };
 const crowd = (w, x, z) =>
@@ -122,7 +127,8 @@ if (mine()) {
     b = L.world(1, 'outside'),
     { x, z } = lived(a.w);
   visit(a, x, z, 5);
-  visit(b, x + 90, z + 400, 5);
+  const by = off(b.w);
+  visit(b, by.x, by.z, 5);
   visit(b, x, z, 5);
   const [p, q] = [crowd(a.w, x, z), crowd(b.w, x, z)];
   ok('the same people live there whichever way you come', p === q && p.length > 0, `${p} / ${q}`);
@@ -140,7 +146,8 @@ if (mine()) {
   van.van.fuel = 0.77;
   w.van = van;
   s.step(60);
-  visit(s, 600, 0, 4);
+  const far = off(w);
+  visit(s, far.x, far.z, 4);
   ok('what you leave is put away', e.dead && van.dead && held.dead && w.entities.get(e.id) === undefined);
   visit(s, 0, 0, 4);
   const again = w.entities.get(e.id),
@@ -157,16 +164,23 @@ if (mine()) {
 if (mine()) {
   const s = L.world(1, 'outside'),
     { w } = s,
-    here = () => w.with('item').filter(i => !i.walker && w.seeded(i.id));
-  let x = 0;
-  while (here().length < 2 && x < 900) visit(s, (x += 60), 0, 1.5);
+    here = () => w.with('item').filter(i => !i.walker && !i.item.in && w.seeded(i.id));
+  // by one of the big ruins, where nobody lives
+  const { sites, camps } = w.land.valley,
+    ruin = sites.filter(o => o.big && !o.dens.length && camps.every(c => L.flat(c, o) > 150));
+  let at0 = ruin[0];
+  for (const o of ruin) {
+    visit(s, (at0 = o).x, o.z, 2);
+    if (here().length > 1) break;
+  }
   const [gone, moved] = here(),
-    at = { x: moved.body.pos.x + 9, z: moved.body.pos.z };
+    at = { x: moved.body.pos.x + 9, z: moved.body.pos.z },
+    far = off(w);
   w.remove(gone);
   L.push(moved, { x: 0, z: 0 }, 0);
   L.move(w, moved, { ...at, y: w.land.y(at.x, at.z) + 0.6 });
   s.step(5);
-  visit(s, x + 700, 0, 3);
+  visit(s, far.x, far.z, 3);
   visit(s, at.x + 6, at.z, 3);
   const m = w.entities.get(moved.id);
   ok('what is destroyed stays destroyed', !w.entities.has(gone.id));
@@ -175,7 +189,7 @@ if (mine()) {
     m && L.flat(m.body.pos, at) < 4,
     m ? f1(L.flat(m.body.pos, at)) : 'not there',
   );
-  visit(s, x + 1500, 0, 128);
+  visit(s, far.x, far.z, 128);
   const left = [...w.notes.values()].flatMap(n => n.recs);
   const old = left.filter(r => !r.touched && w.seeded(r.id) && !w.gone.has(r.id) && w.t - r.t > L.RULES.forget + 1);
   ok('what nobody touched is forgotten', !old.length && left.length > 0, `${left.length} written down`);
@@ -184,10 +198,11 @@ if (mine()) {
   // a pool, half emptied
   const s = L.world(3, 'outside'),
     { w } = s;
-  const pool = L.sitesNear(w.land, { x: 0, z: 0 }, 1500).find(p => p.form === 'basin');
+  const pool = w.land.valley.sites.find(p => p.form === 'basin'),
+    far = off(w);
   visit(s, pool.x, pool.z + 8, 8);
   const full = w.water.total();
-  visit(s, pool.x + 900, pool.z, 3);
+  visit(s, far.x, far.z, 3);
   visit(s, pool.x, pool.z + 8, 8);
   ok(
     'a pool is there once, however often you come by',
@@ -196,7 +211,7 @@ if (mine()) {
   );
   w.water.take(pool, 3, 6);
   const less = w.water.total();
-  visit(s, pool.x + 900, pool.z, 3);
+  visit(s, far.x, far.z, 3);
   visit(s, pool.x, pool.z + 8, 8);
   ok('and does not fill up again', Math.abs(w.water.total() - less) < 0.1, `${f1(less)} then ${f1(w.water.total())}`);
 }
@@ -209,22 +224,26 @@ if (mine()) {
   L.warmTo(w, e, me, 0.8);
   e.walker.temper.haste = 0.9;
   s.step(60);
-  visit(s, 700, 0, 3);
+  const far = off(w);
+  visit(s, far.x, far.z, 3);
   const spots = new Set(),
     does = new Set();
   for (let i = 0; i < 40; i++) {
-    visit(s, 700, 0, 4);
+    visit(s, far.x, far.z, 4);
     const r = w.written.get(e.id);
     if (!r) break;
     spots.add(r.at.join());
     does.add(r.plan.say);
   }
   ok('far away they go on living', spots.size > 3 && does.size > 1, `${spots.size} places, ${[...does].join(', ')}`);
-  const r = w.written.get(e.id),
-    to = r.plan.to;
-  visit(s, to.x, to.z, 5);
+  // Where they are off to may be a long way, so go there until they turn up
+  let x, z;
+  for (let i = 0; i < 40 && !w.entities.has(e.id); i++) {
+    ({ x, z } = w.written.get(e.id).plan.to);
+    visit(s, x, z, 5);
+  }
   const again = w.entities.get(e.id);
-  ok('and are found where that took them', again && L.flat(again.body.pos, to) < 60 && L.trusts(again, me));
+  ok('and are found where that took them', again && L.flat(again.body.pos, { x, z }) < 60 && L.trusts(again, me));
 }
 if (mine()) {
   const s = flat(40),
@@ -298,11 +317,12 @@ if (mine()) {
   k.put(w);
   L.stow(v, L.wood(w, { x: 1, z: 2 }));
   L.warmTo(w, pal, me, 0.9);
-  visit(s, 500, 0, 3); // the crate stays behind
-  const pal2 = L.stranger(w, { x: 503, z: 2 });
+  const { x, z } = off(w);
+  visit(s, x, z, 3); // the crate stays behind
+  const pal2 = L.stranger(w, { x: x + 3, z: z + 2 });
   L.warmTo(w, pal2, me, 0.9);
   L.join(w, pal2, me);
-  const log2 = L.wood(w, { x: 501, z: 1 });
+  const log2 = L.wood(w, { x: x + 1, z: z + 1 });
   L.take(w, me, log2);
   const tree = [...w.land.chunks.values()].flatMap(c => c.boxes).find(b => b.tree).tree;
   L.fell(w, tree, { x: 1, z: 0 }, false);
@@ -347,14 +367,12 @@ if (mine()) {
   // and camps go on whether anybody is there or not
   const camps = new Set(w.towns.keys()),
     theirs = r =>
+      r.id === w.van.id || // that one is yours
       camps.has(r.agent?.want?.den) ||
       [...w.towns.values()].some(t => Math.hypot(r.at[0] - t.p.x, r.at[2] - t.p.z) < 9),
-    rest = [...k.rows.values()].filter(r => !theirs(r)).length;
-  ok(
-    'what nobody touched takes no room',
-    rest === 0 && k.kept().head.near.length < 12,
-    `${rest} and ${k.kept().head.near.length}`,
-  );
+    rest = [...k.rows.values()].filter(r => !theirs(r)).length,
+    near = k.kept().head.near.filter(r => !theirs(r)).length;
+  ok('what nobody touched takes no room', rest === 0 && near < 6, `${rest} and ${near}`);
   const t = L.world(k.kept(), 'again');
   ok(
     'and is there all the same',
@@ -370,10 +388,7 @@ if (mine()) {
   // camps, what they have, who is out for them and what somebody wants home: the same after a save, and after you have been there
   const s = L.world(3, 'outside'),
     { w } = s,
-    k = shelf(),
-    r = Math.ceil(900 / L.CHUNK);
-  for (const o of L.sitesNear(w.land, { x: 0, z: 0 }, 900)) L.raised(w.land, o);
-  for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) L.openTowns(w, i, j);
+    k = shelf();
   const [far] = [...w.written.values()].filter(o => o.agent?.want?.thing !== undefined),
     pass = (w, days) => {
       for (let i = 0; i < days * L.RULES.day; i++) {
@@ -485,7 +500,8 @@ if (mine()) {
         L.wornAt(w, 15, 0) > 0.5,
       ].join(' '),
     was = tell(w);
-  visit(s, 600, 0, 5);
+  const far = off(w);
+  visit(s, far.x, far.z, 5);
   const gone = !w.entities.has(slab.id);
   visit(s, 0, 0, 5);
   ok('what was left behind is there when you come back', gone && tell(w) === was, tell(w));
@@ -584,8 +600,9 @@ if (mine()) {
   b.step(5);
   const there = v => all.filter(id => v.w.entities.has(id) || v.w.written.has(id)).length;
   ok('nobody is lost in a save', there(b) === 24, `${there(b)} of 24`);
-  visit(b, 700, 0, 40);
-  for (const x of [0, 700, 60, 0]) visit(b, x, 0, 3);
+  const far = off(b.w);
+  visit(b, far.x, far.z, 40);
+  for (const p of [{ x: 0, z: 0 }, far, { x: 30, z: 60 }, { x: 0, z: 0 }]) visit(b, p.x, p.z, 3);
   ok('nor in coming and going', there(b) === 24, `${there(b)} of 24`);
   k.put(b.w);
   const c = L.world(k.kept(), 'again');
@@ -596,60 +613,104 @@ if (mine()) {
   ok('and nobody is kept twice', new Set(ids).size === ids.length, `${ids.length} kept`);
 }
 
+/** The land of a seed, with nothing on it but itself. */
+const phys = L.world(1, 'flatland').w;
+const valley = seed => {
+  const land = new L.Land(seed, phys.phys, phys.R);
+  return land;
+};
 if (mine()) {
-  // the country itself
-  const s = L.world(1, 'flatland'),
-    lands = [1, 2, 3].map(seed => new L.Land(seed, s.w.phys, s.w.R));
+  // you wake by your last fire, and everything you had is still somewhere
+  const s = L.world(6, 'outside'),
+    { w, me } = s,
+    pal = L.stranger(w, { x: 3, z: 1 }),
+    log = L.wood(w, { x: 1, z: 1 }),
+    far = off(w);
+  s.step(60);
+  L.warmTo(w, pal, me, 0.9);
+  L.join(w, pal, me);
+  L.take(w, me, log);
+  w.hearth = { x: far.x, z: far.z };
+  w.clock = 0.8;
+  me.walker.strength = 0;
+  s.step(480);
+  ok(
+    'you wake at your last fire, with nothing and nobody',
+    L.flat(me.body.pos, far) < 4 && me.walker.strength > 0 && !me.walker.load.length && !L.crew(w, me).length,
+  );
+  const is = e =>
+    +w.entities.has(e.id) +
+    +w.written.has(e.id) +
+    [...w.notes.values()].flatMap(n => n.recs ?? []).filter(r => r.id === e.id && !w.written.has(r.id)).length;
+  ok('and they are where you left them, once', is(pal) === 1 && is(log) === 1, `${is(pal)} ${is(log)}`);
+  const k = shelf();
+  k.put(w);
+  ok('and that fire is kept', L.flat(L.world(k.kept(), 'again').w.hearth, far) < 1);
+}
+// ---------- the valley itself ----------
+const RUNS = 5;
+for (let run = 0; run < RUNS; run++) {
+  // fifty of them, ten at a time
+  if (!mine()) continue;
+  const alone = [],
+    badly = [];
+  let slow = 0;
+  for (let seed = 1 + run * 10; seed <= 10 + run * 10; seed++) {
+    const t = performance.now(),
+      land = valley(seed),
+      { camps, his, sites } = land.valley;
+    slow = Math.max(slow, performance.now() - t);
+    // along the ways people take, which never go over his bridge
+    if (camps.some(p => !L.between({ land }, { p: { x: 0, z: 0 } }, { p }))) alone.push(seed);
+    const near = camps.some((a, i) => camps.some((b, j) => i < j && L.flat(a, b) < L.VALLEY.apart)),
+      count = camps.length < L.VALLEY.camps[0] || camps.length > L.VALLEY.camps[1],
+      wet =
+        [his, ...camps, { x: 0, z: 0 }].some(p => land.shape(p.x, p.z) < land.level(p.x, p.z) + 1) ||
+        sites.some(o => o.dens.some(({ spot }) => spot.y < land.level(spot.x, spot.z)));
+    let open = 0;
+    for (let i = 0; i < 90; i++) {
+      const a = (i / 90) * Math.PI * 2,
+        { x, z } = L.VALLEY.middle,
+        up = r => land.shape(x + Math.sin(a) * r, z + Math.cos(a) * r);
+      if (up(760) < up(640) + 100) open++;
+    }
+    // nothing lies over his bridge, and it ends on the ground
+    const [a, b] = land.valley.bridge,
+      deck = Math.max(...sites.find(o => o.id === 'bridge').boxes.map(o => L.topOf(o, a.x, a.z, 1) ?? -Infinity)),
+      buried = [0, 0.05, 0.95, 1].some(k => land.shape(a.x + (b.x - a.x) * k, a.z + (b.z - a.z) * k) > deck + 0.45),
+      short = [a, b].some(q => land.shape(q.x, q.z) < deck - 1);
+    if (near || count || wet || open || buried || short)
+      badly.push(`${seed}:${[near, count, wet, open, buried, short].map(Number)}`);
+  }
+  ok(`valleys ${run * 10 + 1} to ${run * 10 + 10} join up without his bridge`, !alone.length, alone.join());
+  ok('with room between the camps, dry, mountains all round and a bridge to cross', !badly.length, badly.join(' '));
+  ok('and each is made in under four seconds', slow < 4000, `${Math.round(slow)} ms at most`);
+}
+if (mine()) {
   let rises = 0,
     dry = 0,
-    fords = 0,
-    deeps = 0,
-    n = 0,
-    flooded = 0;
-  for (const land of lands)
-    for (let k = -4; k < 4; k++) {
-      let was = Infinity;
-      for (let u = -3000; u < 3000; u += 30) {
-        const r = L.stretch(land, k, u),
-          { x: ux, z: uz } = land.down,
-          x = ux * u + uz * r.v,
-          z = uz * u - ux * r.v,
-          level = land.level(x, z);
-        if (level > was + 1e-9) rises++;
-        was = level;
-        if (land.shape(x, z) > level) dry++;
-        if (r.deep < 0.5) fords++;
-        if (r.deep > 1.1) deeps++;
-        n++;
-      }
-    }
-  let wide = 0,
+    wide = 0,
     hung = 0;
-  for (const land of lands.slice(0, 2))
-    for (const s of L.sitesNear(land, { x: 0, z: 0 }, 1000)) {
-      L.raised(land, s);
-      for (const { spot } of s.dens) if (spot.y < land.level(spot.x, spot.z)) flooded++;
-      if (s.form !== 'gate') {
-        const g = L.unheld(s.boxes, (x, z) => land.shape(x, z));
-        let r;
-        while (!(r = g.next()).done);
-        hung += r.value.size;
-      }
-      if (s.form !== 'gate') for (const b of s.boxes) if (Math.hypot(b.w, b.d) > 48) wide++;
+  for (const seed of [1, 2, 3]) {
+    const land = valley(seed);
+    let was = Infinity;
+    for (let u = -640; u < 640; u += 10) {
+      const p = L.spotAt(land, u, L.stretch(land, u).v),
+        level = land.level(p.x, p.z);
+      if (level > was + 1e-9) rises++;
+      was = level;
+      if (land.shape(p.x, p.z) > level) dry++;
     }
-  ok('water never runs uphill, and rivers have no gaps', !rises && !dry, `${rises} ${dry}`);
-  ok(
-    'some of it is shallow, some deep',
-    fords / n > 0.15 && deeps / n > 0.15,
-    `${f1((fords / n) * 100)}% ${f1((deeps / n) * 100)}%`,
-  );
-  ok('nobody lives under water', !flooded, flooded);
+    for (const s of land.valley.sites) {
+      if (s.form === 'bridge') continue; // stands on its banks
+      const g = L.unheld(s.boxes, (x, z) => land.shape(x, z));
+      hung += g.size;
+      for (const b of s.boxes) if (Math.hypot(b.w, b.d) > 48) wide++;
+    }
+  }
+  ok('water never runs uphill, and the river has no gaps', !rises && !dry, `${rises} ${dry}`);
   ok('nothing hangs in the air', !hung, hung);
   ok('nothing built is too wide to be made real a region at a time', !wide, wide);
-  ok(
-    'you start on dry land',
-    lands.every(l => l.shape(0, 0) > l.level(0, 0) + 5),
-  );
 }
 await L.close();
 console.log(bad ? `${bad} failed` : 'all passed');

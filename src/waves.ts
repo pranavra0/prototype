@@ -1,10 +1,10 @@
-// Draws rivers and lakes: a sheet over every piece of ground that has water on it, darker the deeper it is, with bits of foam
-// that go as fast as it does. Far off, rivers are ribbons and lakes are where one great sheet comes out of the ground.
+// Draws the river and the lakes: a sheet over every piece of ground that has water on it, darker the deeper it is, with bits of foam
+// that go as fast as it does. Far off, the river is a ribbon and lakes are where one great sheet comes out of the ground.
 import { cube, WATER } from './blocks';
 import { scene, THREE } from './engine';
 import { CELL, CHUNK, type Chunk, N } from './sim/land';
-import { stretch } from './sim/rivers';
-import { RIVERS } from './sim/rules';
+import { along, spotAt, stretch } from './sim/rivers';
+import { VALLEY } from './sim/rules';
 import { at, type World } from './sim/world';
 
 const SHALLOW = new THREE.Color('#a9d3ea'),
@@ -76,37 +76,32 @@ export class Waves {
     scene.add(m);
     return m;
   }
-  /** Every river within sight, except where the real one is there to be seen. */
+  /** All of the river within sight, except where the real one is there to be seen. */
   farOff(x: number, z: number, far: number) {
     const { land } = this.w;
     if (!land.wild) return;
-    const { x: ux, z: uz } = land.down,
-      u = x * ux + z * uz,
-      v = x * uz - z * ux,
+    const { x: ux, z: uz } = land.lie.down,
+      { u } = along(land, { x, z }),
+      end = VALLEY.rim[0] + 40,
       pos: number[] = [],
       S = 12;
-    for (let k = Math.floor((v - far) / RIVERS.apart); k <= Math.floor((v + far) / RIVERS.apart); k++) {
-      let was: number[] | null = null;
-      for (let q = Math.floor((u - far) / S) * S; q <= u + far; q += S) {
-        const s = stretch(land, k, q),
-          ends = [-1, 1].map(e => ({
-            x: ux * q + uz * (s.v + e * s.half * 1.1),
-            z: uz * q - ux * (s.v + e * s.half * 1.1),
-          })),
-          here = ends.every(
-            p =>
-              land.chunkAt(p) &&
-              land.chunkAt({ x: p.x + ux * S, z: p.z + uz * S }) &&
-              land.chunkAt({ x: p.x - ux * S, z: p.z - uz * S }),
-          )
-            ? null
-            : ends.flatMap(p => [p.x - x, land.level(p.x, p.z) + 0.3, p.z - z]);
-        if (here && was) {
-          const [a, b, c, d] = [was.slice(0, 3), was.slice(3), here.slice(0, 3), here.slice(3)];
-          pos.push(...a, ...c, ...b, ...b, ...c, ...d);
-        }
-        was = here;
+    let was: number[] | null = null;
+    for (let q = Math.floor(Math.max(-end, u - far) / S) * S; q <= Math.min(end, u + far); q += S) {
+      const s = stretch(land, q),
+        ends = [-1, 1].map(e => spotAt(land, q, s.v + e * s.half * 1.1)),
+        here = ends.every(
+          p =>
+            land.chunkAt(p) &&
+            land.chunkAt({ x: p.x + ux * S, z: p.z + uz * S }) &&
+            land.chunkAt({ x: p.x - ux * S, z: p.z - uz * S }),
+        )
+          ? null
+          : ends.flatMap(p => [p.x - x, land.level(p.x, p.z) + 0.3, p.z - z]);
+      if (here && was) {
+        const [a, b, c, d] = [was.slice(0, 3), was.slice(3), here.slice(0, 3), here.slice(3)];
+        pos.push(...a, ...c, ...b, ...b, ...c, ...d);
       }
+      was = here;
     }
     const g = this.ribbons.geometry;
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

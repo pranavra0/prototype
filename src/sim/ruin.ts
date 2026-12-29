@@ -1,9 +1,10 @@
 // What happened to it since. Whatever breaks off lies below where it was: as rubble that may be climbed, and as beams and slabs
 // that can be carried. A kind of ruin does the same to every form.
 import type { Kit, Piece } from './forms';
-import type { Ruin } from './countries';
 import { rooted, unheld } from './held';
 import { WORLD } from './rules';
+
+export type Ruin = 'snapped' | 'tilted' | 'sunk' | 'buried';
 
 export interface Loose {
   kind: 'beam' | 'slab';
@@ -52,7 +53,7 @@ function rubble(
 }
 
 /** kind: null if time has been kind to it. Either way it has to stand on what is there. */
-export function* ruin(k: Kit, kind: Ruin | null, ground: (x: number, z: number) => number): Generator<void, Loose[]> {
+export function ruin(k: Kit, kind: Ruin | null, ground: (x: number, z: number) => number): Loose[] {
   const { h, long } = k,
     loose: Loose[] = [],
     pieces = k.out,
@@ -99,8 +100,8 @@ export function* ruin(k: Kit, kind: Ruin | null, ground: (x: number, z: number) 
     return false;
   });
   // what stood on that, or hung from it, comes down too
-  yield* rooted(k.out, ground);
-  const loosened = yield* unheld(k.out, ground);
+  rooted(k.out, ground);
+  const loosened = unheld(k.out, ground);
   for (const p of loosened) if (p.w * p.h * p.d > 12) fall(p);
   k.out = k.out.filter(p => !loosened.has(p));
   fallen.sort((a, b) => b.size - a.size);

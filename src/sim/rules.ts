@@ -28,12 +28,22 @@ export const RULES = {
   dawn: 0.95, // seconds in a day, and when it gets dark and light again as shares of it
   // Strength
   cold: 0.0047, // lost per second outside at night
-  rest: 0.75, // share of their own that daylight alone brings back. Meant to be half, once people see to their wood
+  rest: 0.75, // share of their own that daylight alone brings back
+  yours: 0.5, // and of yours. With this for everybody, the cold knocks out twice as many in the camps
   hungry: 0.4, // and below which people look for food
   // Fire is a signal
   glow: 27, // metres a fire of size 1 is noticed from at night. Grows with the root of the size
   daylight: 0.5, // share of that by day
   bright: 3.5, // size of fire that brings trouble too
+  weak: 1 / 3, // share of their own strength below which it shows
+  limp: 0.7, // how fast they still walk then, and how much they lift
+  // Camping
+  wind: { over: 4, beside: 2.5, sides: 2 }, // metres to something solid overhead, or on so many sides, that keeps it off
+  settled: 3, // seconds of sitting still by a fire until the night goes by faster
+  hush: 40, // metres to anything that keeps you up
+  rests: 4, // steps for every one, then
+  hearth: 10, // seconds by a fire until that is where you wake up
+  woken: 0.25, // share of your strength you wake with there when you have died
   // Company
   trust: 0.5, // how much someone must like you to come along
   warmth: 0.02, // liking gained per second by your fire
@@ -147,36 +157,41 @@ export const TRAILS = {
   bend: 6, // points on each side it is evened out over, two metres apart
 };
 
-/** The whole of the open world. See node tests/survey.mjs for what comes of it. */
+/** The lie of the valley. You start at 0, 0, on the edge of it. See valley.ts. */
+export const VALLEY = {
+  middle: { x: 0, z: 560 },
+  rim: [650, 750] as [number, number], // metres from the middle at which the mountains begin, and are too steep by far
+  high: 190, // metres they go up there, and half a metre for every one beyond
+  camps: [5, 7] as [number, number],
+  apart: 300, // metres between two of them
+  his: 190, // metres from the middle to his place, at most
+  hill: [12, 18] as [number, number], // metres above the river it lies
+  yard: 46, // metres round it that are flat, and round a camp
+  camp: 13,
+  tries: 20, // at putting the camps and the fords somewhere else, before everything else is made anew as well
+};
+
+/** What stands and lies about in it. See node tests/survey.mjs for what comes of it. */
 export const WORLD = {
-  country: 1000, // metres across, more or less
-  empty: 0.4, // how many countries have hardly anybody in them
-  apart: 560, // metres between two big structures, more or less. They are up to 1400 long
-  built: 0.6, // how often there is one
-  vast: 0.1, // how many of those are bigger than they have any right to be
-  bits: 150, // metres between the small things
-  strewn: 0.7, // how often there is one of those
+  ruins: [4, 6] as [number, number], // big ones
+  vehicles: [2, 3] as [number, number], // in those, besides the ones at camps and his
+  makers: [1, 2] as [number, number],
+  tanks: [1, 2] as [number, number],
+  bits: 125, // metres between the small things
+  strewn: 0.6, // how often there is one of those
   broken: 1.6, // how often things have given way
   hangs: 32, // metres that something may hang out from what holds it
   loose: 0.3, // how often what falls leaves something that can be carried
   finds: 1.6, // heaps of things lying about, for a small structure
-  dens: 5, // the most spots in one structure that are lived in
-  small: 0.5, // how often anybody lives in something small, next to something big
-  settled: 0.35, // how often the best spot at something big is a settlement, where there are people at all
-  between: 60, // metres between two of them
-  turns: 0.12, // how often a day somebody tries to take one
+  between: 24, // metres between two spots that are lived in
   quiet: 90, // metres from where you start that nobody lives
   clear: 16, // and that nothing is built
-  gate: 1_800, // metres to the thing on the horizon
 };
 
-/** What stands about that is worth going out of your way for, whoever lives there. How often there is one at something big and
- *  at something small, and which spots it is found on more often than others. See sites.ts. */
+/** What stands about that is worth going out of your way for, whoever lives there: which spots each is found on more often than
+ *  others. See placed.ts. */
 export const PLACED = {
-  vehicle: { big: 0.75, small: 0.18, likes: { high: 2, wet: 2 } },
-  maker: { big: 0.5, small: 0.16, likes: { covered: 2, closed: 1 } },
-  tank: { big: 0.5, small: 0.06, likes: { deep: 2, wet: 2 } },
-  kinds: { van: 5, bike: 3, hauler: 2 }, // of vehicles, next to one another
+  likes: { vehicle: { high: 2, wet: 2 }, maker: { covered: 2, closed: 1 }, tank: { deep: 2, wet: 2 } },
   fuel: [0.1, 0.4] as [number, number], // share of its tank a vehicle starts with
   uneven: 0.8, // metres the ground may rise or fall under one
   most: 112, // in one region
@@ -185,19 +200,22 @@ export const PLACED = {
 /** How camps get on. What one has is what lies by its fire, so there is nothing here but how far, how often and how many.
  *  See towns.ts. */
 export const TOWNS = {
-  known: 600, // metres from you at which one is first thought about
   yard: 6, // metres from its fire that count as there
   few: 2, // of what it uses: fewer, and it lacks that
   much: 4, // of anything: that many, and some of it can go to others
   most: 6, // of what it makes, or brings back
-  apart: 700, // metres carriers will go
+  apart: 1100, // metres carriers will go, along the paths
   near: 30, // metres to a vehicle or a machine that is theirs to feed
   eat: 4, // people to one meal a day
-  luck: 0.9, // how often somebody finds what the country has only a little of
+  luck: 0.9, // how often somebody finds what they are not known for
+  scarce: 0.4, // and what there is hardly any of round there
+  full: 7, // people in one, at most
+  stay: 2, // who hold out whatever happens
+  over: 0.5, // how often a day somebody comes over the pass to a camp with hardly anybody left
   out: [100, 145] as [number, number], // metres they go to look for it
   bad: 2, // days short of something until people leave, one a day
   good: 2, // and days of plenty until another moves in
-  ways: 260, // metres along a river they would go to get over it
+  stage: 40, // metres they go along a path at a time, far away
   hopeless: 0.75, // share of its weight that somebody alone may lift and still get nowhere
   load: 1 / 3, // how many of them have somebody after something heavy
   reach: [60, 300] as [number, number], // metres to that
@@ -240,10 +258,11 @@ export const WEAR = {
 };
 
 /** The shape of the water. */
-export const RIVERS = {
-  apart: 620, // metres from one to the next
-  least: 2.5, // from the middle to the edge, for the smallest and the biggest
-  most: 11,
+export const RIVER = {
+  least: 9, // metres from the middle to the edge, for the smallest and the biggest
+  most: 13,
+  wider: 1.4, // times that at a ford
+  ford: 0.35, // and how deep it is there
   level: 9.5, // of the water. Hills are 0 to 30, so what is lower than this is a lake
   stretch: 400, // metres from one step down to the next
   drop: 1.2,

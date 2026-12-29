@@ -6,7 +6,7 @@ import { angleDiff, clamp, damp } from './math';
 import { gait } from './sim/walking';
 import { feeling, type Feeling } from './sim/showing';
 import type { Entity } from './sim/parts';
-import { at, leanQ, yawQ, type World, seat } from './sim/world';
+import { at, leanQ, yawQ, type World, seat, weak } from './sim/world';
 import { part, type Model } from './blocks';
 
 /** Wobbles past its target and settles. stiff: how fast. loose: 0 no overshoot, 1 rings for ages. */
@@ -47,6 +47,8 @@ const POSES: Record<
   cross: { tall: 1.1, wide: 1.16, pitch: 0.18, roll: 0, away: 0, shiver: 0, lid: 0.5 },
   stuck: { tall: 1, wide: 1, pitch: -0.05, roll: 0.26, away: 0, shiver: 0, lid: 1.25 },
   strain: { tall: 0.84, wide: 1.1, pitch: 0, roll: 0, away: 0.3, shiver: 0.012, lid: 0.45 },
+  weak: { tall: 0.84, wide: 0.96, pitch: 0.3, roll: 0.09, away: 0, shiver: 0, lid: 0.4 },
+  rest: { tall: 0.72, wide: 1.12, pitch: -0.04, roll: 0, away: 0, shiver: 0, lid: 0.3 },
   idle: { tall: 0.93, wide: 1.03, pitch: -0.09, roll: 0.07, away: 0, shiver: 0, lid: 0.75 },
 };
 export function creature(e: Entity): Model {
@@ -274,7 +276,7 @@ export function creature(e: Entity): Model {
                   : low
                     ? 0.7
                     : 1;
-      const tired = s.strength < 0.3 ? 0.55 : 1,
+      const tired = weak(e) ? 0.55 : 1,
         small = damp(eyes[0].pupil.scale.x, ew * (worry ? 0.2 : 0.3), 20, dt);
       const color =
         m?.kind === 'guard'

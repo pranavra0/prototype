@@ -31,20 +31,32 @@ const hold =
     s.w.blackout = 0;
   };
 
+/** Somewhere with no camp about. */
+const quiet = w => {
+  for (let k = 0; ; k++) {
+    const p = L.anywhere(w.land, 999, k),
+      { his, camps } = w.land.valley;
+    if ([{ x: 0, z: 0 }, his, ...camps].every(o => L.flat(o, p) > 170)) return p;
+  }
+};
+
 const parts = {
-  /** Ten kilometres and back. The same place has to cost the same as before. */
+  /** Round all the camps and back. The same place has to cost the same as before. */
   journey() {
     const s = L.world(1, 'outside');
     s.w.still = true;
-    s.step(900, hold(s, 600));
-    const before = middle(time(s, 600, hold(s, 600))),
+    const all = s.w.land.valley.camps,
+      empty = quiet(s.w),
+      there = hold(s, empty.x, empty.z);
+    s.step(900, there);
+    const before = middle(time(s, 600, there)),
       things = s.w.entities.size;
-    for (let x = 1100; x <= 10_600; x += 500) s.step(240, hold(s, x));
-    s.step(900, hold(s, 600));
-    const after = middle(time(s, 600, hold(s, 600)));
-    ok('after 10 km a step costs the same', after / before, 1.1, 'times');
+    for (let i = 0; i < 3; i++) for (const c of all) s.step(240, hold(s, c.x + 9, c.z + 9));
+    s.step(900, there);
+    const after = middle(time(s, 600, there));
+    ok('having been everywhere, a step costs the same', after / before, 1.1, 'times');
     ok('and as much is real', s.w.entities.size / things, 1.2, 'times');
-    // Camps you came near are kept whole, their people and what lies there. All the rest has to stay small
+    // Camps are kept whole, their people and what lies there. All the rest has to stay small
     const { towns, notes } = s.w,
       size = l => JSON.stringify(l).length / 1000,
       ofCamp = r =>
@@ -58,8 +70,16 @@ const parts = {
   smooth() {
     const s = L.world(1, 'outside');
     s.step(240);
-    let x = 0;
-    const all = time(s, 4800, () => hold(s, (x += 15 * dt))());
+    // Past his door, from side to side and back over other ground
+    const { his } = s.w.land.valley,
+      M = L.VALLEY.middle,
+      line = [{ x: 0, z: 0 }, his, { x: M.x + 60, z: M.z + 540 }, { x: M.x - 540, z: M.z }];
+    const all = time(s, 9600, () => {
+      const p = s.me.body.pos,
+        d = Math.hypot(line[0].x - p.x, line[0].z - p.z) || 1;
+      if (d < 2 && line.length > 1) line.shift();
+      hold(s, p.x + ((line[0].x - p.x) / d) * 15 * dt, p.z + ((line[0].z - p.z) / d) * 15 * dt)();
+    });
     ok('travelling never stalls', all[Math.floor(all.length * 0.998)], 8, 'ms');
     console.log(`     worst ${all.at(-1).toFixed(1)} ms, middle ${middle(all).toFixed(2)} ms`);
   },

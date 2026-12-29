@@ -38,12 +38,12 @@ Trouble comes from these running into each other. His bridge falls, so nothing r
 **One bar, strength, and one enemy, the cold.** Nothing else to look after.
 
 - **Far means a night out.** There are five minutes of light in a day. On foot, in rough country, that does not get you across the valley and back.
-- **A night in the open nearly kills you.** It takes strength from 0.75, where daylight alone leaves you, to 0.05.
+- **A night in the open nearly kills you.** From full strength it leaves you at 0.3. Daylight alone brings you back to half, and a second night like that kills you. Everybody else gets back to 0.75, or the cold knocks out too many in the camps.
 - **A fire gives it all back** in under a minute. A log burns for half a night, so a quiet night alone is a few logs: carry them, or stop where there are trees.
 - **Out of the wind is half as cold.** A roof, a rock wall, a van, a tarpaulin. So where you stop matters, and a good spot is worth walking on for.
 - **A fire is seen.** A small one is safe and a big one brings company, good and bad.
 - **Resting:** sit still by a fire with nothing going on and the night goes by faster. It stops as soon as something comes near.
-- **Weak shows.** Below a third you walk slower and lift less. At nothing, you die.
+- **Weak shows.** Below a third you walk slower and lift less. At nothing, you die, and wake with a quarter of your strength.
 
 So before you go you ask: how far, which way, what do I carry, where do I stop? No screen asks it for you.
 
@@ -134,7 +134,7 @@ For whoever writes the code. The names are meant to be used. Change them only fo
 3. **Take out what you replace in the same commit.** Never two ways of doing one thing.
 4. **New kinds are lines in a table,** with numbers in `rules.ts`.
 5. **Nothing in `src/sim` knows about bubbles, flags or keys.** It says what is so. The rest draws it.
-6. **No file over 500 lines, no new one over 250.** `wants.ts` has 1,643 now: whatever is touched there moves out into a file of its own.
+6. **No file over 500 lines, no new one over 250.** `wants.ts` has 1,446 now: whatever is touched there moves out into a file of its own.
 7. Everything in [AGENTS.md](AGENTS.md) still holds. Lines in it about countries, sites and towns change along with the code.
 
 ## The data
@@ -180,6 +180,11 @@ type Ask = { from: number; prize: number | null } & ( // who asks, and what they
 | File | What it does | Comes from |
 |---|---|---|
 | `valley.ts` | Rolls the valley: the rim, river, gorge, his place, camps, paths. Checks that it all joins up | new. Replaces `countries.ts` and the choosing in `sites.ts` and `keepers.ts` |
+| `places.ts` | Where in it his place, the fords and the camps go | new |
+| `fill.ts` | What stands and lies in it | new |
+| `camping.ts` | Out of the wind, resting, waking at your last fire | new |
+| `signs.ts` (outside `sim`) | Draws the signs of the camps, from afar too | new |
+| `journeys.ts` | What people are out for in the long run | out of `wants.ts` |
 | `sides.ts` | Who belongs together, what they make, need and hold, and sending people out for it | `towns.ts` and `loads.ts`, about half as long |
 | `news.ts` | Makes facts, says who saw them, and passes them on | new |
 | `asks.ts` | What a side asks for, and whether it is done or can no longer be | new. Two tables |
@@ -281,7 +286,7 @@ In every phase:
 The valley, the van, camping, dying, the signs of the camps, and his place in the middle with guards in it. Camps have people and a fire, and get on as they do now.
 
 - **Build:** `valley.ts`, out of the wind, resting, waking at your last fire, weakness that shows, signs and smoke from afar.
-- **Goes:** countries, the monolith, the lab and river scenes, camps found as you walk, wanderers sown per region.
+- **Goes:** countries, the monolith, the lab and river scenes, camps found as you walk, wanderers sown per region, `moving.ts`.
 - **Try:** get from one side to the other and survive a night. With the van, and without.
 - **Good if:** the journey is fun with no jobs at all, you had to think about where to spend the night, and you found a far camp by its sign.
 - **Tests:** 50 seeds in a row join up. A valley is made in under 4 seconds.
@@ -291,7 +296,7 @@ The valley, the van, camping, dying, the signs of the camps, and his place in th
 Camps that make and need things, all four kinds of job, bubbles, nodding, flags, moons and prizes. Until there is news, a side knows what one of its own has seen, and a few sides start out with somebody they want gone.
 
 - **Build:** `sides.ts`, `asks.ts`, `bubbles.ts`, and looking about with R.
-- **Goes:** `towns.ts`, `loads.ts`, `moving.ts`, and the old marks for wants.
+- **Goes:** `towns.ts`, `loads.ts`, and the old marks for wants.
 - **Try:** do whatever people ask, in the dumbest way you can think of. Steal a prize.
 - **Good if:** somebody shows you a job within two minutes of starting, you understand every bubble, and you come away with stories.
 - **Tests:** sides and asks survive saving, a prize is never lost, and after 12 days nobody has watched goods still move.

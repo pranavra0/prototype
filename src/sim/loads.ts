@@ -5,7 +5,7 @@ import { aloft } from './carrying';
 import { driver, at, flat, speed, type World } from './world';
 import { regionOf } from './land';
 import { KINDS } from './make';
-import { lies, WANDERERS } from './residents';
+import { lies } from './residents';
 import { RULES, TOWNS, VEHICLES } from './rules';
 import { placedIn, sitesNear } from './sites';
 import type { Rec } from './records';
@@ -44,7 +44,7 @@ export function loadFor(w: World, t: Town, mass: number): Load | null {
     for (let b = k - r; b <= k + r; b++)
       placedIn(land, a, b).forEach((p, n) => {
         if (!p || p.what === 'maker') return;
-        const id = w.numbers(a, b, 31, WANDERERS + n);
+        const id = w.numbers(a, b, 31, n);
         if (p.what === 'tank') t.feeds && add(p, 'tank', KINDS.tank.mass, id, short.includes('fuel') ? 3 : 1);
         else if (!w.near(t.p, 5).some(e => e.look === p.what))
           add(p, p.what, VEHICLES[p.what].mass * (p.what === 'bike' ? RULES.dragged : 1), id, 1.4);
@@ -52,7 +52,7 @@ export function loadFor(w: World, t: Town, mass: number): Load | null {
   // Of what lies about, only the best is looked up: its number depends on everything else in its region
   const some: { l: Load; how: number }[] = [];
   for (const s of sitesNear(land, t.p, most))
-    for (const l of s.done ? s.loose : []) {
+    for (const l of s.loose) {
       const d = flat(l, t.p),
         kind = l.kind as Goods;
       if (d < least || d > most || (kind !== 'beam' && kind !== 'slab') || countOf(here, kind)) continue;

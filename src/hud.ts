@@ -93,6 +93,53 @@ export function corners({ x, y, w, h }: Frame, lit = false) {
   }
 }
 
+/** The outline of something that will lie there. */
+export function lying({ x, y, z, yaw }: { x: number; y: number; z: number; yaw: number }, half: P3, lit = false) {
+  const c = Math.cos(yaw),
+    s = Math.sin(yaw),
+    points = [];
+  for (const [a, b] of [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ]) {
+    const u = a * half.x,
+      v = b * half.z,
+      q = project({ x: x + u * c + v * s, y: y + half.y * 2, z: z - u * s + v * c });
+    if (!q) return;
+    points.push(q);
+  }
+  hud.beginPath();
+  for (const q of points) hud.lineTo(q.x, q.y);
+  hud.closePath();
+  hud.lineWidth = 2;
+  hud.strokeStyle = lit ? LIT : 'rgba(255,255,255,.7)';
+  hud.stroke();
+}
+
+/** From one thing to the next, and back to the first if it goes round. */
+export function thread(points: P3[], ring: boolean) {
+  const all = ring ? [...points, points[0]] : points;
+  hud.beginPath();
+  for (let i = 1; i < all.length; i++) {
+    const a = project(all[i - 1]),
+      b = project(all[i]);
+    if (!a || !b) continue; // behind you
+    // Out of each other's way, there and back
+    const x = (a.x + b.x) / 2 + (a.y - b.y) * 0.12,
+      y = (a.y + b.y) / 2 + (b.x - a.x) * 0.12;
+    hud.moveTo(a.x, a.y);
+    hud.quadraticCurveTo(x, y, b.x, b.y);
+  }
+  hud.lineWidth = 2;
+  hud.setLineDash([2, 7]);
+  hud.lineCap = 'round';
+  hud.strokeStyle = 'rgba(255,255,255,.75)';
+  hud.stroke();
+  hud.setLineDash([]);
+}
+
 /** A mark on bare ground. y: how high the ground is. */
 export function spot(p: { x: number; z: number }, y: (x: number, z: number) => number, lit = false) {
   const points = [];
@@ -194,6 +241,15 @@ const SMALL: Partial<Record<Look, [string, number, number]>> = {
   beam: ['#9a7650', 20, 5],
   trunk: ['#8a6a48', 20, 6],
   slab: ['#8b939c', 20, 6],
+  tank: ['#d9534a', 16, 9],
+  drum: ['#4f7d8c', 9, 13],
+  tarp: ['#4a86b8', 18, 4],
+  lifter: ['#e8e6df', 14, 6],
+  lamp: ['#f4fbff', 8, 11],
+  siren: ['#e3bd37', 13, 10],
+  winch: ['#5f7f78', 13, 8],
+  wheel: ['#5b6670', 12, 12],
+  maker: ['#7d8a8c', 12, 14],
   crate: ['#c79a62', 11, 11],
   food: ['#e3bd37', 11, 8],
   fuel: ['#d9534a', 8, 11],
@@ -217,15 +273,17 @@ export function icon(what: What | null, x: number, y: number) {
   };
   if (what === null) {
     solid(10, 3, PAPER);
-  } else if (what === 'fire' || (what !== 'tree' && what.look === 'blaze')) {
+  } else if (what === 'fire' || (typeof what !== 'string' && what.look === 'blaze')) {
     solid(11, 9, '#ff7a2a');
     box(0, 0, 5, 6, '#ffe08a');
   } else if (what === 'tree') {
     solid(11, 10, '#7f9a72');
     box(0, 0, 3, 3, '#8a6a48');
-  } else if (what.walker) solid(10, 10, colorOf(what));
+  } else if (what === 'tower') {
+    solid(6, 14, '#6f767e');
+  } else if (typeof what !== 'string' && what.walker) solid(10, 10, colorOf(what));
   else {
-    const [color, w, h] = SMALL[what.look] ?? [PAPER, 10, 10];
+    const [color, w, h] = SMALL[typeof what === 'string' ? what : what.look] ?? [PAPER, 10, 10];
     solid(w, h, color);
   }
 }
@@ -291,11 +349,11 @@ export function rows(p: { x: number; y: number }, list: Row[]) {
 }
 
 /** Something you could use, if you went up to it. k: 0 only just near enough to show, 1 right there. */
-export function pip(p: { x: number; y: number }, k: number) {
+export function pip(p: { x: number; y: number }, k: number, lit = false) {
   const s = 4 + 4 * clamp(k, 0, 1);
   hud.globalAlpha = clamp(k * 3, 0, 1);
   rect(p.x - s / 2 - 2, p.y - s / 2 - 2, s + 4, s + 4, INK);
-  rect(p.x - s / 2, p.y - s / 2, s, s, PAPER);
+  rect(p.x - s / 2, p.y - s / 2, s, s, lit ? LIT : PAPER);
   hud.globalAlpha = 1;
 }
 
@@ -305,6 +363,21 @@ export function gauge(x: number, y: number, h: number, k: number, color: string)
   rect(x - 2, y - 2, 11, h + 4, PAPER);
   rect(x, y, 7, h, EMPTY);
   rect(x, y + h * (1 - clamp(k, 0, 1)), 7, h * clamp(k, 0, 1), color);
+}
+
+/** The places in something, and who or what is in them. x: the left of the first. Gives back how wide that is. */
+export function berths(x: number, y: number, size: number, all: (Entity | null)[]) {
+  all.forEach((e, i) => {
+    const q = x + i * (size + 8);
+    if (e?.walker) return cube(e, q, y, size);
+    rect(q - 3, y - 3, size + 6, size + 6, INK);
+    rect(q - 2, y - 2, size + 4, size + 4, e ? PAPER : EMPTY);
+    if (!e) return;
+    const [color, w, h] = SMALL[e.look] ?? [PAPER, 10, 10],
+      k = Math.min(1, size / Math.max(w, h));
+    rect(q + (size - w * k) / 2, y + (size - h * k) / 2, w * k, h * k, color);
+  });
+  return all.length * (size + 8);
 }
 
 /** Where the sun is, or the moon. k: 0 it comes up, 1 it goes down. */
@@ -362,6 +435,33 @@ export function towards(p: P3, what: Entity, text: string) {
   }
   icon(what, x, y);
   word(text, x, y + 18, 'center', 12);
+}
+
+/** What is over it belongs together. */
+export function line(from: number, to: number, y: number) {
+  rect(from - 1, y - 1, to - from + 2, 4, INK);
+  rect(from, y, to - from, 2, PAPER);
+}
+
+/** Your pointer, and how many would go. */
+export function arrow(x: number, y: number, n: number, like?: Entity) {
+  hud.beginPath();
+  for (const [a, b] of [
+    [0, 0],
+    [0, 19],
+    [5, 15],
+    [13, 14],
+  ])
+    hud.lineTo(x + a, y + b);
+  hud.closePath();
+  hud.lineJoin = 'round';
+  hud.lineWidth = 4;
+  hud.strokeStyle = INK;
+  hud.stroke();
+  hud.fillStyle = PAPER;
+  hud.fill();
+  if (like) cube(like, x + 20, y + 16, 14);
+  word(like ? String(n) : 'nobody is free', x + (like ? 41 : 20), y + 28, 'left', 15);
 }
 
 /** The middle of the picture. */

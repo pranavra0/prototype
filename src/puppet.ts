@@ -46,6 +46,7 @@ const POSES: Record<
   scared: { tall: 0.86, wide: 0.88, pitch: 0, roll: 0, away: 0.32, shiver: 0.008, lid: 1.9 },
   cross: { tall: 1.1, wide: 1.16, pitch: 0.18, roll: 0, away: 0, shiver: 0, lid: 0.5 },
   stuck: { tall: 1, wide: 1, pitch: -0.05, roll: 0.26, away: 0, shiver: 0, lid: 1.25 },
+  strain: { tall: 0.84, wide: 1.1, pitch: 0, roll: 0, away: 0.3, shiver: 0.012, lid: 0.45 },
   idle: { tall: 0.93, wide: 1.03, pitch: -0.09, roll: 0.07, away: 0, shiver: 0, lid: 0.75 },
 };
 export function creature(e: Entity): Model {
@@ -111,7 +112,7 @@ export function creature(e: Entity): Model {
     root,
     kick(what, hard) {
       if (what === 'landed') tall.v -= clamp(hard, 1.5, 9) * 1.5;
-      else if (what === 'jumped') {
+      else if (what === 'jumped' || what === 'hoisted') {
         tall.x = 0.72;
         tall.v += 9;
       } else if (what === 'fell') {

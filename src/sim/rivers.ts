@@ -55,7 +55,7 @@ export function stretch(land: Land, k: number, u: number) {
 }
 
 export function riverAt(land: Land, x: number, z: number): River | null {
-  if (land.plain) return null;
+  if (!land.wild) return null;
   const { x: ux, z: uz } = land.down,
     u = x * ux + z * uz,
     v = x * uz - z * ux,
@@ -65,6 +65,13 @@ export function riverAt(land: Land, x: number, z: number): River | null {
   const s = stretch(land, k, u),
     lean = (middle(land, k, u + 2) - middle(land, k, u - 2)) / 4; // how much it runs across
   return { ...s, d: off / Math.hypot(1, lean), k };
+}
+
+export const BANK = 8; // metres beside a river that nothing is built on or heaped up on
+/** Whether that is on its bank, or less than so far from it. */
+export function byRiver(land: Land, p: P2, room = 0) {
+  const r = riverAt(land, p.x, p.z);
+  return !!r && r.d < r.half + BANK + room;
 }
 
 /** Which way and how fast the water moves. Nothing in a lake, unless a river runs through it. */

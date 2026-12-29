@@ -2,8 +2,12 @@
 // What has to happen is in MUST. All that happens is printed, so a pair that should do something and does not is easy to spot.
 import { open } from './load.mjs';
 const L = await open();
-let bad = 0;
+let bad = 0,
+  block = 0;
+const [part = 0, of = 1] = process.argv.slice(2).map(Number), // a share of it: node tests/mix.mjs 0 3
+  mine = () => block++ % of === part;
 
+const near = (a, b, by = 0.05) => Math.abs(a - b) < by;
 const { shape } = L.Land.prototype;
 /** Flat ground with nobody near. In `river`, a pool 2.5 m deep under x > 40. */
 function empty(wet) {
@@ -53,6 +57,9 @@ const THINGS = {
   person: (w, p) => L.stranger(w, p, undefined, 1),
   guard: L.guard,
   bike: (w, p) => L.vehicle(w, 'bike', p),
+  ...Object.fromEntries(
+    ['drum', 'tarp', 'lifter', 'lamp', 'siren', 'winch', 'wheel'].map(k => [k, (w, p) => L.thing(w, k, p)]),
+  ),
 };
 const MUST = {
   ground: {
@@ -73,6 +80,13 @@ const MUST = {
     rope: ['wet'],
     mop: ['fills'],
     bucket: ['fills'],
+    drum: ['fills', 'floats'],
+    tarp: ['wet', 'floats'],
+    wheel: ['floats'],
+    lifter: ['sinks'],
+    lamp: ['sinks'],
+    siren: ['sinks'],
+    winch: ['sinks'],
     person: ['wet'],
     guard: ['hurt'],
   },
@@ -84,12 +98,15 @@ const MUST = {
     crate: ['burns'],
     beam: ['burns'],
     rope: ['burns'],
+    tarp: ['puts it out'],
+    wheel: ['burns'],
     'full bucket': ['puts it out'],
   },
 };
 
 for (const [place, make] of Object.entries(PLACES)) {
   for (const [name, thing] of Object.entries(THINGS)) {
+    if (!mine()) continue;
     const s = empty(place === 'river'),
       { w } = s,
       at = place === 'river' ? { x: 60, z: 30 } : { x: 30, z: 30 };
@@ -120,6 +137,220 @@ for (const [place, make] of Object.entries(PLACES)) {
       missing.length ? ` (should: ${missing.join(', ')})` : '',
     );
   }
+}
+// The old machine makes little ones of fuel, and of nothing else, however it got in its mouth.
+for (const [name, some] of [
+  ['fuel', 1],
+  ['tank', 1],
+  ['crate', 0],
+]) {
+  if (!mine()) continue;
+  const s = empty(),
+    { w } = s,
+    p = L.mouth(L.maker(w, { x: 30, z: 30 })),
+    e = L.thing(w, name, p);
+  drop(w, e, p.x, p.z);
+  s.step(120 * 18);
+  const n = w.with('agent').filter(o => o.look === 'goblin').length,
+    ok = some ? n > 0 && (name === 'fuel' ? e.dead : near(e.kilos, 110 - 20 * 2.4)) : !n;
+  if (!ok) bad++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} + machine: ${n} little ones`);
+}
+// Fuel that lies at the hole in the back of a vehicle runs in. What does not fit stays, and nothing is lost on the way.
+for (const [kind, name, had, off] of [
+  ['van', 'fuel', 0.1, 0],
+  ['bike', 'fuel', 0.8, 0], // there is only room for half of it
+  ['hauler', 'tank', 0, 0],
+  ['van', 'fuel', 0.1, 3], // too far
+]) {
+  if (!mine()) continue;
+  const s = empty(),
+    { w } = s,
+    v = L.vehicle(w, kind, { x: 30, z: 30 });
+  v.van.fuel = had;
+  s.step(120);
+  const p = L.intake(v),
+    e = L.thing(w, name, p),
+    all = e.kilos + had * 30;
+  drop(w, e, p.x, p.z - off);
+  s.step(240);
+  const left = e.dead ? 0 : e.kilos,
+    ok =
+      near(v.van.fuel * 30 + left, all, 0.2) &&
+      (off ? near(left, all - had * 30) : near(left, Math.max(0, all - 30), 0.2));
+  if (!ok) bad++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} at a ${kind}${off ? ', too far' : ''}: ${left.toFixed(1)} kilos left`);
+}
+// Two that could have it: the older one is served first.
+if (mine()) {
+  const s = empty(),
+    { w } = s,
+    [a, b] = [0, Math.PI].map((yaw, i) => L.vehicle(w, 'bike', { x: 30, z: 30 + i * -2.9 }, yaw));
+  a.van.fuel = b.van.fuel = 0.8;
+  s.step(120);
+  const e = L.fuel(w, { x: 30, z: 28.55 });
+  drop(w, e, 30, 28.55);
+  s.step(240);
+  const ok = near(a.van.fuel, 1) && near(b.van.fuel, 1) && near(e.kilos, 0, 0.2) === e.dead;
+  if (!ok) bad++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} fuel between two bikes: ${a.van.fuel.toFixed(2)} and ${b.van.fuel.toFixed(2)}`);
+}
+const says = (ok, what) => {
+  if (!ok) bad++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
+};
+const at = { x: 30, z: 30 };
+// Fuel that lies on an open drum runs in, and out again into a vehicle. Then it goes off like any other.
+if (mine()) {
+  const s = empty(),
+    { w } = s,
+    d = L.thing(w, 'drum', at),
+    f = L.fuel(w, { x: 33, z: 30 });
+  s.step(120);
+  drop(w, f, 30, 30);
+  f.body.pos.y = 1.3;
+  w.put(f);
+  s.step(240);
+  const had = d.kilos ?? 0,
+    v = L.vehicle(w, 'van', { x: 40, z: 30 });
+  v.van.fuel = 0;
+  s.step(120);
+  const p = L.intake(v);
+  drop(w, d, p.x, p.z - 0.2);
+  s.step(240);
+  says(
+    f.dead && near(had, 12) && near(v.van.fuel * 30, 12, 0.2),
+    `fuel, drum, van: ${had} in, ${(v.van.fuel * 30).toFixed(1)} out`,
+  );
+}
+// A lifter holds up what it is tied to or lies in, and no more than it can.
+for (const [name, high] of [
+  ['slab', true],
+  ['hauler', false],
+]) {
+  if (!mine()) continue;
+  const s = empty(),
+    { w } = s,
+    e = name === 'hauler' ? L.vehicle(w, name, at) : L.thing(w, name, at, 0, 0);
+  s.step(120);
+  const l = L.thing(w, 'lifter', at, 0.3);
+  if (name === 'hauler') L.stow(e, l);
+  else {
+    const r = (s.step(60), L.rope(w, { x: 33, z: 33 }));
+    L.tie(w, r, { id: e.id, p: { x: 0, y: 0.12, z: 0 } });
+    L.tie(w, r, { id: l.id, p: { x: 0, y: -0.1, z: 0 } });
+  }
+  const was = e.body.pos.y;
+  l.gear.on = true;
+  s.step(360);
+  const up = e.body.pos.y - was;
+  says(high ? up > 0.2 : up < 0.3, `${name} and a lifter: ${up.toFixed(2)} m higher`);
+}
+// Two of them in the back of a dead van
+if (mine()) {
+  const s = empty(),
+    { w } = s,
+    v = L.vehicle(w, 'van', at),
+    was = (s.step(120), v.body.pos.y);
+  for (let i = 0; i < 3; i++) {
+    const l = L.thing(w, 'lifter', { x: 35 + i, z: 30 });
+    L.stow(v, l);
+    l.gear.on = true;
+  }
+  s.step(360);
+  says(v.body.pos.y - was > 0.2, `three lifters in a dead van: ${(v.body.pos.y - was).toFixed(2)} m higher`);
+}
+// Cloth comes down slowly, and so does whoever has it.
+for (const name of ['tarp', 'crate']) {
+  if (!mine()) continue;
+  const s = empty(),
+    { w } = s,
+    e = L.thing(w, name, at);
+  e.body.pos.y = 12;
+  w.put(e);
+  let n = 0;
+  while (e.body.pos.y > 1 && n++ < 3000) s.step(1);
+  const who = L.stranger(w, { x: 60, z: 30 }, undefined, 1),
+    i = L.thing(w, name, { x: 60, z: 31 }),
+    life = who.walker.strength;
+  L.take(w, who, i);
+  who.body.pos.y = 12;
+  w.put(who);
+  s.step(400);
+  const hurt = life - who.walker.strength > 0.1 || !!who.dead,
+    slow = n > 200;
+  says(
+    name === 'tarp' ? slow && !hurt : !slow && hurt,
+    `${name}, twelve metres down: ${(n / 120).toFixed(1)} s, ${hurt ? 'hurt' : 'not hurt'}`,
+  );
+}
+// A winch between a tree or a peg and something heavy
+if (mine()) {
+  const s = empty(),
+    { w } = s,
+    v = L.vehicle(w, 'van', at),
+    r = L.thing(w, 'winch', { x: 36, z: 30 });
+  s.step(120);
+  L.tie(w, r, { id: null, p: { x: 30, y: 0.3, z: 42 } });
+  L.tie(w, r, { id: v.id, p: { x: 0, y: 0, z: 2.1 } });
+  r.gear.on = true;
+  s.step(120 * 8);
+  says(v.body.pos.z > 32 && !r.dead, `van on a winch: ${(v.body.pos.z - 30).toFixed(1)} m along`);
+}
+// A lone wheel goes on a hub that is off the ground. With one missing that corner is down, until something holds it up.
+for (const up of [true, false]) {
+  if (!mine()) continue;
+  const s = empty(),
+    { w } = s,
+    v = L.vehicle(w, 'hauler', at);
+  v.van.wheels[2].off = true;
+  if (up) {
+    const l = L.thing(w, 'lifter', { x: 40, z: 30 });
+    v.bed.items[12] = l; // at the back, on that side
+    Object.assign(l.item, { in: v, slot: 12 });
+    l.body.rb.setEnabled(false);
+    l.gear.on = true;
+  }
+  s.step(300);
+  const e = L.thing(w, 'wheel', L.hub(v, 2, 0.3), 0, 0);
+  s.step(120);
+  const on = !v.van.wheels[2].off;
+  says(
+    on === up && !!e.dead === up,
+    `wheel at a hub ${up ? 'with a lifter there' : 'on the ground'}: ${on ? 'on' : 'not on'}`,
+  );
+}
+// Three people who hold that corner have it off the ground, and one does not.
+for (const n of [1, 3]) {
+  if (!mine()) continue;
+  const s = empty(),
+    { w } = s,
+    v = L.vehicle(w, 'hauler', at);
+  v.van.wheels[2].off = true;
+  s.step(300);
+  for (let i = 0; i < n; i++) {
+    const q = L.hub(v, 2, 0.6),
+      e = L.stranger(w, { x: q.x, z: q.z + [0, -0.7, 0.7][i] }, undefined, 1);
+    e.agent = undefined;
+    w.changed();
+    s.step(20);
+    L.grab(e, v);
+  }
+  s.step(300);
+  const up = L.clear(w, v, 2);
+  says(up === n > 1, `${n} at the corner of a hauler: ${up ? 'up' : 'down'}`);
+}
+// It howls until somebody sees to it
+if (mine()) {
+  const s = empty(),
+    { w } = s,
+    e = L.thing(w, 'siren', at),
+    b = L.brute(w, { x: 60, z: 30 }),
+    was = 30;
+  e.gear.on = true;
+  s.step(120 * 8);
+  const d = Math.hypot(b.body.pos.x - 30, b.body.pos.z - 30);
+  says(d < was - 5, `siren and a brute: ${d.toFixed(0)} m off, was ${was}`);
 }
 await L.close();
 console.log(bad ? `${bad} failed` : 'all as it should be');

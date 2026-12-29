@@ -2,6 +2,8 @@
 import { axis, camera, captured, held, hud, pressed, RAPIER, scene, start as launch, takeLook, THREE } from './engine';
 import { hints, learned, used } from './hints';
 import {
+  arrow,
+  berths,
   clean,
   corners,
   cube,
@@ -9,31 +11,53 @@ import {
   frame,
   gauge,
   icon,
+  line,
   pip,
   project,
   rows,
   sky,
+  lying,
   spot,
+  thread,
   towards,
   WEAK,
   word,
 } from './hud';
 import type { Row } from './hud';
-import { clamp, damp } from './math';
-import { ACTIONS, available, blocked, interrupt, reachOf, start, type Offer } from './sim/actions';
+import { clamp, damp, lerp } from './math';
+import { ACTIONS, available, blocked, handy, interrupt, reachOf, start, type Offer } from './sim/actions';
 import { crew } from './sim/bonds';
-import { lacking, party, there, tied } from './sim/jobs';
+import { tied } from './sim/jobs';
 import { inHands, leave, wriggle } from './sim/hands';
-import { aimAt, call, job, lookedAt, point, send } from './sim/orders';
+import { inHand } from './sim/chains';
+import {
+  attend,
+  count,
+  done,
+  fitting,
+  group,
+  hush,
+  listen,
+  listeners,
+  means,
+  mention,
+  point,
+  told as toldTo,
+  unsay,
+} from './sim/talk';
+import { aimAt, call, job, lookedAt, restFor, send } from './sim/orders';
 import { shove } from './sim/harm';
 import { Press } from './sim/press';
-import { RULES } from './sim/rules';
+import { MAKER, RULES } from './sim/rules';
+import { KINDS } from './sim/make';
 import { type Kept, save } from './sim/save';
+import { lab } from './sim/lab';
 import { again, outside, riverside, room } from './sim/scenes';
+import { Trace } from './sim/trace';
 import { Storage } from './storage';
 import { update } from './sim/update';
-import type { ActionId, Aim, Entity } from './sim/parts';
-import { at, flat, speed, type World, heldUp, driver, seat } from './sim/world';
+import type { ActionId, Aim, Entity, Job, Rest } from './sim/parts';
+import { at, cargo, flat, riders, speed, type World, heldUp, driver, seat } from './sim/world';
 import { errand } from './sim/showing';
 import { thoughts } from './labels';
 import { Sounds } from './sound';
@@ -46,12 +70,16 @@ let w: World,
   second: Offer | null = null, // and for holding it
   refused = -9, // when E last had nothing to do
   showing = false,
+  trace: Trace | null = null, // only in the lab
   aim: Aim | null = null,
   next: Entity[] = [], // who would be sent there
+  rest: Rest | null = null, // how what they carry would lie there
+  restAt = 0, // and when that is worked out again
   calling = -1,
   asking = false, // R is held, to see what everyone is after
-  sent: { t: number; aim: Aim } | null = null, // the last tap of G, for as long as it is down
-  told: { t: number; aim: Aim; who: Entity[] } | null = null, // the last order, to show that it was heard
+  talk: { t: number; aim: Aim | null; x: number; y: number; open: boolean } | null = null, // while G is down: where the pointer is, and what a tap is for
+  drawn = 0, // how far the camera is drawn back to talk
+  told: { t: number; aim: Aim | null; who: Entity[] } | null = null, // the last order, to show that it was heard
   message = { text: '', until: 0 };
 const press = new Press();
 const cam = { yaw: Math.PI, pitch: 0.3, dist: 6, arm: 6, at: new THREE.Vector3(), fresh: true };
@@ -73,6 +101,10 @@ function control() {
   const struck = pressed('KeyE');
   if (struck) press.begin(w.t);
   if (w.blackout > 0 || heldUp(me) || seat(me) || s.acting) press.spend();
+  if (w.blackout > 0 || heldUp(me) || !captured()) {
+    talk = null;
+    hush(me);
+  }
   if (w.blackout > 0) return;
   if (heldUp(me)) {
     // on somebody's head
@@ -94,7 +126,7 @@ function control() {
   i.x = a.x * Math.cos(cam.yaw) + a.y * Math.sin(cam.yaw);
   i.z = -a.x * Math.sin(cam.yaw) + a.y * Math.cos(cam.yaw);
   i.face = null;
-  i.careful = held('Mouse2', 'KeyC');
+  i.careful = held('KeyC') || (!talk && held('Mouse2'));
   i.hurry = !i.careful && held('ShiftLeft', 'ShiftRight') ? 1 : 0;
   i.jump = s.state === 'up' && s.air < 0.1 && pressed('Space');
   if (s.acting) {
@@ -103,53 +135,90 @@ function control() {
     if (ACTIONS[t.id].hold && t.t > 0.15 && !held('KeyE')) interrupt(w, me);
     return;
   }
+  if (talk) return press.spend();
   if (pressed('Mouse')) shove(w, me, look);
-  first = available(w, me, look, 'tap')[0] ?? null;
+  first = handy(w, me, look);
   second = available(w, me, look, 'hold')[0] ?? null;
   if (struck && !first && !second) {
     refused = w.t;
     sounds.button('nothing');
   }
   if (w.t > s.gazeUntil) s.gaze = first ? at(first.target).clone() : null;
+  if (first && (ACTIONS[first.id].hold || first.id === second?.id)) second = null; // that begins at once, and goes on for as long as it is held
   const how = press.ask(w.t, held('KeyE'), !!first, second && `${second.id} ${second.target.id}`),
     chosen = how === 'tap' ? first : how === 'hold' ? second : null;
-  if (chosen) start(w, me, chosen.id, chosen.target);
-  const mine = inHands(me);
-  if (mine && pressed('KeyQ')) start(w, me, mine === s.towing ? 'release' : 'putdown', mine);
+  if (chosen) start(w, me, chosen.id, chosen.target, chosen.point);
 }
 
-/** A tap of R calls the one you look straight at, or everybody. G sends as many as it needs where you look, held sends everyone. */
+/** Which way the pointer points, or the middle of the picture. */
+function pointing() {
+  if (!talk) return camera.getWorldDirection(new THREE.Vector3());
+  return new THREE.Vector3((talk.x / innerWidth) * 2 - 1, 1 - (talk.y / innerHeight) * 2, 0.5)
+    .unproject(camera)
+    .sub(scene.position)
+    .sub(camera.position)
+    .normalize();
+}
+
+/** A tap of R calls the one you look straight at, or everybody. A tap of G sends everyone with you where you look.
+ *  Holding it is talking: see talk.ts. */
 function company(me: Entity) {
-  const dir = camera.getWorldDirection(new THREE.Vector3());
   if (pressed('KeyR')) calling = w.t;
   if (calling >= 0 && !held('KeyR')) {
-    if (w.t - calling < RULES.hold) for (const e of call(w, me, lookedAt(w, me, camera.position, dir))) view.nod(e);
+    if (w.t - calling < RULES.hold)
+      for (const e of call(w, me, lookedAt(w, me, camera.position, pointing()))) view.nod(e);
     calling = -1;
   }
   asking = calling >= 0 && w.t - calling >= RULES.hold;
   const ride = seat(me),
     by = driver(ride);
-  if (ride ? by?.agent?.boss !== me : !crew(w, me).length) return; // from the next seat you say where to
-  aim = aimAt(w, me, camera.position, dir);
-  next = !aim ? [] : ride ? [by!] : party(w, me, aim);
-  if (pressed('KeyG') && aim) {
-    if (ride) {
-      send(w, me, by!, aim);
-      told = { t: w.t, aim, who: [by!] };
-      sounds.button('send');
-    } else {
-      sent = { t: w.t, aim };
-      told = { t: w.t, aim, who: point(w, me, aim) };
-      if (told.who.length) used('send');
-      sounds.button(told.who.length ? 'send' : 'nothing');
-    }
+  if (ride ? by?.agent?.boss !== me : !crew(w, me).length) {
+    talk = null;
+    return hush(me);
   }
-  if (!held('KeyG')) sent = null;
-  if (!ride && sent && w.t - sent.t > RULES.hold) {
-    told = { t: w.t, aim: sent.aim, who: [...(told?.who ?? []), ...point(w, me, sent.aim, true)] };
-    if (told.who.length) sounds.button('everyone');
-    sent = null;
+  aim = aimAt(w, me, camera.position, pointing());
+  if (ride) {
+    // from the next seat you say where to
+    next = [by!];
+    if (!pressed('KeyG') || !aim) return;
+    send(w, me, by!, aim);
+    told = { t: w.t, aim, who: next };
+    return sounds.button('send');
   }
+  if (!talk && pressed('KeyG')) talk = { t: w.t, aim, x: innerWidth / 2, y: innerHeight / 2, open: false };
+  if (!talk) {
+    next = group(w, me, null).filter(e => e !== aim?.target);
+    return;
+  }
+  const click = pressed('Mouse');
+  if (!talk.open && (click || w.t - talk.t > RULES.hold)) {
+    talk.open = true;
+    listen(me);
+  }
+  if (talk.open) {
+    if (click) sounds.button(aim && mention(w, me, aim) ? 'send' : 'nothing');
+    if (pressed('Mouse2')) sounds.button(unsay(me) ? 'put' : 'nothing');
+    for (const [code, by] of [
+      ['WheelUp', 1],
+      ['WheelDown', -1],
+    ] as const)
+      if (pressed(code)) {
+        count(w, me, by);
+        used('fewer');
+      }
+    attend(w, me);
+  }
+  if (held('KeyG')) return;
+  if (talk.open) {
+    const who = done(w, me);
+    told = who.length ? { t: w.t, aim: null, who } : null;
+    if (who.length) sounds.button('everyone');
+  } else if (talk.aim) {
+    told = { t: w.t, aim: talk.aim, who: point(w, me, talk.aim) };
+    if (told.who.length) used('send');
+    sounds.button(told.who.length ? 'send' : 'nothing');
+  }
+  talk = null;
 }
 
 const ball = new RAPIER.Ball(0.2),
@@ -157,8 +226,20 @@ const ball = new RAPIER.Ball(0.2),
 function moveCamera(dt: number) {
   const { dx, dy } = takeLook(),
     inside = seat(w.me);
-  cam.yaw -= dx * 0.0024;
-  cam.pitch = clamp(cam.pitch + dy * 0.0022, -0.5, 1.4);
+  let turn = dx,
+    tilt = dy;
+  if (talk) {
+    // The pointer moves, and takes the picture along at the edge of it
+    const x = clamp(talk.x + dx, 20, innerWidth - 20),
+      y = clamp(talk.y + dy, 20, innerHeight - 20);
+    turn = talk.x + dx - x;
+    tilt = talk.y + dy - y;
+    talk.x = x;
+    talk.y = y;
+  }
+  drawn = damp(drawn, talk?.open ? 1 : 0, 8, dt);
+  cam.yaw -= turn * 0.0024;
+  cam.pitch = clamp(cam.pitch + tilt * 0.0022, -0.5, 1.4);
   if (pressed('WheelUp')) cam.dist = Math.max(3, cam.dist * 0.88);
   if (pressed('WheelDown')) cam.dist = Math.min(18, cam.dist * 1.13);
   if (inside && speed(inside) > 3 && Math.abs(dx) < 1) {
@@ -168,7 +249,8 @@ function moveCamera(dt: number) {
   }
   const p = view.at(w.me),
     eye = new THREE.Vector3(p.x, p.y + (inside ? 1.6 : 1), p.z),
-    want = cam.dist * (inside ? 1.7 : 1);
+    pitch = lerp(cam.pitch, Math.max(cam.pitch, 0.55), drawn),
+    want = lerp(cam.dist * (inside ? 1.7 : 1), Math.max(cam.dist * 1.3, 10), drawn);
   if (cam.fresh || cam.at.distanceTo(eye) > 15) {
     cam.at.copy(eye);
     cam.arm = want;
@@ -178,9 +260,9 @@ function moveCamera(dt: number) {
   cam.at.z = damp(cam.at.z, eye.z, 18, dt);
   cam.at.y = damp(cam.at.y, eye.y, 9, dt);
   const back = new THREE.Vector3(
-    Math.sin(cam.yaw) * Math.cos(cam.pitch),
-    Math.sin(cam.pitch),
-    Math.cos(cam.yaw) * Math.cos(cam.pitch),
+    Math.sin(cam.yaw) * Math.cos(pitch),
+    Math.sin(pitch),
+    Math.cos(cam.yaw) * Math.cos(pitch),
   );
   const hits = w.phys.castShape(w.inner(cam.at), noTurn, back, ball, 0, want, true, RAPIER.QueryFilterFlags.ONLY_FIXED),
     room = Math.max(0.8, hits ? hits.time_of_impact : want);
@@ -190,16 +272,77 @@ function moveCamera(dt: number) {
   camera.position.y = Math.max(camera.position.y, w.land.y(x, z) + 0.3, w.land.level(x, z) + 0.25);
   camera.lookAt(cam.at.clone().add(scene.position)); // see centre() in engine.ts
 }
+const HEAVY = 60 * RULES.lift; // what you cannot pick up
 /** What an aim takes up on screen. */
 const outline = ({ target: t, tree, point: p }: Aim) =>
   t ? framed(t) : tree ? frame({ x: p.x, y: w.land.y(p.x, p.z) + 1.2, z: p.z }, { x: 0.35, y: 1.2, z: 0.35 }) : null;
 const framed = (e: Entity) =>
   e.body ? frame(view.at(e), e.body.half, e.body.q) : frame(at(e), { x: 0.4, y: 0.02, z: 0.4 });
 
-/** Why nobody would go, if it is the same for all of them. */
-const WHY = { busy: 'all busy', far: 'too far', out: 'all down', held: 'all held', riding: 'all riding' };
 /** A refusal shakes its head when you try all the same. */
 const shake = (since: number) => (w.t - since < 0.3 ? Math.sin((w.t - since) * 60) * 5 : 0);
+
+/** Where a step is. */
+const stand = ({ target: t, point: p }: Aim) =>
+  t && !t.dead && !t.item?.in ? { ...at(t) } : { x: p.x, y: w.land.y(p.x, p.z), z: p.z };
+
+/** While you talk: who listens, what was said, and what would make sense next. */
+function talking(me: Entity) {
+  const { steps, ring, stay } = me.telling!,
+    who = listeners(w, me),
+    has = inHand({ steps }),
+    how = aim && means(w, me, aim);
+  for (const e of who) {
+    const b = framed(e);
+    if (b) pip({ x: b.x + b.w / 2, y: b.y - 9 }, 1, true);
+  }
+  const path = steps.map(stand);
+  if (how === 'more' && steps.length) path.push(stand(aim!));
+  thread(path, ring);
+
+  // What would make something of what they have
+  const label = (e: Aim) =>
+      steps.length === 1 && !steps[0].kind && how === 'more' ? 'unload it here' : job(w, who[0], e, has),
+    far = (b: { x: number; y: number; w: number; h: number }) =>
+      Math.hypot(b.x + b.w / 2 - talk!.x, b.y + b.h / 2 - talk!.y);
+  if (who.length)
+    fitting(w, me)
+      .flatMap(e => (e === aim?.target ? [] : [{ e, b: framed(e)! }]))
+      .filter(({ b }) => b && b.x > 0 && b.y > 0 && b.x + b.w < innerWidth && b.y + b.h < innerHeight)
+      .sort((p, q) => +!!p.e.agent - +!!q.e.agent || far(p.b) - far(q.b))
+      .filter(({ e }, i, all) => e.agent?.boss !== me || i === all.findIndex(q => q.e.agent?.boss === me)) // one of yours will do
+      .slice(0, 6)
+      .forEach(({ e, b }) => {
+        corners(b);
+        word(label({ target: e, tree: null, point: at(e) }), b.x + b.w / 2, b.y - 8, 'center', 13);
+      });
+
+  if (stay) {
+    const b = outline(steps[0]);
+    if (b) corners(b, true);
+    if (b) rows({ x: b.x + b.w / 2, y: b.y - 6 }, [{ key: 'G', word: 'stay here', who }]);
+  } else if (aim && how) {
+    const b = outline(aim),
+      heavy = has && has.body!.mass > HEAVY && !aim.target && how !== 'ring' ? has : null;
+    if (heavy && w.t > restAt) {
+      restAt = w.t + 0.12; // often enough
+      rest = restFor(w, heavy, aim);
+    }
+    if (b) corners(b, true);
+    else if (heavy && rest) lying(rest, heavy.body!.half, true);
+    else spot(aim.point, (x, z) => w.land.y(x, z), true);
+    const p = b ? { x: b.x + b.w / 2, y: b.y - 6 } : { x: talk!.x, y: talk!.y - 14 };
+    rows(p, [
+      {
+        key: 'left',
+        word:
+          how === 'who' ? 'talk to them' : how === 'stay' ? 'stay here' : how === 'ring' ? 'keep going' : label(aim),
+        down: held('Mouse'),
+      },
+    ]);
+  }
+  arrow(talk!.x, talk!.y, who.length, who[0]);
+}
 
 /** The keys that would do something now, over what they would do it to. */
 function prompts(me: Entity) {
@@ -214,57 +357,35 @@ function prompts(me: Entity) {
     box = named && framed(named);
   if (box) corners(box);
 
-  // There: who goes, and what they would do
-  const fresh = !!told && told.who.length > 0 && w.t - told.t < 0.9,
-    where = sent?.aim ?? (fresh ? told!.aim : aim);
-  const idle = !ride && !sent && !fresh && !next.length && aim && crew(w, me).length ? aim : null;
-  if (idle) {
-    // nobody would go: they are at it already, or cannot
-    const gone = there(w, me, idle),
-      bare = !idle.target && !idle.tree,
-      tried = told && w.t - told.t < 0.9;
-    if (!bare || tried) {
-      const all = crew(w, me).filter(e => e !== idle.target),
-        why = new Set(all.map(e => tied(me, e))),
-        row: Row = gone.length
-          ? { key: 'G', who: gone, word: 'on it' }
-          : { key: 'G', who: all, word: why.size === 1 ? WHY[[...why][0] ?? 'busy'] : 'nobody free', no: true };
-      if (!gone.length && why.has('busy')) row.also = { key: 'R', word: 'call back', down: held('KeyR') };
-      const b = outline(idle),
-        p = b ? { x: b.x + b.w / 2, y: b.y - 6 } : project({ ...idle.point, y: w.land.y(idle.point.x, idle.point.z) });
-      if (b) corners(b);
-      if (idle.target) add(idle.target, row);
-      else if (p && all.length) rows({ x: p.x + (tried && row.no ? shake(told!.t) : 0), y: p.y }, [row]);
-    }
-  }
-  if (where && (sent || fresh || next.length)) {
-    const lit = !!sent || fresh,
-      who = lit ? told!.who : next,
-      bare = !where.target && !where.tree,
+  // There: everyone with you would go
+  const fresh = !!told && w.t - told.t < 0.9,
+    lit = fresh && told!.who.length > 0,
+    where = lit ? told!.aim : aim,
+    who = lit ? told!.who : next;
+  if (where) {
+    const bare = !where.target && !where.tree,
       b = outline(where),
-      all = !ride && crew(w, me).length > 1;
-    if (bare) spot(where.point, (x, z) => w.land.y(x, z), lit);
-    else if (b) corners(b, lit);
-    if (who.length && (!bare || lit || named || !learned('send'))) {
-      const row: Row = {
-        key: 'G',
-        who,
-        word: lit ? '' : job(next[0], where),
-        down: held('KeyG'),
-        ring: sent && !ride ? (w.t - sent.t) / RULES.hold : lit && who.length > 1 && held('KeyG') ? 1 : all ? 0 : null,
-        empty: lit || ride ? 0 : lacking(w, me, where, next),
-      };
-      if (where.target) add(where.target, row);
-      else {
-        const { x, z } = where.point,
-          p = project({ x, y: w.land.y(x, z), z });
-        if (p) rows({ x: p.x, y: (b?.y ?? p.y) - 10 }, [row]);
-      }
+      { x, z } = where.point,
+      p = b ? { x: b.x + b.w / 2, y: b.y - 6 } : project({ x, y: w.land.y(x, z), z });
+    let row: Row | null = null;
+    if (who.length) {
+      if (bare) spot(where.point, (x, z) => w.land.y(x, z), lit);
+      else if (b) corners(b, lit);
+      if (!bare || lit || named || !learned('send'))
+        row = { key: 'G', who, word: lit ? '' : job(w, who[0], where, inHands(who[0])), down: held('KeyG') };
+    } else if (fresh) {
+      const r: Row = { key: 'R', word: 'call back', down: held('KeyR') };
+      row = { key: 'G', word: 'nobody is free', no: true, also: r };
     }
+    if (row && where.target) add(where.target, row);
+    else if (row && p) rows({ x: p.x + (row.no ? shake(told!.t) : 0), y: p.y - (bare ? 10 : 0) }, [row]);
   }
 
-  // Whoever a call would be for alone
-  const one = lookedAt(w, me, camera.position, camera.getWorldDirection(new THREE.Vector3()));
+  // Whoever a call would be for alone, and what they were told, from one thing to the next
+  const one = lookedAt(w, me, camera.position, pointing()),
+    said =
+      (one?.agent?.boss === me && toldTo(one)) || (lit && !where && toldTo(told!.who[0])) || (named && toldTo(named));
+  if (said && said.steps!.length > 1) thread(said.steps!.map(stand), !!said.ring);
   if (one && !asking && one !== named) add(one, { key: 'R', word: 'call', down: held('KeyR') });
 
   // Your hands
@@ -280,7 +401,10 @@ function prompts(me: Entity) {
     });
   }
   const down = held('KeyE');
-  if (first) add(first.target, { key: 'E', word: first.label, down: down && !second });
+  if (first) {
+    const down2 = first.id === 'putdown' || first.id === 'release';
+    add(first.target, { key: 'E', word: down2 && learned('put') ? '' : first.label, down: down && !second });
+  }
   if (second) add(second.target, { key: 'E', word: second.label, down, ring: press.share(w.t) });
 
   if (!ride && !s.acting && s.state === 'up' && !heldUp(me)) nearby(me, add);
@@ -301,6 +425,41 @@ function prompts(me: Entity) {
     rows({ x: b.x + b.w / 2 + shake(tried), y: b.y - 6 }, list);
   }
   if (!ride && !s.acting) usable(me, shownOver);
+  inspect(me);
+}
+
+/** What the thing in front of you has left in it, and room for: fuel, little ones, seats and a load. */
+function inspect(me: Entity) {
+  const ride = seat(me);
+  if (ride) return;
+  const near = w
+    .near(at(me), 8)
+    .filter(e => (e.van || e.maker || e.kilos) && !e.item?.in?.walker)
+    .flatMap(e => {
+      const b = framed(e);
+      if (!b) return [];
+      const x = innerWidth / 2,
+        y = innerHeight / 2;
+      return [{ e, b, d: Math.hypot(Math.max(b.x - x, 0, x - b.x - b.w), Math.max(b.y - y, 0, y - b.y - b.h)) }];
+    })
+    .sort((p, q) => p.d - q.d || flat(at(p.e), at(me)) - flat(at(q.e), at(me)))[0];
+  if (!near || near.d > 90) return;
+  const { e, b } = near,
+    x = Math.min(b.x + b.w + 12, innerWidth - 190),
+    y = clamp(b.y + b.h / 2 - 18, 20, innerHeight - 130);
+  if (e.maker) {
+    const { holds, due } = e.maker;
+    gauge(x, y, 36, (holds - due) / MAKER.holds, '#c9c6a6');
+    return word(String(holds - due), x + 18, y + 24, 'left', 14);
+  }
+  gauge(x, y, 36, e.van ? e.van.fuel : e.kilos! / (e.store ?? KINDS[e.look as 'fuel'].mass), '#d9534a');
+  if (!e.van) return word(`${Math.round(e.kilos!)} kg`, x + 18, y + 24, 'left', 14);
+  berths(x + 22, y, 14, riders(e));
+  berths(x + 22, y + 24, 12, cargo(e).filter(i => i).length ? cargo(e).slice(0, 8) : [null]);
+  // Those with you who would have to walk
+  const left =
+    crew(w, me).filter(o => !seat(o) && flat(at(o), at(e)) < 25).length - riders(e).filter(o => !o).length + 1;
+  if (left > 0) word(`${left} on foot`, x, y + 60, 'left', 13);
 }
 
 const CLOSE = 5, // metres from which things show that they can be used
@@ -324,13 +483,7 @@ function nearby(me: Entity, add: (e: Entity, row: Row) => void) {
     look = { x: -Math.sin(cam.yaw), z: -Math.cos(cam.yaw) },
     ahead = (e: Entity) => ((at(e).x - p.x) * look.x + (at(e).z - p.z) * look.z) / (flat(at(e), p) || 1);
   if (mine) {
-    const q: Row = {
-      key: 'Q',
-      word: learned('put') ? '' : mine === s.towing ? 'let go' : 'put down',
-      down: held('KeyQ'),
-    };
-    if (s.load.length) q.also = { key: 'left', word: learned('throw') ? '' : 'throw', down: held('Mouse') };
-    add(mine, q);
+    if (s.load.length) add(mine, { key: 'left', word: learned('throw') ? '' : 'throw', down: held('Mouse') });
   } else {
     const hit = w
       .near(p, me.body!.half.x + 2)
@@ -405,30 +558,54 @@ function people(me: Entity) {
     }
     x += 8;
   }
+  // Those with you first, then each group with what it is at
   const all = crew(w, me),
-    busy = (e: Entity) => !!e.agent!.order && e.agent!.order.job?.why !== 'habit',
-    matters = (e: Entity) => busy(e) || !!tied(me, e) || e.id === me.walker!.named || weak(e),
-    weak = (e: Entity) => e.walker!.strength < e.walker!.whole * WEAK,
-    many = all.length > 10,
-    seen = many ? all.filter(matters).slice(0, 10) : all,
-    rest = all.length - seen.length;
-  for (const e of seen) {
-    const size = Math.round(clamp(12 + e.body!.half.x * 24, 16, 28)),
-      why = tied(me, e), // cannot be sent: faded, and below them why
-      at_it = busy(e) && (!why || why === 'busy'),
-      top = y + 36 - size - (at_it || why ? 14 : 0);
-    hud.globalAlpha = why ? 0.45 : 1;
-    face(e, x, top, size);
-    hud.globalAlpha = 1;
-    if (why && why !== 'busy') word(why, x + size / 2, y + 40, 'center', 11);
-    if (at_it) icon(errand(e) ?? (e.agent.order!.tree ? 'tree' : e.agent.order!.target), x + size / 2, y + 36);
-    if (e.id === me.walker!.named) corners({ x: x - 7, y: top - 7, w: size + 14, h: size + 14 });
-    x += Math.max(size, 22) + 10;
+    groups = new Map<Job | null, Entity[]>([[null, []]]),
+    listening = me.telling && new Set(listeners(w, me));
+  for (const e of all) {
+    const job = toldTo(e);
+    groups.set(job, [...(groups.get(job) ?? []), e]);
   }
-  if (rest) {
-    const some = all.filter(e => !seen.includes(e)).slice(0, 3);
-    some.forEach((e, i) => cube(e, x + i * 9, y + 16 - i * 3, 18));
-    word(String(rest), x + some.length * 9 + 18, y + 31);
+  for (const [job, list] of groups) {
+    if (!list.length) continue;
+    const from = x,
+      weak = (e: Entity) => e.walker!.strength < e.walker!.whole * WEAK,
+      why = (e: Entity) => {
+        const t = tied(me, e);
+        return t === 'busy' ? null : t;
+      };
+    // Little ones are many: a few of them, and a number
+    const seen =
+      list.length > 6
+        ? list.sort((a, b) => +!!listening?.has(b) - +!!listening?.has(a) || +weak(b) - +weak(a)).slice(0, 4)
+        : list;
+    for (const e of seen) {
+      const size = Math.round(clamp(12 + e.body!.half.x * 24, 16, 28)),
+        top = y + 36 - size - (job || why(e) ? 16 : 0);
+      hud.globalAlpha = why(e) || (listening && !listening.has(e)) ? 0.4 : 1;
+      face(e, x, top, size);
+      hud.globalAlpha = 1;
+      if (why(e) && !job) word(why(e)!, x + size / 2, y + 40, 'center', 11);
+      if (e.id === me.walker!.named) corners({ x: x - 7, y: top - 7, w: size + 14, h: size + 14 });
+      x += size + 9;
+    }
+    if (list.length > seen.length) {
+      const lit = listening ? list.filter(e => listening.has(e)).length : 0;
+      word(
+        lit && lit < list.length ? `${lit} / ${list.length}` : String(list.length),
+        x,
+        y + (job ? 18 : 34),
+        'left',
+        15,
+      );
+      x += lit && lit < list.length ? 46 : 24;
+    }
+    if (job) {
+      const doing = list.map(errand).find(q => q) ?? (job.tree ? 'tree' : job.target);
+      line(from - 2, x - 7, y + 26);
+      icon(doing ?? null, (from + x - 9) / 2, y + 44);
+    }
+    x += 18;
   }
   for (const id of was.keys()) if (!w.entities.has(id)) was.delete(id);
 }
@@ -451,13 +628,18 @@ function around(me: Entity) {
 const ask = new URLSearchParams(location.search),
   seed = Number(ask.get('seed')) || 1,
   indoors = ask.get('scene') === 'room',
-  playing = ask.get('scene') === 'river'; // neither is kept
+  playing = ask.get('scene') === 'river',
+  testing = import.meta.env.DEV && ask.get('scene') === 'lab'; // none of these is kept
 const link = document.getElementById('scene') as HTMLAnchorElement;
 link.href = indoors ? './' : './?scene=room';
 link.textContent = indoors ? 'Go outside' : 'Go to the room';
 const river = document.getElementById('river') as HTMLAnchorElement;
 river.href = playing ? './' : './?scene=river';
 river.textContent = playing ? 'Back to your world' : 'Play by a river';
+const other = document.getElementById('lab') as HTMLAnchorElement; // for looking at how people get on, not part of the game
+other.hidden = !import.meta.env.DEV;
+other.href = `./?scene=lab&seed=${testing ? seed + 1 : 1}`;
+other.textContent = testing ? `Lab ${seed}: the next one` : 'The lab';
 // The country is kept in the browser: every half a minute, and when you look away.
 let storage: Storage | null = null,
   savedAt = 0;
@@ -478,7 +660,7 @@ async function keep() {
 document.addEventListener('visibilitychange', () => document.hidden && void keep());
 addEventListener('pagehide', () => void keep());
 const restart = document.getElementById('again') as HTMLAnchorElement;
-restart.hidden = indoors || playing;
+restart.hidden = indoors || playing || testing;
 restart.onclick = async e => {
   e.preventDefault();
   if (!confirm('Start this world over? Everything you did in it is lost.')) return;
@@ -489,7 +671,7 @@ restart.onclick = async e => {
 launch({
   async init(phys) {
     let kept: Kept | null = null;
-    if (!indoors && !playing)
+    if (!indoors && !playing && !testing)
       try {
         storage = await Storage.open(seed);
         kept = await storage.load();
@@ -501,9 +683,15 @@ launch({
       ? room(phys, RAPIER, seed)
       : playing
         ? riverside(phys, RAPIER, seed)
-        : kept
-          ? again(phys, RAPIER, kept)
-          : outside(phys, RAPIER, seed);
+        : testing
+          ? lab(phys, RAPIER, seed)
+          : kept
+            ? again(phys, RAPIER, kept)
+            : outside(phys, RAPIER, seed);
+    if (testing) {
+      trace = new Trace(w);
+      cam.yaw = w.me.walker!.yaw + Math.PI;
+    }
     savedAt = w.t;
     view = new View(w);
     sounds = new Sounds(w);
@@ -519,10 +707,12 @@ launch({
   update(dt) {
     if (import.meta.env.DEV && pressed('KeyT')) showing = !showing;
     update(w, dt, control);
+    trace?.look();
     if (w.t - savedAt > 30) void keep();
   },
   draw(dt) {
     view.asking = asking;
+    view.one = captured() && !talk ? lookedAt(w, w.me, camera.position, pointing()) : null;
     view.draw(dt);
     moveCamera(dt);
     sounds.draw();
@@ -532,11 +722,12 @@ launch({
       W = innerWidth,
       H = innerHeight;
     clean();
-    if (showing) thoughts(w);
+    if (showing) thoughts(w, trace);
     document.getElementById('start')!.hidden = captured();
     if (captured() && w.blackout <= 0) {
-      if (!seat(me)) dot();
-      prompts(me);
+      if (!seat(me) && !talk?.open) dot();
+      if (talk?.open && me.telling) talking(me);
+      else prompts(me);
       hints(w);
       if (asking) around(me);
     }

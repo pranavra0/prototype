@@ -47,17 +47,25 @@ export class Flames {
       if (Math.random() < dt * 3 * s.size)
         burst({ x: p.x, y: p.y + 0.5 * big, z: p.z }, 1, 2.6, Math.random() < 0.6 ? '#ffab3d' : '#4a4643');
     }
-    const near = on.sort((a, b) => at(a).distanceTo(me) - at(b).distanceTo(me));
+    const near = [...on, ...w.with('gear').filter(e => e.gear.on && e.gear.shines)].sort(
+      (a, b) => at(a).distanceTo(me) - at(b).distanceTo(me),
+    );
     this.lights.forEach((l, i) => {
       const e = near[i];
       if (!e) {
         l.intensity = damp(l.intensity, 0, 8, dt);
         return;
       }
-      const p = where(e);
+      const p = where(e),
+        lamp = !e.stuff!.burning;
+      l.color.set(lamp ? '#eaf4ff' : '#ff9a3c');
       l.position.set(p.x, p.y + 1, p.z);
+      if (lamp) {
+        l.intensity = 34 / (1 + i * 0.35);
+        return;
+      }
       l.intensity =
-        ((30 * Math.min(2.2, e.stuff.size)) / (1 + i * 0.35)) *
+        ((30 * Math.min(2.2, e.stuff!.size)) / (1 + i * 0.35)) *
         (0.86 + Math.sin(w.t * 13 + i) * 0.08 + Math.sin(w.t * 31) * 0.06);
     });
   }

@@ -38,6 +38,7 @@ export function rolling(w: World, dt: number) {
 
 /** What is open and has its rim under water fills, and what soaks up water does. Whoever has it, or nobody. */
 function filling(w: World, e: With<'liquid'>, dt: number) {
+  if (e.kilos) return false; // there is fuel in it
   const l = e.liquid,
     { pos, q, half } = e.body!,
     level = w.land.level(pos.x, pos.z),
@@ -72,8 +73,8 @@ export function spilling(w: World, dt: number) {
     const l = e.liquid,
       b = e.body!,
       under = filling(w, e, dt);
-    b.mass = l.dry + l.amount;
-    if (!e.item?.in) b.rb.setAdditionalMass(l.amount, true);
+    b.mass = l.dry + l.amount + (e.kilos ?? 0);
+    if (!e.item?.in) b.rb.setAdditionalMass(b.mass - l.dry, true);
     if (!e.pail || under) continue;
     const a = tilt(e),
       holds = a > 1.35 ? 0 : clamp(1 - (e.pail.rim * Math.tan(a)) / e.pail.height, 0, 1),

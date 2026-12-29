@@ -1,7 +1,8 @@
 // The world a piece at a time. Near you everything is real. Further off it is only written down, and what nobody has touched
 // is not even that: it is made again from the seed. So what this costs depends on what is near, not on how much there is.
 import { seeded } from '../math';
-import type { Entity, P2 } from './parts';
+import type { Entity, P2, P3 } from './parts';
+import { stand } from './decks';
 import { CHUNK, regionOf } from './land';
 import { RULES } from './rules';
 import { type World, at, flat, seat, riders } from './world';
@@ -10,8 +11,9 @@ import { forEachRec, move, read, type Rec, untouched, write } from './records';
 import { catchUp, file, sinceDawn, unfile } from './life';
 import { light } from './fire';
 import { wood } from './make';
-import { residents } from './residents';
+import { lying, living, standing } from './residents';
 import { shatter } from './harm';
+import { openTowns, townOf } from './towns';
 import { part } from './bonds';
 
 /** What is known about a region nobody is in. */
@@ -33,10 +35,11 @@ export function real(w: World, r: Rec) {
     if (w.seeded(r.id)) w.gone.add(r.id);
     return;
   }
-  if (r.agent || r.mind) r.at = clear(w, r.at);
   const fire = r.plan?.fire;
   delete r.plan;
-  const e = read(w, r);
+  const to = r.agent ? clear(w, r.at) : null,
+    e = read(w, r);
+  if (to && e.walker) settleAt(w, e, to);
   if (w.van?.id === e.id) w.van = e;
   if (fire) campfire(w, e);
 }
@@ -45,24 +48,42 @@ export function real(w: World, r: Rec) {
 function campfire(w: World, e: Entity) {
   const p = e.body!.pos;
   if (w.burning().some(f => flat(at(f), p) < 4)) return;
-  const log = wood(w, { x: p.x + 1.6, z: p.z + 1 });
+  if (townOf(w, e.agent) && !e.agent!.trek) {
+    const own = w.near(p, 9).find(o => o.stuff?.kindling && o.item && !o.item.in && !o.grips?.length); // one of theirs, or none
+    if (own) light(w, own);
+    return;
+  }
+  let at_: P2 | null = null;
+  for (let k = 0; !at_ && k < 12; k++) {
+    const q = { x: p.x + Math.sin(k * 0.52) * 1.9, z: p.z + Math.cos(k * 0.52) * 1.9 },
+      on = stand(w.land, q, p.y);
+    if (on !== null && Math.abs(on - p.y) < 1.6) at_ = { ...q, on };
+  }
+  if (!at_) return;
+  const log = wood(w, at_);
   log.item!.last = e;
   light(w, log);
 }
 
-/** Not inside a wall, in the water or on a cliff. */
-function clear(w: World, [x, y, z]: Rec['at']): Rec['at'] {
-  for (let k = 0; k < 60; k++) {
-    const q = { x: x + Math.sin(k * 2.4) * k * 0.4, z: z + Math.cos(k * 2.4) * k * 0.4 };
-    if (w.land.bare(q) && (w.land.plain || w.land.firm(q))) return [q.x, y, q.z];
-  }
-  return [x, y, z];
+/** Not inside a wall, in the water or on a cliff, and on the floor they were on if it is still there. */
+function clear(w: World, [x, y, z]: Rec['at']): P3 {
+  for (const high of y > w.land.y(x, z) + 1.5 ? [y, undefined] : [undefined])
+    for (let k = 0; k < 60; k++) {
+      const q = { x: x + Math.sin(k * 2.4) * k * 0.4, z: z + Math.cos(k * 2.4) * k * 0.4 },
+        on = stand(w.land, q, high);
+      if (on !== null) return { ...q, y: on };
+    }
+  return { x, y: w.land.y(x, z), z };
 }
+
+const settleAt = (w: World, e: Entity, p: P3) =>
+  move(w, e, { x: p.x, y: p.y + e.body!.half.y + e.walker!.lift + 0.05, z: p.z });
 
 /** Everything written down there, and everything the seed puts there that has not gone elsewhere. */
 function enter(w: World, cx: number, cz: number) {
   const key = cx + ',' + cz,
     n = w.notes.get(key);
+  openTowns(w, cx, cz);
   w.live.add(key);
   for (const r of [...(n?.recs ?? [])]) {
     unfile(w, r);
@@ -77,17 +98,15 @@ function enter(w: World, cx: number, cz: number) {
     if (left?.recs.length) left.water = null;
     else w.notes.delete(key);
   }
-  if (w.land.plain) return;
+  if (!w.land.wild) return;
   const wet = !!n?.water || w.water.from(key).length > 0;
-  const made = seeded(w.land.hash(cx, cz, 900) * 2 ** 32, () => w.sow(cx, cz, () => residents(w, cx, cz, wet)));
-  for (const e of made) {
+  seeded(w.land.hash(cx, cz, 900) * 2 ** 32, () => w.sow(cx, cz, () => lying(w, cx, cz, wet)));
+  standing(w, cx, cz);
+  for (const e of living(w, cx, cz)) {
     if (!e.agent) continue;
-    const r = write(w, e),
-      { x, z } = at(e);
+    const r = write(w, e);
     sinceDawn(w, r);
-    const [X, , Z] = clear(w, r.at);
-    if (flat({ x: X, z: Z }, { x, z }) > 0.5)
-      move(w, e, { x: X, y: w.land.y(X, Z) + e.body!.half.y + e.walker!.lift + 0.05, z: Z });
+    settleAt(w, e, clear(w, r.at));
     e.walker!.strength = Math.min(e.walker!.whole, r.walker!.strength); // what is written down is rounded
     if (r.plan?.fire) campfire(w, e);
   }

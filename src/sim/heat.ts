@@ -11,6 +11,7 @@ import { nearestOn } from './links';
 import { RULES } from './rules';
 import type { Box } from './land';
 import { SOAKED } from './life';
+import { smothered } from './gear';
 
 /** Heat that reaches something d metres away from a fire of this size. */
 export const reach = (size: number) => 1.1 + size * 1.3;
@@ -157,6 +158,7 @@ export const crackle = (s: Stuff) => 4 + s.size * 7;
 function burn(w: World, e: With<'stuff'>, h: number) {
   const s = e.stuff;
   s.left -= h;
+  if (s.size < 1.7 && rnd(0, 1) < h * 1.5 && smothered(w, e)) return putOut(w, e);
   if (rnd(0, 1) < h) w.noise(at(e), crackle(s), null); // it crackles, and that carries
   if (e.walker) {
     hurt(w, e, h * 0.045, null);

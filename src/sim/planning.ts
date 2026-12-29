@@ -87,13 +87,14 @@ export const nearest = (w: World, me: Me, id: ActionId, ok: (e: Entity) => boole
     .sort((p, q) => flat(place(me, p), me.body.pos) - flat(place(me, q), me.body.pos))[0] as Entity | undefined;
 
 export function openFloor(w: World, me: Me, round: P2 = me.body.pos, d = 1.1): P2 {
-  let best = { x: round.x, z: round.z },
+  const on = typeof round.on === 'number' ? round.on : undefined; // the same floor
+  let best: P2 = { x: round.x, z: round.z, on },
     score = -1e9;
   const p = me.body.pos,
     from = flat(p, round) > 0.5 ? Math.atan2(p.x - round.x, p.z - round.z) : me.walker.yaw; // the near side first
   for (let i = 0; i < 12; i++) {
     const a = from + i * 0.55,
-      q = { x: round.x + Math.sin(a) * d, z: round.z + Math.cos(a) * d };
+      q: P2 = { x: round.x + Math.sin(a) * d, z: round.z + Math.cos(a) * d, on };
     let s = Math.min(1, w.nav?.clearance(q) ?? 1) * 3 - i * 0.05 - w.water.at(q) * 2 - (fireNear(w, q, 1.8) ? 6 : 0);
     for (const e of w.near(q, 1.2)) if (e !== me && !e.item?.in) s -= (1.2 - flat(e.body!.pos, q)) * 3;
     if (s > score) {

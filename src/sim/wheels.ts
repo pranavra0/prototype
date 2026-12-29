@@ -40,6 +40,10 @@ export function wheels(w: World, e: With<'van'>, on: boolean, load: number, dt: 
   let down = 0;
   const pushes: [Vector3, P3][] = []; // worked out for all of them before any is given, or they fight each other
   set.forEach((wheel, i) => {
+    if (wheel.off) {
+      wheel.weight = wheel.slip = wheel.spin = 0;
+      return;
+    }
     const [x, y, z] = V.at[i],
       p = local(e, x, y, z),
       long = V.travel + V.radius;

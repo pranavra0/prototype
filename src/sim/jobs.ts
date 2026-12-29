@@ -2,17 +2,16 @@
 // so two never go for the same thing. Everything here only puts jobs on the list. How they are done is in wants.ts.
 import type { Aim, Entity, Job, P2 } from './parts';
 import { type World, at, driver, flat, seat } from './world';
+import { BURNT, COOKED } from './matter';
 import { RULES } from './rules';
 import { crew, trusts } from './bonds';
 import { canLift, inHands } from './hands';
+import { same } from './chains';
 
 const FEED = 25; // seconds of fire left at which it wants feeding
 
 /** Those who are at it now. */
 export const on = (w: World, boss: Entity, job: Job) => crew(w, boss).filter(e => e.agent.order?.job === job);
-
-export const same = (a: Aim, b: Aim) =>
-  a.tree || b.tree ? a.tree === b.tree : a.target || b.target ? a.target === b.target : flat(a.point, b.point) < 1.5;
 
 /** Whether it needs more hands than these. */
 export function short(aim: Aim, hands: Entity[]): boolean {
@@ -44,42 +43,6 @@ export function tied(boss: Entity, e: Entity): 'out' | 'held' | 'riding' | 'far'
   return order && (order.job?.why ?? 'sent') === 'sent' ? 'busy' : null;
 }
 
-/** Those already sent there. */
-export function there(w: World, boss: Entity, aim: Aim): Entity[] {
-  const old = boss.jobs?.find(j => j.why === 'sent' && same(j, aim));
-  return old ? on(w, boss, old) : [];
-}
-
-/** Who would go. Someone called by name first, then the nearest. all: everyone who can hear, whatever they are at. */
-export function party(w: World, boss: Entity, aim: Aim, all = false): Entity[] {
-  const gone = there(w, boss, aim);
-  const free = crew(w, boss).filter(e => {
-    const why = tied(boss, e);
-    return e !== aim.target && (!why || (all && why === 'busy' && !gone.includes(e)));
-  });
-  const { named } = boss.walker!,
-    far = new Map(free.map(e => [e, (able(e, aim) ? (e.id === named ? -1e6 : 0) : 1e6) + flat(at(e), aim.point)]));
-  free.sort((a, b) => far.get(a)! - far.get(b)!);
-  if (all) return free;
-  const go: Entity[] = [];
-  for (const e of free) {
-    if (!short(aim, [...gone, ...go])) break;
-    go.push(e);
-  }
-  return go;
-}
-
-/** How many more it would take once they have gone, if the rest were like whoever asks. */
-export function lacking(w: World, boss: Entity, aim: Aim, go: Entity[]): number {
-  const hands = [...there(w, boss, aim), ...go];
-  let n = 0;
-  while (n < 6 && short(aim, hands)) {
-    hands.push({ ...boss });
-    n++;
-  }
-  return n;
-}
-
 /** Puts something on the list, or finds it there. */
 export function post(boss: Entity, job: Job): Job {
   const list = (boss.jobs ??= []),
@@ -95,7 +58,7 @@ export const close = (boss: Entity, job: Job) => {
 
 /** Whether there is still any point to it. */
 export function stands(w: World, boss: Entity, job: Job): boolean {
-  if (!boss.jobs?.includes(job) || job.target?.dead) return false;
+  if (!boss.jobs?.includes(job) || (job.target?.dead && !job.ring)) return false;
   const away = flat(at(boss), job.target ? at(job.target) : job.point);
   switch (job.what) {
     case 'lift':
@@ -104,9 +67,11 @@ export function stands(w: World, boss: Entity, job: Job): boolean {
       return w.t - job.since < RULES.brawl && away < RULES.astray;
     case 'gather':
       return away < RULES.astray;
-    case 'feed':
     case 'watch':
       return dark(w) && !!campOf(w, boss);
+    case 'feed':
+    case 'cook':
+      return !!campOf(w, boss);
     default:
       return w.t - job.since < 60 || on(w, boss, job).length > 0;
   }
@@ -130,6 +95,8 @@ function suits(w: World, e: Entity, boss: Entity, job: Job): number {
       return +!(job.kind === 'wood' && fears === 'fire');
     case 'feed':
       return fears === 'fire' ? 0 : 0.1 + tidy;
+    case 'cook':
+      return fears === 'fire' ? 0 : 0.2 + e.walker!.temper.work;
     case 'watch': {
       const nerves = care + Math.max(0, shy) * 0.5 + (fears === 'dark' ? 0.5 : 0);
       return nerves > 0.6 ? nerves : 0;
@@ -147,7 +114,8 @@ export function claim(w: World, e: Entity): Job | null {
   if (!boss.jobs?.length) return null;
   boss.jobs = boss.jobs.filter(j => stands(w, boss, j));
   for (const job of boss.jobs) {
-    if (job === now || job.full || job.no.has(e.id) || job.target === e || (now && job.why === 'habit')) continue;
+    if (job === now || job.why === 'sent' || job.no.has(e.id) || job.target === e || (now && job.why === 'habit'))
+      continue;
     const own = suits(w, e, boss, job);
     if (!own) continue;
     if (job.why === 'habit') {
@@ -155,16 +123,20 @@ export function claim(w: World, e: Entity): Job | null {
       if (on(w, boss, job).length || free.some(o => suits(w, o, boss, job) > own)) continue;
       return job;
     }
-    if (job.all || job.what === 'gather' || job.what === 'fight' || short(job, on(w, boss, job))) return job;
+    if (job.what === 'gather' || job.what === 'fight' || short(job, on(w, boss, job))) return job;
   }
   return null;
 }
 
-/** Left to themselves by a fire in the dark: one sees to the fire, one keeps an eye on what is out there. */
+/** Food that is nobody's and lies about there. */
+export const suppers = (w: World, p: P2) =>
+  w.near(p, 9).filter(e => !!e.stuff?.edible && !!e.item && !e.item.in && !e.stuff.burning && e.stuff.done < BURNT);
+
+/** Left to themselves by a fire: one sees to it, one cooks, and in the dark one keeps an eye on what is out there. */
 function habits(w: World, boss: Entity) {
-  const camp = dark(w) && campOf(w, boss);
+  const camp = campOf(w, boss);
   if (!camp) return;
-  const put = (what: 'feed' | 'watch', target: Entity | null, point: P2) =>
+  const put = (what: 'feed' | 'watch' | 'cook', target: Entity | null, point: P2) =>
     post(boss, { why: 'habit', what, target, tree: null, point, since: w.t, no: new Set() });
   const fires = w.burning().filter(f => f.item && !f.item.in && f.stuff.kindling && flat(at(f), camp.p) < 4),
     best = fires.sort((a, b) => b.stuff.left - a.stuff.left)[0];
@@ -173,7 +145,13 @@ function habits(w: World, boss: Entity) {
   if (best && best.stuff.left < FEED && !boss.jobs?.some(j => j.what === 'feed') && !catching(best))
     // a log takes a while
     put('feed', best, { ...camp.p });
-  if (boss.jobs?.some(j => j.what === 'watch')) return;
+  if (best && !boss.jobs?.some(j => j.what === 'cook')) {
+    // one for everybody, and no more than that
+    const all = suppers(w, camp.p),
+      done = all.filter(e => e.stuff!.done > COOKED).length;
+    if (done < all.length && done <= crew(w, boss).length) put('cook', best, { ...camp.p });
+  }
+  if (!dark(w) || boss.jobs?.some(j => j.what === 'watch')) return;
   const p = at(boss),
     d = flat(p, camp.p) || 1; // you have your own side
   put('watch', null, {

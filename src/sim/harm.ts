@@ -148,6 +148,7 @@ export function impacts(w: World) {
           !seat(o) &&
           !o.item?.in &&
           !(t && o === t.by && w.t - t.t < 0.4) &&
+          o.walker.let !== e.id && // they put it down themselves
           Math.hypot(o.body!.pos.x - b.pos.x, o.body!.pos.z - b.pos.z) < o.body!.half.x + b.half.x + 0.3 &&
           Math.abs(o.body!.pos.y - b.pos.y) < o.body!.half.y + b.half.y + 0.4
         ) {

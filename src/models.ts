@@ -13,6 +13,12 @@ const beam = new THREE.SpotLight('#fff3d6', 0, 60, 0.55, 0.5, 1.2);
 let beamOf = 0;
 scene.add(beam, beam.target);
 
+/** What says that this has to do with fuel, on whatever holds it or takes it in: a red plate with a white band. */
+function fuelMark(to: THREE.Object3D, [x, y, z]: [number, number, number], [w, h, d]: [number, number, number]) {
+  part(to, '#d9534a', [x, y, z], [w, h, d]);
+  part(to, '#ffffff', [x, y, z], [w + 0.012, h * 0.24, d + 0.012]);
+}
+
 /** Anything that floats: a box with a cab or without, from its numbers. */
 const floats = (kind: VehicleKind) => (): Model => {
   const root = new THREE.Group(),
@@ -38,6 +44,7 @@ const floats = (kind: VehicleKind) => (): Model => {
     part(box, c, [0, Y + 0.35, Z * 0.62], [0.12, 0.7, 0.12]);
     loose.push(part(box, INK, [0, Y + 0.72, Z * 0.6], [X * 2.4, 0.09, 0.09]));
   }
+  fuelMark(box, [0, -Y * 0.35, -Z - 0.06], [Math.min(0.42, X), Math.min(0.34, Y * 1.3), 0.16]);
   if (sides) for (const x of [-X + 0.03, X - 0.03]) part(box, c, [x, Y + 0.2, back - Z], [0.1, 0.4, back * 2]);
   const rest = loose.map(l => l.position.y);
   let dip = 0,
@@ -50,6 +57,7 @@ const floats = (kind: VehicleKind) => (): Model => {
     hub.position.set(x, y, z);
     hub.add(tyre);
     root.add(hub);
+    part(hub, '#5b6670', [0, 0, 0], [wheels!.width * 0.7, 0.2, 0.2]); // where one goes, if there is none
     const r = wheels!.radius;
     for (let k = 0; k < 4; k++) {
       // four slabs make a round enough wheel, with lugs at the corners
@@ -111,6 +119,7 @@ const floats = (kind: VehicleKind) => (): Model => {
       });
       turning.forEach(({ hub, tyre, y }, i) => {
         const t = v.wheels![i];
+        tyre.visible = !t.off;
         hub.position.y = damp(hub.position.y, y - t.drop, 25, dt);
         hub.rotation.y = t.steer;
         tyre.rotation.x = t.angle;
@@ -134,6 +143,57 @@ const floats = (kind: VehicleKind) => (): Model => {
   };
 };
 
+/** A rope, or a winch with a rope on it. */
+function rope(winch = false): Model {
+  const root = new THREE.Group(),
+    coil = [0, 1, 2].map(i =>
+      winch
+        ? part(
+            root,
+            i % 2 ? '#d0b277' : '#5f7f78',
+            [(i - 1) * 0.2, 0, 0],
+            [i % 2 ? 0.26 : 0.08, i % 2 ? 0.22 : 0.36, i % 2 ? 0.22 : 0.44],
+          )
+        : part(root, i % 2 ? '#b99a5e' : '#d0b277', [0, i * 0.06 - 0.06, 0], [0.4 - i * 0.05, 0.06, 0.4 - i * 0.05]),
+    ),
+    lamp = winch ? part(root, INK, [0, 0.2, 0], [0.09, 0.08, 0.09]) : null,
+    bits = Array.from({ length: 10 }, () => part(root, '#d0b277', [0, 0, 0], [0.05, 0.05, 1]));
+  return {
+    root,
+    tick(e, _dt, w) {
+      const { line, b, long } = e.rope!;
+      coil.forEach(c => (c.visible = !b || winch));
+      if (lamp) lamp.material = mat(e.gear!.on && w.t % 0.5 < 0.25 ? '#ffab3d' : INK);
+      bits.forEach(m => (m.visible = !!line));
+      if (!line) return;
+      // It hangs, the more the looser it is, unless it lies over an edge.
+      const from = line[0],
+        to = line.at(-1)!,
+        edge = line.length > 2 ? line[1] : null,
+        sag = edge ? 0 : Math.min(1.2, Math.sqrt(Math.max(0, long ** 2 - from.distanceToSquared(to))) * 0.35),
+        turn = root.quaternion.clone().invert(),
+        at = (k: number) => {
+          const p = !edge
+            ? from.clone().lerp(to, k)
+            : k < 0.5
+              ? from.clone().lerp(edge, k * 2)
+              : edge.clone().lerp(to, k * 2 - 1);
+          p.y -= sag * 4 * k * (1 - k);
+          return p.sub(root.position).applyQuaternion(turn);
+        };
+      bits.forEach((m, i) => {
+        const p = at(i / bits.length),
+          q = at((i + 1) / bits.length),
+          d = q.clone().sub(p),
+          l = d.length() || 1e-3;
+        m.position.copy(p).lerp(q, 0.5);
+        m.scale.z = l + 0.03;
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.divideScalar(l));
+      });
+    },
+  };
+}
+
 export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
   person: creature,
   guard: creature,
@@ -155,7 +215,7 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
   },
   fuel: () => {
     const root = new THREE.Group();
-    part(root, '#d9534a', [0, -0.03, 0], [0.4, 0.46, 0.26]);
+    fuelMark(root, [0, -0.03, 0], [0.4, 0.46, 0.26]);
     part(root, INK, [0.08, 0.23, 0], [0.12, 0.08, 0.12]);
     return { root };
   },
@@ -176,50 +236,123 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
     for (const y of [-0.31, 0.31]) part(root, '#a37b48', [0, y, 0], [0.68, 0.07, 0.68]);
     return { root };
   },
-  rope: () => {
-    const root = new THREE.Group(),
-      coil = [0, 1, 2].map(i =>
-        part(root, i % 2 ? '#b99a5e' : '#d0b277', [0, i * 0.06 - 0.06, 0], [0.4 - i * 0.05, 0.06, 0.4 - i * 0.05]),
-      ),
-      bits = Array.from({ length: 10 }, () => part(root, '#d0b277', [0, 0, 0], [0.05, 0.05, 1]));
+  rope: () => rope(),
+  winch: () => rope(true),
+  drum: () => {
+    const root = new THREE.Group();
+    for (let k = 0; k < 4; k++) part(root, '#4f7d8c', [0, 0, 0], [0.59, 0.88, 0.25]).rotation.y = (k * Math.PI) / 4;
+    for (const y of [-0.43, 0, 0.43])
+      for (let k = 0; k < 2; k++) part(root, '#3b606c', [0, y, 0], [0.62, 0.05, 0.3]).rotation.y = k * 1.57;
+    part(root, INK, [0, 0.445, 0], [0.38, 0.02, 0.38]);
+    const mark = new THREE.Group(),
+      water = part(root, WATER, [0, 0.46, 0], [0.38, 0.02, 0.38]);
+    fuelMark(mark, [0, 0.1, 0], [0.61, 0.3, 0.61]);
+    root.add(mark);
     return {
       root,
       tick(e) {
-        const { line, b, long } = e.rope!;
-        coil.forEach(c => (c.visible = !b));
-        bits.forEach(m => (m.visible = !!line));
-        if (!line) return;
-        // It hangs, the more the looser it is, unless it lies over an edge.
-        const from = line[0],
-          to = line.at(-1)!,
-          edge = line.length > 2 ? line[1] : null,
-          sag = edge ? 0 : Math.min(1.2, Math.sqrt(Math.max(0, long ** 2 - from.distanceToSquared(to))) * 0.35),
-          turn = root.quaternion.clone().invert(),
-          at = (k: number) => {
-            const p = !edge
-              ? from.clone().lerp(to, k)
-              : k < 0.5
-                ? from.clone().lerp(edge, k * 2)
-                : edge.clone().lerp(to, k * 2 - 1);
-            p.y -= sag * 4 * k * (1 - k);
-            return p.sub(root.position).applyQuaternion(turn);
-          };
-        bits.forEach((m, i) => {
-          const p = at(i / bits.length),
-            q = at((i + 1) / bits.length),
-            d = q.clone().sub(p),
-            l = d.length() || 1e-3;
-          m.position.copy(p).lerp(q, 0.5);
-          m.scale.z = l + 0.03;
-          m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.divideScalar(l));
+        mark.visible = !!e.kilos;
+        water.visible = e.liquid!.amount > 4;
+      },
+    };
+  },
+  tarp: () => {
+    const root = new THREE.Group(),
+      cloth = [-0.82, -0.27, 0.27, 0.82].map((x, i) =>
+        part(root, i % 2 ? '#3f78a8' : '#4a86b8', [x, 0, 0], [0.55, 0.05, 2.2]),
+      );
+    return {
+      root,
+      tick(e, _dt, w) {
+        const by = e.item!.in,
+          full = by?.walker ? !by.walker.grounded && by.walker.air > 0.2 : Math.abs(e.body!.vel.y) > 1,
+          kept = !!by && !full;
+        root.scale.set(kept ? 0.3 : 1, kept ? 6 : 1, kept ? 0.3 : 1); // rolled up under an arm
+        cloth.forEach((c, i) => {
+          c.position.y = full ? (i === 1 || i === 2 ? 0.28 : 0) + Math.sin(w.t * 17 + i) * 0.05 : 0;
+          c.rotation.z = full ? (i < 2 ? 0.4 : -0.4) : 0;
         });
       },
     };
+  },
+  lifter: () => {
+    const root = new THREE.Group();
+    part(root, '#e8e6df', [0, 0.02, 0], [0.72, 0.16, 0.72]);
+    part(root, '#9ea4aa', [0, 0.11, 0], [0.4, 0.05, 0.4]);
+    const pad = part(root, INK, [0, -0.09, 0], [0.56, 0.06, 0.56]);
+    return {
+      root,
+      tick(e, dt, w) {
+        const { on } = e.gear!;
+        pad.material = mat(on ? '#ffab3d' : INK);
+        pad.position.y = -0.09 + (on ? Math.sin(w.t * 40) * 0.012 : 0);
+        if (on && Math.random() < dt * 9) {
+          const p = e.body!.pos;
+          burst({ x: p.x, y: w.land.y(p.x, p.z) + 0.1, z: p.z }, 1, 2.2, '#9ea4aa');
+        }
+      },
+    };
+  },
+  lamp: () => {
+    const root = new THREE.Group();
+    part(root, INK, [0, -0.16, 0], [0.26, 0.08, 0.26]);
+    part(root, INK, [0, 0.16, 0], [0.26, 0.06, 0.26]);
+    const glass: THREE.Mesh<THREE.BufferGeometry, THREE.Material> = part(root, '#c9d3d8', [0, 0, 0], [0.2, 0.26, 0.2]),
+      lit = new THREE.MeshBasicMaterial({ color: '#f4fbff' }),
+      off = glass.material;
+    return { root, tick: e => void (glass.material = e.gear!.on ? lit : off) };
+  },
+  siren: () => {
+    const root = new THREE.Group(),
+      horn = new THREE.Group();
+    root.add(horn);
+    part(root, INK, [0, -0.14, -0.05], [0.3, 0.12, 0.36]);
+    part(horn, '#e3bd37', [0, 0.04, -0.06], [0.18, 0.18, 0.28]);
+    part(horn, '#e3bd37', [0, 0.04, 0.17], [0.38, 0.34, 0.14]);
+    part(horn, INK, [0, 0.04, 0.245], [0.28, 0.24, 0.01]);
+    return {
+      root,
+      tick(e, _dt, w) {
+        const k = e.gear!.on ? Math.abs(Math.sin(w.t * 3.9)) : 0;
+        horn.scale.setScalar(1 + k * 0.18);
+        horn.rotation.z = k ? Math.sin(w.t * 60) * 0.05 : 0;
+      },
+    };
+  },
+  wheel: () => {
+    const root = new THREE.Group();
+    for (let k = 0; k < 4; k++) part(root, INK, [0, 0, 0], [0.42, 1.19, 0.48]).rotation.x = (k * Math.PI) / 4;
+    part(root, '#8fa3b5', [0, 0, 0], [0.46, 0.42, 0.42]);
+    return { root };
   },
   beam: () => {
     const root = new THREE.Group(),
       m = part(root, '#9a7650', [0, 0, 0], [4.6, 0.3, 0.4]);
     return { root, tick: e => void (m.material = mat(e.stuff!.left < e.stuff!.lasts * 0.9 ? '#3a2f28' : '#9a7650')) };
+  },
+  tank: () => {
+    const root = new THREE.Group();
+    fuelMark(root, [0, 0, 0], [1.6, 0.84, 0.84]);
+    for (const x of [-0.5, 0.5]) part(root, INK, [x, 0, 0], [0.12, 0.88, 0.88]);
+    return { root };
+  },
+  maker: () => {
+    const root = new THREE.Group(),
+      box = part(root, '#7d8a8c', [0, 0, 0], [1.8, 2.2, 1.8]);
+    part(root, INK, [0, -0.5, 0.86], [1, 0.9, 0.12]); // its mouth
+    fuelMark(root, [0, 0.14, 0.94], [1.2, 0.26, 0.2]);
+    part(root, '#59646a', [0.5, 1.4, -0.4], [0.35, 0.8, 0.35]);
+    const lamp = part(root, INK, [0, 0.65, 0.92], [0.3, 0.3, 0.06]);
+    return {
+      root,
+      tick(e, _dt, w) {
+        const { due, holds } = e.maker!,
+          shake = due ? Math.sin(w.t * 40) * 0.02 : 0;
+        box.position.x = shake;
+        box.scale.y = 2.2 + (due ? Math.sin(w.t * 14) * 0.05 : 0);
+        lamp.material = mat(due ? '#ffd76a' : holds ? '#9c6b2f' : INK);
+      },
+    };
   },
   slab: () => {
     const root = new THREE.Group();

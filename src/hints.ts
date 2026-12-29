@@ -12,6 +12,7 @@ interface Hint {
   codes: string[];
   word: string;
   long?: boolean; // held, not tapped
+  talk?: boolean; // while you talk to them, and the others only when you do not
   there?: boolean; // shown where it happens instead, see prompts() in main.ts. Here only to know when it is learned
   when(w: World): boolean;
 }
@@ -28,7 +29,7 @@ const HINTS: Hint[] = [
     word: 'burst',
     when: w => driver(seat(w.me)) === w.me && !seat(w.me)!.van!.wheels,
   },
-  { id: 'put', key: 'Q', codes: ['KeyQ'], word: 'put down', there: true, when: w => walking(w) && !!inHands(w.me) },
+  { id: 'put', key: 'E', codes: ['KeyE'], word: 'put down', there: true, when: w => walking(w) && !!inHands(w.me) },
   {
     id: 'throw',
     key: 'left',
@@ -50,7 +51,18 @@ const HINTS: Hint[] = [
     codes: ['KeyR'],
     word: 'look around',
     long: true,
-    when: w => crew(w, w.me).length > 0,
+    when: w => w.near(at(w.me), RULES.heard).some(e => !!e.agent && e !== w.me),
+  },
+  { id: 'talk', key: 'G', codes: ['KeyG'], word: 'talk to them', long: true, when: w => crew(w, w.me).length > 0 },
+  { id: 'this', key: 'left', codes: ['Mouse'], word: 'this, then there', talk: true, when: () => true },
+  { id: 'fewer', key: 'Wheel', codes: [], word: 'how many', talk: true, when: () => true },
+  {
+    id: 'undo',
+    key: 'right',
+    codes: ['Mouse2'],
+    word: 'take back',
+    talk: true,
+    when: w => !!w.me.telling?.steps.length,
   },
   {
     id: 'careful',
@@ -109,7 +121,7 @@ export function hints(w: World) {
   }
   // for a moment longer than it is of use, so that nothing flickers
   for (const hint of HINTS) {
-    if (learned(hint.id) || !hint.when(w)) continue;
+    if (learned(hint.id) || !hint.talk !== !w.me.telling || !hint.when(w)) continue;
     const u = useful.find(u => u.hint === hint);
     if (u) u.until = w.t + 0.3;
     else useful.push({ hint, until: w.t + 0.3 });

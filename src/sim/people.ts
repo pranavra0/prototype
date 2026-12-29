@@ -3,18 +3,24 @@
 import { shove } from './harm';
 import { rnd } from '../math';
 import type { Acting, ActionId, Entity, P2, Wish, With } from './parts';
-import { type World, at, flat, speed, local, loadOf, driver, seat } from './world';
+import { type World, at, flat, footing, speed, local, loadOf, driver, seat } from './world';
+import { byRope } from './climbing';
+import { hub, hubNear } from './hubs';
 import { drop, leave, footloose, inHands, nearestHitch, wriggle } from './hands';
 import { RULES } from './rules';
 import { trusts, warmTo } from './bonds';
 import { grudge } from './grudges';
+import { whither } from './chains';
 import { campFor, send } from './orders';
-import { go } from './steering';
+import { go, mindEdge } from './steering';
+import { march, setDown } from './carrying';
+import { delivered } from './loads';
+import { after, footsteps } from './footsteps';
 import { knot } from './links';
 import { type Me, place, taken } from './planning';
 import { options } from './wants';
 import { habit } from './monsters';
-import { setOff } from './showing';
+import { setOff, telling } from './showing';
 import { driveTo } from './driving';
 import { ACTIONS, doors, reachOf, start, interrupt } from './actions';
 
@@ -80,6 +86,7 @@ function costs(w: World, me: Me, target: Entity | null) {
 }
 
 export function people(w: World, dt: number) {
+  footsteps(w);
   for (const e of w.with('agent')) {
     const me = e as Me,
       A = me.agent,
@@ -119,11 +126,19 @@ export function people(w: World, dt: number) {
       continue;
     }
     if (A.freeze > w.t && s.gaze) {
+      telling(w, me);
+      if (A.turn && w.t > A.turn.t) {
+        const { x, z } = A.turn.to;
+        s.gaze = me.body.pos.clone().set(x, w.land.y(x, z) + 6, z); // that is where they wanted to be
+        s.gazeUntil = A.freeze;
+        A.turn = undefined;
+      }
       i.face = s.gaze;
       continue;
     }
     if (A.task?.target?.dead) A.next = 0;
     else if (A.task) pursue(w, me, A.task);
+    mindEdge(w, me);
   }
 }
 /** As careful as whoever they go along with, unless they were sent off or are getting away from something. */
@@ -164,6 +179,16 @@ function aboard(w: World, me: Me, v: Entity) {
     { boss, order: o } = A,
     drives = driver(v) === me,
     there = o?.target ? at(o.target) : o?.point;
+  if (!boss && A.want?.thing === v.id && driver(v) && !drives && !v.stuff!.burning) {
+    // They go along with it, and look where it has to go. want: see hauling() in wants.ts
+    const { x, z } = A.home,
+      by = driver(v)!;
+    A.want.by = [...new Set([...(A.want.by ?? []), by.id])];
+    me.walker.gaze = me.body.pos.clone().set(x, w.land.y(x, z) + 1, z);
+    me.walker.gazeUntil = w.t + 0.5;
+    if (speed(v) < 0.4 && delivered(w, A.home, v.look)) leave(w, me);
+    return;
+  }
   if (v.stuff!.burning || !boss || (o?.tree && flat(o.point, at(v)) < 9)) {
     leave(w, me);
     return;
@@ -240,14 +265,29 @@ function keepAtIt(me: Me, act: Acting) {
   i.x = (spot.x - p.x) / d;
   i.z = (spot.z - p.z) / d;
 }
+/** Whoever goes after somebody goes to the floor they are on. */
+const floorOfGoal = (w: World, me: Me, task: Wish, p: P2): P2 => {
+  const { boss } = me.agent;
+  return task.key === 'follow' && boss ? { ...p, on: footing(w, boss).on } : p;
+};
+
 function pursue(w: World, me: Me, task: Wish) {
   const { id, target, point } = task;
+  if (task.carry) return bring(w, me, task.carry, point!);
   if (id === 'shove' && target) hitBack(w, me, target);
   else if (id === 'shove' && point) chop(w, me, point);
   else if (id && id !== 'shove' && target) work(w, me, task, id, target);
+  else if (point && byRope(w, me, floorOfGoal(w, me, task, point), to => void go(w, me, to, 0, 0.3))) return;
   else if (point && task.key === 'look' && go(w, me, point, 0.25)) {
     const a = me.walker.yaw + Math.sin(w.t * 1.7) * 1.2; // this way and that
     me.walker.want.face = { x: me.body.pos.x + Math.sin(a), z: me.body.pos.z + Math.cos(a) };
+  } else if (
+    point &&
+    task.key === 'follow' &&
+    me.agent.boss &&
+    after(w, me, me.agent.boss, point, task.run ? 0.5 : 0)
+  ) {
+    // in their footsteps
   } else if (point && task.key === 'watch' && go(w, me, point, 0, 0.5)) {
     const c = campFor(w, me),
       p = me.body.pos,
@@ -261,6 +301,35 @@ function pursue(w: World, me: Me, task: Wish) {
     target
   )
     me.walker.want.face = at(target);
+}
+/** With the others who have hold of it. Whoever sees that it is there has everyone let go. */
+function bring(w: World, me: Me, t: Entity, to: P2) {
+  const job = me.agent.order?.job,
+    said = whither(me.agent.order),
+    theirs = !said && t.grips!.some(e => e.agent?.want?.thing === t.id && flat(e.agent.home, to) < 0.1),
+    fire = theirs || (!said && w.camps.some(c => flat(c.p, to) < 0.1)),
+    size = t.body!.half.x;
+  if (me.walker.towing !== t) return void (me.agent.next = 0);
+  if (
+    !march(
+      w,
+      me,
+      t,
+      to,
+      said?.into
+        ? said.into.maker || (said.into.van && t.kilos)
+          ? 0.9
+          : 1 + size + (said.into.body?.half.x ?? 0)
+        : theirs
+          ? 2.5
+          : 3.5 + size,
+      said?.lay ?? null,
+    )
+  )
+    return;
+  if (!said && !fire) return; // they stay by you with it
+  if (job) job.over = t;
+  setDown(w, t);
 }
 function chop(w: World, me: Me, point: P2) {
   const p = me.body.pos,
@@ -280,6 +349,10 @@ function hitBack(w: World, me: Me, target: Entity) {
     d = flat(p, q);
   if (target === inHands(me)) {
     shove(w, me); // over there with you
+    return;
+  }
+  if (target.walker && target.walker.state !== 'up') {
+    A.next = 0; // that is enough, what now
     return;
   }
   const throwing = s.load.length > 0 && d < 5 && !s.load.at(-1)!.pail;
@@ -308,7 +381,7 @@ function work(w: World, me: Me, task: Wish, id: ActionId, target: Entity) {
     point && target === inHands(me)
       ? flat(p, point) < (id === 'release' ? 0.7 : 1.35)
       : point && id === 'grab'
-        ? flat(p, point) < 0.6 && reachOf(w, me, id, target) < ACTIONS[id].range
+        ? flat(p, point) < (target.item ? 1.3 : 0.6) && reachOf(w, me, id, target) < ACTIONS[id].range
         : reachOf(w, me, id, target) < ACTIONS[id].range * 0.92;
   if (there) {
     i.face = point ?? at(target);
@@ -323,7 +396,9 @@ function work(w: World, me: Me, task: Wish, id: ActionId, target: Entity) {
   }
   // Slow down for wet floor that has been noticed. How much depends on the person.
   const goal = standFor(w, me, id, target, point),
-    mind = s.temper.care * (loadOf(me) > 8 ? 0.6 : 1);
+    far = { x: goal.x, z: goal.z, on: goal.on ?? floorOver(w, target) };
+  if (id !== 'climb' && id !== 'untie' && byRope(w, me, far, to => void go(w, me, to, 0, 0.3))) return;
+  const mind = s.temper.care * (loadOf(me) > 8 ? 0.6 : 1);
   const wet = w.water.at({ x: p.x + i.x, z: p.z + i.z }) > 0.1 || w.water.at(p) > 0.1;
   const hurry = task.run ? 1 : wet ? s.temper.haste * (1 - mind) : flat(p, goal) > 2.5 ? s.temper.haste : 0;
   if (go(w, me, goal, hurry, 0.35, () => costs(w, me, target))) {
@@ -340,6 +415,11 @@ function work(w: World, me: Me, task: Wish, id: ActionId, target: Entity) {
     if (s.towing) start(w, me, 'release', s.towing);
   }
 }
+const floorOver = (w: World, t: Entity) => {
+  const y = at(t).y - (t.body?.half.y ?? 0);
+  return y > w.land.y(at(t).x, at(t).z) + 1.6 ? y : undefined;
+};
+
 /** Where to stand for it: by the handle of a cart, behind a van, otherwise simply there. */
 function standFor(w: World, me: Me, id: ActionId, target: Entity, point: P2 | null): P2 {
   if (id === 'untie') return knot(w, target, me.body.pos)?.at ?? at(target);
@@ -347,7 +427,11 @@ function standFor(w: World, me: Me, id: ActionId, target: Entity, point: P2 | nu
     const h = nearestHitch(me, target);
     return local(target, h.x * 1.35, h.y, h.z * 1.35);
   }
-  if (id === 'load' && target.van) return local(target, 0, 0, -target.body!.half.z - 0.8);
+  const back = id === 'load' ? target : id === 'pickup' ? target.item?.in : null;
+  if (back?.van) return local(back, 0, 0, -back.body!.half.z - 0.8);
+  if (id === 'refuel' && target.van) return local(target, 0, 0, -target.body!.half.z - 0.9);
+  if (id === 'mount') return hub(target, hubNear(target, me.body.pos, true)?.i ?? 0, 0.9);
   if (id === 'enter') return doors(target).sort((a, b) => flat(a, me.body.pos) - flat(b, me.body.pos))[0];
+  if (id === 'grab' && point && flat(me.body.pos, point) < 0.5) return place(me, target); // that is the place: now up to it
   return point ?? place(me, target);
 }

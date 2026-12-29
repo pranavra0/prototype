@@ -4,6 +4,8 @@ import { rnd, clamp } from '../math';
 import type { Entity } from './parts';
 import { type World, at, flat, facing, seat } from './world';
 import { fireNear } from './fire';
+import { RULES } from './rules';
+import { lampAt } from './gear';
 
 const VIEW: Record<string, { r: number; cone: number }> = {
   guard: { r: 22, cone: 0.55 },
@@ -12,13 +14,17 @@ const VIEW: Record<string, { r: number; cone: number }> = {
 };
 
 /** 0 not seen, up to 1 in plain sight. Low, careful people and darkness are harder to see. Firelight and a running van are not. */
-export function sees(w: World, me: Entity, o: Entity) {
+export const sees = (w: World, me: Entity, o: Entity) => look(w, me, o, VIEW[me.mind!.kind]);
+
+/** The same for those who lie in wait. */
+export const notices = (w: World, me: Entity, o: Entity) => look(w, me, o, { r: RULES.ambush, cone: -0.3 }) > 0;
+
+function look(w: World, me: Entity, o: Entity, V: { r: number; cone: number }) {
   if (o.dead) return 0;
   const a = me.body!.pos,
     b = at(o),
-    V = VIEW[me.mind!.kind],
     d = a.distanceTo(b),
-    lit = !!seat(o) || !!fireNear(w, b, 5) || !!o.stuff?.burning;
+    lit = !!seat(o) || !!fireNear(w, b, 5) || lampAt(w, b, 6) || !!o.stuff?.burning;
   const r = V.r * (o.walker?.want.careful && !seat(o) ? 0.45 : 1) * (w.night && !lit ? 0.65 : 1) * (seat(o) ? 1.4 : 1),
     f = facing(me);
   if (d > r || (((b.x - a.x) * f.x + (b.z - a.z) * f.z) / (d || 1) < V.cone && d > 1.6)) return 0;

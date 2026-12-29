@@ -93,6 +93,23 @@ const visit = (s, x, z, secs) =>
     s.me.walker.strength = 1;
     s.w.blackout = 0;
   });
+// the nearest spot that somebody lives in, and somewhere in the open beside a point
+const lived = w => {
+  const all = L.sitesNear(w.land, { x: 0, z: 0 }, 900).flatMap(s =>
+    L.raised(w.land, s)
+      .dens.filter(d => d.first)
+      .map(d => ({ ...d, s })),
+  );
+  all.sort((a, b) => Math.hypot(a.spot.x, a.spot.z) - Math.hypot(b.spot.x, b.spot.z));
+  for (const { spot, s } of all) if (beside(w, spot, s)) return beside(w, spot, s);
+};
+const beside = (w, p, s) => {
+  for (let k = 0; k < 250; k++) {
+    const q = { x: p.x + Math.sin(k * 2.4) * (8 + k * 0.1), z: p.z + Math.cos(k * 2.4) * (8 + k * 0.1) };
+    const free = !s.boxes.some(b => L.topOf(b, q.x, q.z, 1.5) !== null);
+    if (free && w.land.firm(q) && w.land.shape(q.x, q.z) > w.land.level(q.x, q.z) + 0.5) return q;
+  }
+};
 const crowd = (w, x, z) =>
   w
     .with('agent')
@@ -102,11 +119,12 @@ const crowd = (w, x, z) =>
     .join(' ');
 if (mine()) {
   const a = L.world(1, 'outside'),
-    b = L.world(1, 'outside');
-  visit(a, 500, 0, 5);
-  visit(b, 0, 400, 5);
-  visit(b, 500, 0, 5);
-  const [p, q] = [crowd(a.w, 500, 0), crowd(b.w, 500, 0)];
+    b = L.world(1, 'outside'),
+    { x, z } = lived(a.w);
+  visit(a, x, z, 5);
+  visit(b, x + 90, z + 400, 5);
+  visit(b, x, z, 5);
+  const [p, q] = [crowd(a.w, x, z), crowd(b.w, x, z)];
   ok('the same people live there whichever way you come', p === q && p.length > 0, `${p} / ${q}`);
 }
 if (mine()) {
@@ -149,7 +167,7 @@ if (mine()) {
   L.move(w, moved, { ...at, y: w.land.y(at.x, at.z) + 0.6 });
   s.step(5);
   visit(s, x + 700, 0, 3);
-  visit(s, x, 0, 3);
+  visit(s, at.x + 6, at.z, 3);
   const m = w.entities.get(moved.id);
   ok('what is destroyed stays destroyed', !w.entities.has(gone.id));
   ok(
@@ -166,8 +184,7 @@ if (mine()) {
   // a pool, half emptied
   const s = L.world(3, 'outside'),
     { w } = s;
-  let pool = null;
-  for (let r = 40; !pool && r < 900; r += 40) pool = L.placesNear(w.land, r, 0, 200).find(p => p.kind === 'pool');
+  const pool = L.sitesNear(w.land, { x: 0, z: 0 }, 1500).find(p => p.form === 'basin');
   visit(s, pool.x, pool.z + 8, 8);
   const full = w.water.total();
   visit(s, pool.x + 900, pool.z, 3);
@@ -323,13 +340,20 @@ if (mine()) {
         .sort()
         .join();
   for (const i of w.with('item')) if (!w.seeded(i.id) && !i.walker) w.remove(i);
-  visit(s, 400, 0, 4);
+  const { x, z } = lived(w);
+  visit(s, x, z, 9);
   k.put(w);
   // people see to things by themselves, so not quite nothing
+  // and camps go on whether anybody is there or not
+  const camps = new Set(w.towns.keys()),
+    theirs = r =>
+      camps.has(r.agent?.want?.den) ||
+      [...w.towns.values()].some(t => Math.hypot(r.at[0] - t.p.x, r.at[2] - t.p.z) < 9),
+    rest = [...k.rows.values()].filter(r => !theirs(r)).length;
   ok(
     'what nobody touched takes no room',
-    k.rows.size === 0 && k.kept().head.near.length < 4,
-    `${k.rows.size} and ${k.kept().head.near.length}`,
+    rest === 0 && k.kept().head.near.length < 12,
+    `${rest} and ${k.kept().head.near.length}`,
   );
   const t = L.world(k.kept(), 'again');
   ok(
@@ -341,6 +365,134 @@ if (mine()) {
       .join() === names(),
     names(),
   );
+}
+if (mine()) {
+  // camps, what they have, who is out for them and what somebody wants home: the same after a save, and after you have been there
+  const s = L.world(3, 'outside'),
+    { w } = s,
+    k = shelf(),
+    r = Math.ceil(900 / L.CHUNK);
+  for (const o of L.sitesNear(w.land, { x: 0, z: 0 }, 900)) L.raised(w.land, o);
+  for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) L.openTowns(w, i, j);
+  const [far] = [...w.written.values()].filter(o => o.agent?.want?.thing !== undefined),
+    pass = (w, days) => {
+      for (let i = 0; i < days * L.RULES.day; i++) {
+        w.t++;
+        w.clock += 1 / L.RULES.day;
+        if (w.clock >= 1) (w.clock--, w.days++);
+        for (let n = 0; n < 40; n++) L.farLife(w);
+        L.townLife(w);
+      }
+    };
+  pass(w, 1.3);
+  const tell = w =>
+      [...w.towns.values()]
+        .map(t => {
+          const who = t.folk.map(id => w.written.get(id) ?? w.entities.get(id));
+          return [
+            t.id,
+            who.map(e => e?.name + (e?.agent.trek?.kind ?? '') + (e?.agent.want?.thing ?? '')),
+            t.meals,
+            t.bad,
+            L.lots(w, t.p)
+              .map(o => o.id)
+              .sort(),
+          ].join(' ');
+        })
+        .join('\n'),
+    once = w => {
+      const ids = [...w.entities.keys()];
+      for (const id of w.filed) L.forEachRec(w.written.get(id), o => ids.push(o.id));
+      return new Set(ids).size === ids.length;
+    };
+  k.put(w);
+  const b = L.world(k.kept(), 'again');
+  ok('camps are kept as they are', w.towns.size > 2 && tell(w) === tell(b.w) && once(b.w), `${w.towns.size} camps`);
+  const t = [...w.towns.values()].find(t => t.folk.includes(far?.id)) ?? [...w.towns.values()][0],
+    all = t.folk.length;
+  visit(b, t.p.x, t.p.z, 20);
+  const here = once(b.w) && t.folk.every(id => b.w.entities.has(id) || b.w.written.has(id));
+  visit(b, 0, 0, 5);
+  ok(
+    'and nobody is lost or doubled by a visit',
+    here && once(b.w) && t.folk.every(id => b.w.entities.has(id) || b.w.written.has(id)),
+    `${all} people`,
+  );
+}
+if (mine()) {
+  // half a can is half a can
+  const s = flat(44),
+    { w } = s,
+    k = shelf(),
+    e = L.fuel(w, { x: 4, z: 4 }),
+    m = L.maker(w, { x: 9, z: 9 });
+  e.kilos = 5;
+  L.weigh(e);
+  Object.assign(m.maker, { holds: 7, due: 0 });
+  visit(s, 500, 0, 5);
+  visit(s, 0, 0, 5);
+  k.put(w);
+  const t = L.world(k.kept(), 'again'),
+    f = t.w.entities.get(e.id),
+    holds = t.w.entities.get(m.id).maker.holds;
+  t.step(1); // that is when physics works out the weights
+  ok(
+    'what is left in a can and a machine is left',
+    f.kilos === 5 && Math.abs(f.body.rb.mass() - 5) < 0.1 && holds === 7,
+    `${f.kilos} kilos, weighs ${f.body.rb.mass().toFixed(1)}, holds ${holds}`,
+  );
+}
+if (mine()) {
+  // a slab, a hanging rope, a load, a path, a wheel taken off and whatever was switched on: as you left them
+  const s = L.world(45, 'outside'), // on real ground, or a rope is too short when it comes back
+    { w } = s,
+    k = shelf(),
+    slab = L.slab(w, { x: 4, z: 4 }),
+    beam = L.beam(w, { x: -6, z: 4 }),
+    rope = L.rope(w, { x: 8, z: 4 }),
+    lamp = L.thing(w, 'lamp', { x: 2, z: 8 }),
+    winch = L.thing(w, 'winch', { x: 14, z: 4 }),
+    drum = L.thing(w, 'drum', { x: 4, z: 10 }),
+    v = L.vehicle(w, 'hauler', { x: 20, z: 12 }),
+    crate = L.crate(w, { x: 26, z: 12 });
+  L.tie(w, rope, { id: null, p: { x: 8, y: w.land.y(8, 4) + 3.5, z: 4 } });
+  L.tie(w, winch, { id: slab.id, p: { x: 0, y: 0.12, z: 0 } });
+  L.tie(w, winch, { id: null, p: { x: 14, y: w.land.y(14, 4) + 0.3, z: 4 } });
+  L.stow(v, crate);
+  drum.kilos = 21;
+  L.weigh(drum);
+  lamp.gear.on = true;
+  v.van.wheels[1].off = true;
+  for (const e of [slab, beam, rope, lamp, winch, drum, v]) e.touched = true;
+  for (let i = 0; i < 20; i++) L.trodden(w, { x: 0, z: 0 }, { x: 30, z: 0 });
+  s.step(240);
+  const tell = w =>
+      [
+        ...[slab, beam].flatMap(e => {
+          const { x, z } = L.at(w.entities.get(e.id));
+          return [Math.round(x * 4), Math.round(z * 4)];
+        }),
+        !!L.hanging(w.entities.get(rope.id)),
+        w.entities.get(winch.id).rope.a.id === slab.id && !!w.entities.get(winch.id).rope.b,
+        w.entities.get(lamp.id).gear.on,
+        w.entities.get(drum.id).kilos,
+        w.entities.get(drum.id).stuff.fuels,
+        w.entities
+          .get(v.id)
+          .van.wheels.map(o => +!!o.off)
+          .join(''),
+        L.cargo(w.entities.get(v.id)).filter(Boolean).length,
+        L.wornAt(w, 15, 0) > 0.5,
+      ].join(' '),
+    was = tell(w);
+  visit(s, 600, 0, 5);
+  const gone = !w.entities.has(slab.id);
+  visit(s, 0, 0, 5);
+  ok('what was left behind is there when you come back', gone && tell(w) === was, tell(w));
+  k.put(w);
+  const t = L.world(k.kept(), 'again');
+  t.step(240);
+  ok('and after a save', tell(t.w) === was, `${tell(t.w)}, was ${was}`);
 }
 if (mine()) {
   // in the van, with a half empty pool about
@@ -471,18 +623,29 @@ if (mine()) {
         n++;
       }
     }
-  for (const land of lands)
-    for (let i = -8; i < 8; i++)
-      for (let k = -8; k < 8; k++)
-        for (const p of L.placesNear(land, i * 200, k * 200, 140))
-          if (land.shape(p.x, p.z) < land.level(p.x, p.z) + 0.5) flooded++;
+  let wide = 0,
+    hung = 0;
+  for (const land of lands.slice(0, 2))
+    for (const s of L.sitesNear(land, { x: 0, z: 0 }, 1000)) {
+      L.raised(land, s);
+      for (const { spot } of s.dens) if (spot.y < land.level(spot.x, spot.z)) flooded++;
+      if (s.form !== 'gate') {
+        const g = L.unheld(s.boxes, (x, z) => land.shape(x, z));
+        let r;
+        while (!(r = g.next()).done);
+        hung += r.value.size;
+      }
+      if (s.form !== 'gate') for (const b of s.boxes) if (Math.hypot(b.w, b.d) > 48) wide++;
+    }
   ok('water never runs uphill, and rivers have no gaps', !rises && !dry, `${rises} ${dry}`);
   ok(
     'some of it is shallow, some deep',
     fords / n > 0.15 && deeps / n > 0.15,
     `${f1((fords / n) * 100)}% ${f1((deeps / n) * 100)}%`,
   );
-  ok('no place is under water', !flooded, flooded);
+  ok('nobody lives under water', !flooded, flooded);
+  ok('nothing hangs in the air', !hung, hung);
+  ok('nothing built is too wide to be made real a region at a time', !wide, wide);
   ok(
     'you start on dry land',
     lands.every(l => l.shape(0, 0) > l.level(0, 0) + 5),

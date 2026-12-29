@@ -2,12 +2,13 @@
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 
-const parts = 4;
+const parts = 8,
+  shares = 4;
 const jobs = [
   ['types', 'node_modules/typescript/bin/tsc', '--noEmit'],
   ['format', 'node_modules/prettier/bin/prettier.cjs', '--check', '.'],
   ['same twice', 'tests/fingerprint.mjs'],
-  ['things put together', 'tests/mix.mjs'],
+  ...Array.from({ length: shares }, (_, i) => [`things put together ${i + 1}/${shares}`, 'tests/mix.mjs', i, shares]),
   ...Array.from({ length: parts }, (_, i) => [`world ${i + 1}/${parts}`, 'tests/world.mjs', i, parts]),
   ...['room', 'outside'].map(scene => [`chaos ${scene}`, 'tests/chaos.mjs', 1, 0.7, scene]),
 ];

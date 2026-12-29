@@ -2,6 +2,7 @@
 import { Vector3 } from 'three';
 import { rnd } from '../math';
 import type { Entity } from './parts';
+import { aloft } from './carrying';
 import { surface } from './links';
 import { RULES } from './rules';
 import { cargo, flat, local, riders, seat, type World } from './world';
@@ -106,7 +107,7 @@ export function grab(who: Entity, t: Entity) {
   t.touched = true;
   (t.grips ??= []).push(who);
   who.walker!.towing = t;
-  who.walker!.grip = { x: h.x, y: h.y, z: h.z };
+  who.walker!.grip = { x: h.x, y: t.van ? Math.max(-t.body!.half.y, h.y - RULES.stoop) : h.y, z: h.z }; // low, so they can lift
 }
 
 /** Whatever they were holding up comes down on whoever else has hold of it. */
@@ -117,11 +118,12 @@ export function letGo(who: Entity) {
   const lost = s.bears;
   s.towing = null;
   s.bears = 0;
+  s.let = t.id;
   t.grips = t.grips!.filter(e => e !== who);
-  if (lost < 5) return;
+  if (lost < 5 || aloft(t)) return; // the rest can manage
   for (const e of t.grips) {
     const d = flat(t.body!.pos, e.body!.pos) || 1,
-      k = Math.min(0.9, (lost / (e.body!.mass * RULES.lift)) * 0.9);
+      k = Math.min(0.9, (lost / t.grips.length / (e.body!.mass * RULES.lift)) * 0.9); // each a share of it
     e.walker!.lean.x += ((t.body!.pos.x - e.body!.pos.x) / d) * k;
     e.walker!.lean.z += ((t.body!.pos.z - e.body!.pos.z) / d) * k;
   }

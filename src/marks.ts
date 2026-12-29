@@ -3,7 +3,8 @@ import { INK, cube, part } from './blocks';
 import { camera, scene, THREE } from './engine';
 import { MODELS } from './models';
 import type { Entity, P3, What } from './sim/parts';
-import { errand } from './sim/showing';
+import { purpose } from './sim/showing';
+import type { World } from './sim/world';
 
 /** What each looks like, as squares of a grid, bottom row last. */
 const SHAPES = {
@@ -77,7 +78,11 @@ function shape(what: What): THREE.Object3D {
   } else if (what === 'tree') {
     part(g, '#8a6a48', [0, 0.6, 0], [0.4, 1.2, 0.4]);
     part(g, '#7f9a72', [0, 2, 0], [1.7, 1.9, 1.7]);
-  } else if (what.look === 'wet') part(g, '#5fa9d8', [0, 0, 0], [1, 0.12, 0.8]);
+  } else if (what === 'tower') {
+    part(g, '#6f767e', [0, 1, 0], [0.8, 2, 0.8]);
+    part(g, '#9aa1a9', [0.05, 2.6, 0], [0.55, 1.3, 0.55]);
+  } else if (typeof what === 'string') g.add(MODELS[what]({} as Entity).root);
+  else if (what.look === 'wet') part(g, '#5fa9d8', [0, 0, 0], [1, 0.12, 0.8]);
   else {
     const m = MODELS[what.look](what);
     if (what.rope) m.root.children.slice(3).forEach(c => (c.visible = false)); // only the coil
@@ -146,8 +151,13 @@ export class Marks {
     this.up.set(e.id, make(e, what));
   }
   /** asked: those whose errand is to be seen now. */
-  draw(dt: number, at: (e: Entity) => P3, asked: Entity[]) {
-    const now = new Map(asked.flatMap(e => (errand(e) ? [[e.id, { e, what: errand(e)! }] as const] : [])));
+  draw(dt: number, at: (e: Entity) => P3, asked: Entity[], w: World) {
+    const now = new Map(
+      asked.flatMap(e => {
+        const what = purpose(w, e);
+        return what ? [[e.id, { e, what }] as const] : [];
+      }),
+    );
     for (const [id, m] of this.asked)
       if (!now.has(id) || nameOf(now.get(id)!.what) !== m.name) {
         scene.remove(m.g);

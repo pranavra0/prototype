@@ -1,7 +1,9 @@
 // Who likes whom, and who goes along with whom. The other side of grudges.ts.
-import type { Entity } from './parts';
-import type { World } from './world';
+import { rnd } from '../math';
+import type { Entity, P2 } from './parts';
+import { footing, type World } from './world';
 import { RULES } from './rules';
+import { townOf } from './towns';
 
 export const likes = (e: Entity, o: Entity) => e.agent?.bond.get(o.id) ?? 0;
 
@@ -48,8 +50,18 @@ export function part(w: World, e: Entity, why: string) {
   if (!from) return;
   A.boss = A.order = null;
   A.next = 0;
-  A.home = { x: e.body!.pos.x, z: e.body!.pos.z }; // here will do
+  if (!townOf(w, A)) A.home = footing(w, e); // here will do
   w.emit('parted', { who: e, from, why });
+}
+
+/** They stay behind, by a fire. What they want for themselves can wait a while, but it does not go away. */
+export function settle(w: World, e: Entity, by: P2) {
+  const A = e.agent!;
+  part(w, e, 'they stay');
+  if (A.want?.what === 'keep') A.want = null; // they had left that already
+  const { on } = footing(w, e);
+  A.home = { x: by.x, z: by.z, on };
+  if (A.want) A.want.rest = w.t + rnd(...RULES.sojourn);
 }
 
 export const crew = (w: World, boss: Entity) => w.with('agent').filter(e => e.agent.boss === boss);

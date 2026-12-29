@@ -43,7 +43,13 @@ export function carried(w: World) {
         b.q.slerp(dip.q, 0.12);
         return;
       }
-      if ((i.stuff!.burning || i.pail || i.tool) && i === s.load.at(-1) && s.state === 'up') {
+      if (i.sail && !s.grounded && s.air > 0.2) {
+        const p = local(e, 0, h.y + 0.7, 0); // spread out over their head
+        b.pos.lerp(p, 0.3);
+        b.q.slerp(yawQ(s.yaw), 0.3);
+        return;
+      }
+      if ((i.stuff!.burning || i.pail || i.tool || i.gear?.shines) && i === s.load.at(-1) && s.state === 'up') {
         // held at the side: a tool, or a burning log at arm's length
         const torch = i.stuff!.burning && !i.pail,
           goal = local(

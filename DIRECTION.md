@@ -27,7 +27,7 @@ In one line: **walk towards the monolith through a broken machine, meeting whate
 - **A crew is usually 6 to 10, but nothing stops you.** Thirty little ones is a strategy. So is nobody. More of them means more noise, more squabbles and more to keep warm, and that is the only limit.
 - **What someone can do comes from their body**, not from a special power. Small fits through gaps. Heavy hauls and breaks things. A machine ignores the cold and hates water.
 - **Anyone light enough can be picked up and thrown**, by anyone strong enough. Throw a small one over a wall, across a gap or at a problem, and they get on with whatever they land on. Something big can do it to you.
-- **Leading is mostly doing.** They join in with what you do. Two orders cover the rest: call brings them back, and send puts as many as it needs on a thing or a place, where the target decides the job. Sent to bare ground, they stay there. How well it goes depends on who they are.
+- **Leading is mostly doing.** They join in with what you do. Two orders cover the rest. Call brings them back. Send is one sentence, the same as your own hands: **this, then there**. What comes of it is up to the two things. It can go on, and go round, so people can be made into something that runs by itself. You always talk to a group you can see, and whoever is lit goes: nothing is split unless you split it. Sent to bare ground, they stay there. How well it goes depends on who they are.
 - **Good company, with quirks.** At work they get on with it. Trouble comes now and then, mostly round the fire, and always from something that happened.
 
 **The same rules for everyone, you included.** Strength is the only bar there is. Cold, a fall or a beating knocks you out: you wake nearby, your crew scattered. Something extreme kills for good. Then you carry on as one of your crew, or, if you were alone, as someone new in the same world.
@@ -85,7 +85,7 @@ It was making land: getting a world ready for people who never came. That took h
 
 ## Not this
 
-- No meters to babysit, crafting, inventory screens, camp building, repairs or experience points.
+- No meters to babysit, crafting, inventory screens, camp building, durability or experience points. Putting a wheel back on by hand is fine: it is physical.
 - No combat system for now. Shoving, throwing, fire and falling are enough. Danger is mostly avoided, lured, blocked or outrun.
 - No skipping the night. It is part of the game.
 - No shops, no money, nobody handing out tasks.

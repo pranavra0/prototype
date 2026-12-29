@@ -3,10 +3,11 @@
 import { Vector3 } from 'three';
 import { clamp } from '../math';
 import type { Entity, P3, What, Wish } from './parts';
-import { type World, at, flat, seat } from './world';
+import { type World, at, driver, flat, seat } from './world';
 import { RULES } from './rules';
 import { fireNear } from './fire';
 import { SOAKED } from './life';
+import { aloft } from './carrying';
 import type { Me } from './planning';
 
 const angry = (t: Wish) => /^(get|toss|fight|hunt)/.test(t.key),
@@ -20,6 +21,18 @@ const seenAs = (what: What): What =>
 export function errand(e: Entity): What | null {
   const what = (seat(e) ? e.agent?.order?.target : e.agent?.task?.about) ?? null;
   return !what || (typeof what !== 'string' && what.dead) ? null : seenAs(what);
+}
+
+/** The same, or else what they are short of, or have set their heart on. */
+export function purpose(w: World, e: Entity): What | null {
+  const now = errand(e),
+    v = seat(e);
+  if (now) return now;
+  if (v && driver(v) === e && v.van!.fuel < RULES.low) return 'fuel';
+  const want = e.agent?.want;
+  if (!want || e.mind) return null;
+  if (want.thing !== undefined) return w.entities.get(want.thing) ?? null;
+  return want.what === 'reach' || want.what === 'have' ? 'tower' : null;
 }
 
 /** They stand still first, looking at it: the careful longer than the rash. Not in deep water. */
@@ -59,11 +72,26 @@ export function setOff(w: World, me: Me, now: Wish | null) {
   A.after.set(name, w.t + RULES.news);
   if (old) return;
   if (thing && angry(now)) stopDead(w, me, at(thing));
+  if (now.key === 'long' && A.want) {
+    const { p } = A.want;
+    A.tell = w.t;
+    A.freeze = w.t + RULES.tell;
+    me.walker.gaze = new Vector3(p.x, w.land.y(p.x, p.z) + 10, p.z);
+    me.walker.gazeUntil = A.freeze;
+  }
   const to = thing ? at(thing) : (now.point ?? (now.target && at(now.target)));
   if (thing?.walker || !to || flat(to, me.body.pos) > 3) w.emit('wants', { who: me, what });
 }
 
-export type Mood = 'cold' | 'scared' | 'cross' | 'stuck' | 'idle';
+/** Off to somewhere far: they stare at it, hop twice, look round at you if you are there, and go. */
+export function telling(w: World, me: Me) {
+  const k = w.t - me.agent.tell;
+  if (k > RULES.tell) return;
+  for (const hop of [0.5, 0.85]) if (k >= hop && k - 1 / 120 < hop) w.emit('pleased', { who: me });
+  if (k > 1.15 && flat(at(w.me), me.body.pos) < 14) me.walker.gaze = at(w.me).clone();
+}
+
+export type Mood = 'cold' | 'scared' | 'cross' | 'stuck' | 'idle' | 'strain';
 export interface Feeling {
   what: Mood;
   how: number; // 1 is ordinary. It depends on who they are
@@ -78,6 +106,9 @@ export function feeling(w: World, e: Entity): Feeling | null {
     p = at(e),
     { care, haste, shy, work } = s.temper;
   if (s.state !== 'up') return null;
+  // They pull, and it does not come
+  if (s.towing && !s.towing.cart && !aloft(s.towing) && (s.want.x || s.want.z))
+    return { what: 'strain', how: 0.8 + haste * 0.4, at: at(s.towing) };
   const about = t?.about && typeof t.about !== 'string' && !t.about.dead ? t.about : null;
   if (A && t && (t.key === 'keep away' || t.key === 'hang back' || (w.t < A.scared && !angry(t))))
     return { what: 'scared', how: 0.8 + care * 0.4 + Math.max(0, shy) * 0.2, at: about ? at(about) : null };

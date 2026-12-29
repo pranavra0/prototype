@@ -22,14 +22,19 @@ A new property works with every action. A new action can be used by everyone. A 
 
 ## How the world is made
 
-What it was for, and what lives off it, is in [DIRECTION.md](DIRECTION.md#what-it-was-for). This is how the seed gets there. It changes nothing about the order below: each stage adds its own part.
+What it was for, and what lives off it, is in [DIRECTION.md](DIRECTION.md#what-it-was-for). This is how the seed gets there. The lines, the ground and where places stand come in [stage 5](#5-land-and-wants), together with the wants. What runs in them, and who lives off it, comes later.
 
 **Build it whole, then break it.** First a system that would have worked, then its age: snapped, tilted, buried, flooded. The breaks are where things happen, and what broke is what lies about there.
 
 1. **Lines** go on for kilometres and carry one of four things: heat, water, earth or scrap. Pipes, channels, cables. Each is a function of the place, as rivers are. Rivers run across your way, so these mostly run along it.
 2. **Ground** comes in large patches: slabs, giant steps, open snow. Open is a kind of its own, and there is most of it.
 3. **Places** go where the first two give a reason. A pump is where a pipe meets a river.
-4. **Actors** go where there is what they need.
+4. **Trails** join places that are near each other.
+5. **Actors** go where there is what they need.
+
+**The world is the map.** You look up and can tell where to go, and people find their way by the same things you see. No map screen, no markers.
+
+**The shape of the ground never changes while you play.** Structures break, move and open, water rises and falls, and snow lies. That is written down with the region, on top of what the seed says.
 
 **Every actor is a line in one table:** what it needs, what it changes, and what it leaves behind.
 
@@ -91,7 +96,7 @@ In shares of an ordinary person's full strength:
 | Outside, a crew finds its way in a simple form | It will not do for floors, shafts and gaps | The same path finding on a patch of ground around whoever asks | 9 |
 | A place's shape is in `places.ts` and its contents in `residents.ts` | Hard to add many, impossible to combine | One table of pieces, each with its shape, prize and contents | 9 |
 | Food is only what the seed put there, or what a dead monster leaves | Nobody can stay anywhere for long | It grows, where it is warm and wet | 10 |
-| Places are on a grid of their own, one kind drawn at random | Nothing is where it is for a reason | Lines first, then places where they meet or break | 9 |
+| Places are on a grid of their own, one kind drawn at random | Nothing is where it is for a reason | Lines first, then places where they meet or break | 5 |
 | Only heat and wet change on a thing by themselves | Nobody can look after anything, or let it go | More states that drift, with rates that also work far away | 9, 10 |
 | How high water stands comes from the seed alone | Nothing can be drained or flooded | What was pumped is written down with the region | 9 |
 
@@ -155,17 +160,27 @@ In 24 simulated camps of six people, 7 had trouble: over wood and food left lyin
 - **Calling** cancels whatever they were at and brings them back.
 - **Habits** fill the gaps. With nothing to do, the tidy feed the fire and the nervous watch the dark.
 
-Three keys, one for each thing you deal with: your hands, your people, and over there. All are built, but for what holding R shows.
+Three keys, one for each thing you deal with: your hands, your people, and over there. All are built.
 
 | Key | Tap | Hold |
 |---|---|---|
-| **E** hands | reach for what is in front of you | use what is in your hands, or do the other thing to what you face |
+| **E** hands | empty: take what you face. Full: put it to what you face, or down | the other thing: light, eat, open, untie |
 | **R** people | come here: the one you look at, or everyone if you look at nobody | see what everyone with you is after (built). Changes nothing |
-| **G** there | as many go as it needs | everyone goes |
+| **G** there | everyone with you goes | talk: click this, then there |
 
 - **Someone you call by name goes first** (built). They look at you, and the next G is theirs. Otherwise it is the nearest who can manage it.
 - **You have to look straight at someone** to call only them, so that a tap in a crowd calls the crowd (built).
-- **A tap never uses what you hold** (built). Reaching for a log just too far away must not light the one in your hands. Mopping and filling go on for as long as E is held.
+- **A tap never uses up what you hold on its own** (built). Reaching for a log just too far away must not light the one in your hands. Mopping and filling go on for as long as E is held.
+
+**This, then there** (built, `talk.ts` and `chains.ts`). One sentence for you and for them, and what comes of it is up to the two things.
+
+- **Hold G to talk.** The camera draws back and there is a pointer. They stop and look at you, and nobody begins before you let go, so there is no hurry. Click this, then there, and so on. Right click takes back the last. What fits what they have is marked, with one word.
+- **You talk to a group you can see:** everyone with you, or, if you click one of them, those at something already. Whoever is lit goes. The wheel makes it fewer, and that is the only way to split them. No order ever chooses for you.
+- **Together:** one takes it and the rest go along, or all lend a hand if it is heavy. If the one who has it is knocked out, another takes over.
+- **A ring:** click the first thing again, or another like it. Each then goes round by themselves, with any other of its kind, until they are called.
+- **What cannot be done is skipped.** In a ring they wait for more.
+- **In the corner** each group stands apart, over what it is at.
+- **Left out:** patrols, people as the thing to take, and orders that last through being put away.
 
 **Trouble is always caused, never rolled.** At work, only something serious breaks a job. Around the fire, smaller grudges come out. The cause is physical and could have been seen: dropped, soaked, tripped by a beam. Aim for trouble at one camp in four, and now and then on the road.
 
@@ -192,7 +207,24 @@ Stillness, then one clear beat. The body says what kind of thing someone is up t
 
 *Done when* you can tell what each of six people is up to with T off.
 
-### 5. Wants
+### 5. Land and wants
+
+> Being worked on, by [WORLD.md](WORLD.md). It replaces the giant pipe, the pumps, the small places and the trails between them that are described here.
+
+One stage, because each needs the other: a want needs somewhere to go and a way to get there, and a landscape needs a reason to cross it.
+
+#### The land
+
+- **One giant pipe** (built, `pipe.ts`), wide as a street, all the way to the horizon and over every river on the way. It lies level while the land goes up and down, so it is buried in one place and high up in the next. The top is a road, until it is broken: some gaps take a slab, some a beam, and some are too wide for either. What bridges a gap over a river lies beside it.
+- **Ground in large patches** (built): mostly open and nearly flat, with hills, giant steps and a few mountains apart from each other. No mountain stands on the pipe.
+- **Trails** (built, `trails.ts`): a faint worn line, firm, never steep, clear of trees and off the river banks. They go from river to river and up onto the pipe, where it crosses.
+- **Places go where there is a reason** (built, `places.ts`): a pump with a tall stack where the pipe goes over a river, often with a machine that makes little ones. Something big on the highest ground, about one in 900 m. Small places mostly beside the pipe and on river banks, few in the open.
+- **Other lines**, channels and cables, are not there yet. What runs in them is stage 9.
+- **People go from place to place** along trails, and only work out the details up close. A want keeps where it is going, never the way there, so nothing goes wrong when a way is blocked.
+
+In a trial over 340 to 390 m, everyone who followed the trail arrived, 4 walkers and 6 vehicles. Aimed straight at the same places, all 4 walkers did, and 3 of 4 vehicles.
+
+#### The wants
 
 About two in three strangers are after something 150 to 600 m away. The rest only want small things: food, warmth, a good spot.
 
@@ -211,7 +243,26 @@ About two in three strangers are after something 150 to 600 m away. The rest onl
 - **Help them** and they trust you fully, and do things they fear when sent. Each day without getting closer costs trust, until they leave. Within 60 m of it they go anyway.
 - **Strength** changes here as well, so that food and fire are worth wanting. See [Strength](#strength).
 
-*Done when* in twenty minutes you can tell what three strangers are after, and change course for at least one.
+#### Hands
+
+- **Little ones belong to a place, people belong to the journey.** A machine makes little ones, several at once, and they join whoever is there straight away. They are weak and the cold gets them soon, so most are left behind, and further on there is another machine. People are few and met on the way.
+- **A machine wants fuel.** Bringing it some brings out more hands, up to as many as it has in it. What it needs lies over awkward ground.
+- **You say what and where, they work out how.** Send them to a slab, then point at where it goes.
+- **Carrying together:** there is a least number, and more hands go faster. Never slow enough to annoy.
+- A gap matters only when it is in the way of bringing something heavy home. Mending a bridge is not a goal of its own.
+
+#### In this order
+
+What it is all for: a landscape with reasons in it, and people in it who want things. Each slice is played in the lab before the next, and none is polished past that.
+
+1. One trip in the lab (built): **reach** a landmark on foot, over a river with a broken bridge.
+2. Hands: a machine, carrying together, and laying something over a gap. One step on the way to 5, not a stage of its own.
+3. Land with a reason (built): large forms, one giant pipe with breaks in it, trails that follow from those, far fewer towers.
+4. Trips in the open world: wants that last through nights, being put away and saving, and can be read from outside.
+5. Bring it home: **own**, by carrying, dragging, towing, driving or getting help, in no fixed order. Some are met on the way, already hauling.
+6. **Find**, **hoard** and **get even**, then strength.
+
+*Done when* in twenty minutes you can tell what three strangers are after, and change course for at least one, and you can say why a place stands where it does.
 
 ### 6. Sound (built)
 
@@ -224,7 +275,9 @@ Left over: the takes were picked by measuring them, so someone still has to list
 
 *Done when* you can tell a crate from a slab landing with your eyes shut.
 
-### 7. Things
+### 7. Toys
+
+> Being built with [JOURNEY.md](JOURNEY.md), together with climbing a rope and putting wheels on.
 
 A thing only gets in if it was left over from the buildings or machines, strangers can use it too, and it touches at least three rules.
 
@@ -239,7 +292,9 @@ A thing only gets in if it was left over from the buildings or machines, strange
 
 Only the tarpaulin (drag in the air) and the winch need new physics.
 
-*Done when* each has been used in a way that is not in the table.
+*Done when* each has been used in a way that is not in the table 
+
+ - In the default world, not in a scene of their own.
 
 ### 8. Weather
 
@@ -248,6 +303,7 @@ The world is very cold, and warmth is what everyone gathers round. Snow is ordin
 - **Snow** lies, and gets deeper. It slows whoever wades through it, hides small things, and holds tracks that anyone can follow. Heat melts it, and then everything is wet.
 - **Rain** wets everything under it, puts out fires, fills whatever holds water, raises rivers and makes the ground slippery.
 - **Both make cold colder and seeing harder.** A roof keeps them off, for you as for a fire. So everyone wants the same roof.
+- **Shelter** comes with it: under a roof the night takes less out of you, so where you camp matters.
 - **You see it coming** across the land, in time to do something about it.
 - It comes from the seed and the hour alone, so it costs nothing where nobody is.
 
@@ -266,13 +322,15 @@ What makes one worth going to is **something still running in it**. Nobody knows
 | **pump** | takes water from one place to another | a drained hall, a flooded one, a river too low to float on, a wreck laid bare |
 | **crane** | picks up the heaviest loose thing in reach, and stacks it | a heap to climb, a van out of a ditch, your van on the heap, with you in it |
 
-Where they stand comes from [how the world is made](#how-the-world-is-made): the lines, the ground, and what broke. The first states that drift come here too, with one actor to try them on: rust, and the robot that cleans it off.
+Where they stand is there since [stage 5](#5-land-and-wants): the lines, and where they broke. This stage makes them run. The first states that drift come here too, with one actor to try them on: rust, and the robot that cleans it off.
 
 In this order, the easiest first. The pipe needs only heat, which is there. The lift needs floors that move, the pump needs water that can change its level, and the crane is a rope and an arm.
 
 *Done when* you keep leaving your route because of something you saw, each has been used in a way that is not in the table, and a cleaner set down by a rusty pipe has it clean without anything else being told.
 
 ### 10. Villages
+
+> The start of it is in [JOURNEY.md](JOURNEY.md): settlements, what camps make and lack, and people carrying goods between them.
 
 People who stay. Ten to twenty of them, where something still runs that keeps them warm. That is why there is a village there and not somewhere else.
 
@@ -350,7 +408,7 @@ When someone finds a way round a challenge, ask one thing: does it follow from t
 
 - **Mix test:** every action on every kind of thing, in short random runs. Nothing breaks, and it prints pairs that do nothing. Those are gaps to fill or accept.
 - **Story test:** run a few days without a player. Count chains where one rule set off another, and time spent idle. From stage 3, also how many camps have trouble, and why. In five runs of today's camp, people spent 63 to 97% of the day just wandering.
-- **World test**, from stage 9, over many seeds. From high ground there are two or three things to see, one of them moving or with smoke. There is always a way round. Most of it is empty.
+- **World test**, from stage 5, over many seeds. From high ground there are two or three things to see, one of them moving or with smoke. There is always a way round. Most of it is empty.
 - **Ecology test**, from stage 9. Put each actor by itself beside each state, and let it run. It settles, and into the same as the seed says it should. Everything an actor needs is made by something, and everything that piles up is taken away by something.
 - **Playing it:** after each stage, about twenty minutes. If there is nothing to tell a friend, fix that before the next stage.
 

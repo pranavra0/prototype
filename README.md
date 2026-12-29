@@ -20,11 +20,11 @@ npm run dev
 | Shift | run | |
 | Right mouse / C | careful. Over water, dips the bucket you hold | |
 | Left mouse | throw or shove. Works on anyone you can lift | |
-| E | take, load, get in, take hold of what is too heavy | get out |
-| Hold E | use what you hold or face: light, eat, give, fill, throw water, tie and untie rope | |
+| E | take, load, get in, take hold of what is too heavy, climb a rope that hangs, put a wheel on | get out |
+| Hold E | use what you hold or face: light, eat, give, fill, throw water, tie and untie rope, switch on and off, pull a wheel off | |
 | Q | put down, let go | |
 | R | call the one you look straight at, or everyone near if you look at nobody | |
-| Hold R | see what everyone with you is after, the time of day and where your vehicle is. Nothing over their head: they are free | the same |
+| Hold R | see what everyone near is after, the time of day and where your vehicle is. Nothing over their head: they are free | the same |
 | G | send as many as it needs where you look: the one you just called first, then the nearest. Hold: everyone | tell whoever drives where to go |
 | T | show thoughts, in development only | the same |
 

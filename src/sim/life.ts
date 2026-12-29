@@ -9,6 +9,9 @@ import { flat, type World } from './world';
 import { forEachRec, type Rec } from './records';
 import { KINDS } from './make';
 import { real } from './regions';
+import { onwards } from './residents';
+import { arrived, townOf } from './towns';
+import { trodden } from './worn';
 
 export interface Plan {
   say: string;
@@ -103,7 +106,7 @@ export function farLife(w: World) {
       if (w.written.get(r.id) !== r || !unfile(w, r)) continue; // real by now, or gone
       live(w, r, w.t);
       if (w.live.has(keyOf(whereAt(r, w.t)))) {
-        r.agent.home = { ...r.plan!.to };
+        if (!townOf(w, r.agent) && !r.agent.trek) r.agent.home = { ...r.plan!.to };
         real(w, r);
       } else {
         file(w, r);
@@ -118,7 +121,9 @@ export function farLife(w: World) {
 function whereAt(r: Alive, t: number): P2 {
   const { from, to, start } = r.plan!,
     k = Math.min(1, ((t - start) * r.walker.walk * STROLL) / (flat(from, to) || 1));
-  return { x: from.x + (to.x - from.x) * k, z: from.z + (to.z - from.z) * k };
+  const p: P2 = { x: from.x + (to.x - from.x) * k, z: from.z + (to.z - from.z) * k };
+  if (k === 1 || Math.abs((from.on ?? -99) - (to.on ?? 99)) < 1) p.on = to.on;
+  return p;
 }
 
 /** When they come near you, if that is where they are going. */
@@ -144,8 +149,21 @@ export function live(w: World, r: Alive, now: number) {
   }
 }
 
+/** They think again, from where they are now. */
+export function replan(w: World, r: Rec, change: () => void) {
+  if (!alive(r) || !unfile(w, r)) return;
+  live(w, r, w.t);
+  const q = whereAt(r, w.t);
+  weather(r.walker, w.t - r.t, false, nightAt(w, w.t));
+  r.t = w.t;
+  r.at = [q.x, q.on ?? 0, q.z];
+  delete (r as Rec).plan;
+  change();
+  file(w, r);
+}
+
 /** Back on paper, or into the world if it has ended up near you. */
-const put = (w: World, r: Rec) => (w.live.has(keyOf(spotOf(r))) ? real(w, r) : file(w, r));
+export const put = (w: World, r: Rec) => (w.live.has(keyOf(spotOf(r))) ? real(w, r) : file(w, r));
 
 function done(w: World, r: Alive) {
   const p = r.plan!,
@@ -158,13 +176,22 @@ function done(w: World, r: Alive) {
   for (const m of r.walker.mood) m[1] = Math.max(0, m[1] - secs * RULES.forgive);
   r.walker.mood = r.walker.mood.filter(m => m[1] > 0);
   r.t = p.until;
-  r.at = [p.to.x, 0, p.to.z]; // the ground is found when it is needed
-  const load = r.load;
+  r.at = [p.to.x, p.to.on ?? 0, p.to.z]; // the ground is found when it is needed
+  const load = r.load,
+    { trek } = r.agent;
+  if (trek) {
+    // still under way with it, or there
+    if (p.say === 'trek') trodden(w, p.from, p.to);
+    if (p.say !== 'trek' || w.live.has(keyOf(p.to))) return;
+    if (trek.via.length && flat(p.to, trek.via[0]) < 1) trek.via.shift();
+    else if (flat(p.to, trek.to) < 1) arrived(w, r);
+    return;
+  }
   if (load) {
     // what they carried is put down there
     delete r.load;
     for (const i of load) {
-      i.at = [p.to.x + rnd(-1, 1), 0, p.to.z + rnd(-1, 1)];
+      i.at = [p.to.x + rnd(-1, 1), p.to.on === undefined ? 0 : p.to.on + 0.4, p.to.z + rnd(-1, 1)];
       put(w, i);
     }
   }
@@ -175,7 +202,8 @@ function done(w: World, r: Alive) {
   if (p.say === 'eat') r.walker.strength = Math.min(r.walker.whole, r.walker.strength + 0.25);
   else {
     t.touched = true;
-    t.at = [r.agent.home.x + rnd(-2.6, 2.6), 0, r.agent.home.z + rnd(-2.6, 2.6)];
+    const { home } = r.agent;
+    t.at = [home.x + rnd(-2, 2), home.on === undefined ? 0 : home.on + 0.4, home.z + rnd(-2, 2)];
     put(w, t);
   }
 }
@@ -185,8 +213,11 @@ function plan(w: World, r: Alive) {
   const t = r.t,
     { walker: s, agent: a } = r,
     { work, grab, haste } = s.temper,
-    here = spotOf(r),
-    met = !w.seeded(r.id) || !!r.touched || a.bond.length > 0;
+    here: P2 = { ...spotOf(r), on: near(a.home, r) ? a.home.on : undefined },
+    town = townOf(w, a),
+    met = !town && (!w.seeded(r.id) || !!r.touched || a.bond.length > 0),
+    after = a.want?.thing !== undefined ? a.want.p : null, // something too heavy for them, that they stay about
+    base: P2 = a.trek ? here : (after ?? a.home); // where they sleep
   seeded(w.land.hash(r.id, Math.round(t * 10), 910) * 2 ** 32, () => {
     const night = nightAt(w, t),
       about = scatter; // the ground is looked at once someone is there to see it: clear() in regions.ts
@@ -197,7 +228,7 @@ function plan(w: World, r: Alive) {
       score = value;
       best = { say, to, secs, more };
     };
-    want('look around', 0.15, () => about(a.home, 12), rnd(15, 50));
+    want('look around', 0.15, () => about(base, after ? 5 : 12), rnd(15, 50));
     const light = (o: Rec) => (KINDS[o.look as 'wood']?.mass ?? 1e9) <= 60 * (r.size ?? 0.77) ** 3 * RULES.lift;
     const useful = (ok: (r: Rec) => boolean) =>
       w.notes
@@ -213,18 +244,33 @@ function plan(w: World, r: Alive) {
     if (night && s.chill) {
       const secs = Math.max(5, (RULES.dawn - clockAt(w, t)) * RULES.day),
         log = a.fears === 'fire' ? undefined : useful(o => !!MATTER[o.look]?.kindling),
-        fire = a.fears !== 'fire' && (!!log || rnd(0, 1) < work * 0.8); // or they knocked down a tree
-      want('camp', 0.55 + (1 - strength), () => about(a.home, 3), secs, { fire });
-    } else {
+        fire = a.fears !== 'fire' && (town && !a.trek ? town.lit : !!log || rnd(0, 1) < work * 0.8); // or they knocked down a tree
+      want('camp', 0.55 + (1 - strength), () => about(base, 3), secs, { fire });
+    } else if (!after) {
       const thing = useful(o => MATTER[o.look] !== undefined && o.look !== 'mop' && flat(spotOf(o), a.home) > 5);
       if (thing) want('gather', 0.42 * work + grab * 0.8, () => spotOf(thing), rnd(5, 20), { thing: thing.id });
-      else if (rnd(0, 1) < 0.5) want('gather', 0.42 * work + grab * 0.8, () => about(a.home, 30), rnd(5, 20));
+      else if (rnd(0, 1) < 0.5)
+        want('gather', 0.42 * work + grab * 0.8, () => about(a.home, a.home.on === undefined ? 30 : 8), rnd(5, 20));
       // Nothing keeps them. Those you have never met stay near home, so that they are there when you come.
       if (met && !r.mind && rnd(0, 1) < haste * RULES.restless)
         want('move on', 1, () => firm(w, here, 150), rnd(20, 60));
     }
+    if (a.trek && !night) {
+      const next = a.trek.via[0] ?? a.trek.to;
+      want('trek', 2, () => stretch(here, next), a.trek.via.length ? 1 : rnd(5, 15));
+    }
+    // Off to somewhere, a stretch at a time, so that they pass by whoever is on the way
+    const far = a.want;
+    if (far && (far.what === 'reach' || far.what === 'have') && t > far.rest && !night)
+      want('get there', 0.9, () => stretch(here, far.p), 1);
     const to = best.to();
-    if (best.say === 'move on') a.home = { ...to };
+    if (best.say === 'move on' || best.say === 'get there') a.home = { ...to };
+    if (best.say === 'get there' && to === far!.p) {
+      const next = far!.roams ? onwards(w, to, rnd(0, 1)) : null;
+      if (far!.what === 'have') a.want = { ...far!, what: s.temper.grab > 0.5 ? 'bring' : 'keep' };
+      else if (next) a.want = { ...next, since: t, rest: t + rnd(...RULES.sojourn) + 60 };
+      else delete a.want;
+    }
     r.plan = {
       say: best.say,
       from: here,
@@ -236,8 +282,18 @@ function plan(w: World, r: Alive) {
   });
 }
 
-/** Anywhere within reach. */
+/** As far as they get in one go. */
+function stretch(from: P2, to: P2): P2 {
+  const d = flat(from, to);
+  return d < 120 ? to : { x: from.x + ((to.x - from.x) * 100) / d, z: from.z + ((to.z - from.z) * 100) / d };
+}
+
+/** Up where they live, and not under it. */
+const near = (home: P2, r: Rec) => home.on !== undefined && Math.abs(r.at[1] - home.on) < 2.5;
+
+/** Anywhere within reach. Up on something, only close by. */
 function scatter(p: P2, far: number): P2 {
+  if (p.on !== undefined && far < 20) return { ...scatter({ x: p.x, z: p.z }, Math.min(far, 4)), on: p.on };
   const a = rnd(0, 6.283),
     d = far * Math.sqrt(rnd(0.05, 1));
   return { x: Math.round((p.x + Math.sin(a) * d) * 100) / 100, z: Math.round((p.z + Math.cos(a) * d) * 100) / 100 };
@@ -276,7 +332,7 @@ export function catchUp(w: World, r: Rec): boolean {
       q = whereAt(r, w.t),
       there = flat(q, p.to) < 0.1;
     weather(r.walker, w.t - r.t, !!p.fire && there, nightAt(w, w.t), 0, r.inside !== undefined);
-    r.at = [q.x, 0, q.z];
+    r.at = [q.x, q.on ?? 0, q.z];
     if (!there) delete p.fire;
   }
   r.t = w.t;

@@ -3,13 +3,20 @@
 import { BURNT, COOKED } from './matter';
 import { Vector3, Quaternion } from 'three';
 import type { P2, ActionId, Acting, Entity } from './parts';
-import { type World, at, flat, yawQ, leanQ, local, tilt, seat, cargo, carriedBy, riders } from './world';
+import { type World, at, flat, yawQ, leanQ, local, tilt, seat, cargo, carriedBy, driver, riders } from './world';
+import { floorAt } from './decks';
 import { light } from './fire';
 import { canLift, inHands, take, drop, sit, stow, nearestHitch, grab, letGo } from './hands';
 import { knot, loosen, peg, surface, tie } from './links';
 import { trusts, warmTo } from './bonds';
 import { grudge } from './grudges';
 import { open } from './harm';
+import { mouth } from './maker';
+import { intake, stores } from './fuelling';
+import { hanging, holdOf } from './climbing';
+import { hub, hubNear } from './hubs';
+import { KINDS, thing } from './make';
+import { ate } from './towns';
 import { hit } from './sounds';
 import { splash } from './water';
 
@@ -23,7 +30,7 @@ export interface Need {
 
 export interface Action {
   label: string; // a word or two. What it is done to is marked on screen
-  key: 'tap' | 'hold' | 'Q' | null; // how the player asks for it: E tapped or held, see press.ts
+  key: 'tap' | 'hold' | null; // how the player asks for it. A tap takes, or puts what you hold to something. Held: what else there is to do
   offers(target: Entity, w: World, who?: Entity): boolean; // does this target allow it at all, now?
   need: Need;
   fits?(target: Entity, held: Entity): boolean;
@@ -51,6 +58,10 @@ export const front = (who: Entity, d: number): P2 => ({
 export const loose = (t: Entity) => !!t.item && !!t.body && !t.walker && !t.item.in;
 
 /** Where someone holds a bucket that is not full to let water in: down on its side, and coming level as it fills. */
+/** What there is under a point, on the floor they are on. */
+const under = (w: World, who: Entity, p: P2) =>
+  floorAt(w, p.x, p.z, who.body!.pos.y - who.body!.half.y - who.walker!.lift + 0.3);
+
 export function dipped(w: World, e: Entity, i: Entity) {
   const s = e.walker!,
     l = i.liquid;
@@ -76,7 +87,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     range: 0.95,
     dur: 0,
     need: { hands: 'room' },
-    offers: t => !!t.item && !!t.body && !seat(t) && !held(t) && !t.rope?.b,
+    offers: t => !!t.item && !!t.body && !seat(t) && !held(t) && !t.rope?.b && !hanging(t),
     done: (w, who, a) => {
       const from = a.target.item!.in;
       take(w, who, a.target);
@@ -86,7 +97,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   putdown: {
     label: 'put down',
-    key: 'Q',
+    key: null,
     range: 9,
     dur: 0,
     need: { hands: 'full' },
@@ -99,7 +110,7 @@ export const ACTIONS: Record<ActionId, Action> = {
       drop(
         w,
         a.target,
-        new Vector3(p.x, Math.max(w.land.y(p.x, p.z) + b.half.y + 0.05, who.body!.pos.y - who.body!.half.y - 0.2), p.z),
+        new Vector3(p.x, Math.max(under(w, who, p) + b.half.y + 0.05, who.body!.pos.y - who.body!.half.y - 0.2), p.z),
         new Vector3(),
       );
       b.rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
@@ -149,6 +160,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     offers: (t, _w, who) =>
       !!t.body &&
       !t.trunk &&
+      !t.maker &&
       !seat(t) &&
       !t.item?.in &&
       (!!t.cart || (!!who && !canLift(who, t))) &&
@@ -158,7 +170,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   release: {
     label: 'let go',
-    key: 'Q',
+    key: null,
     range: 9,
     dur: 0,
     need: { hands: 'full' },
@@ -169,7 +181,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   /** One end, then the other. */
   tie: {
     label: 'tie',
-    key: 'hold',
+    key: 'tap',
     range: 1.1,
     dur: 0.4,
     need: { hands: 'full', tool: t => !!t.rope },
@@ -194,7 +206,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     fits: (t, h) => t === h,
     done: (w, who, a) => {
       a.target.item!.last = who;
-      tie(w, a.target, peg(w, front(who, 0.7)));
+      tie(w, a.target, peg(w, front(who, 0.7), who.body!.pos.y));
       w.emit('tied', { who, to: null });
     },
   },
@@ -249,7 +261,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   absorb: {
     label: 'mop up',
-    key: 'hold',
+    key: 'tap',
     range: 1.15,
     dur: 12,
     hold: true,
@@ -275,7 +287,7 @@ export const ACTIONS: Record<ActionId, Action> = {
         s = Math.sin(a.t * 8) * 0.24,
         p = a.point!;
       return {
-        at: new Vector3(p.x + Math.cos(y) * s, w.land.y(p.x, p.z) + i.body!.half.y + 0.05, p.z - Math.sin(y) * s),
+        at: new Vector3(p.x + Math.cos(y) * s, under(w, who, p) + i.body!.half.y + 0.05, p.z - Math.sin(y) * s),
         q: leanQ(-Math.sin(y) * 0.3 + Math.cos(y) * s * 0.5, -Math.cos(y) * 0.3 - Math.sin(y) * s * 0.5).multiply(
           yawQ(y),
         ),
@@ -284,7 +296,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   transfer: {
     label: 'wring out',
-    key: 'hold',
+    key: 'tap',
     range: 0.9,
     dur: 4,
     hold: true,
@@ -312,7 +324,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   scoop: {
     label: 'fill',
-    key: 'hold',
+    key: 'tap',
     range: 1.2,
     dur: 1,
     hold: true,
@@ -333,14 +345,14 @@ export const ACTIONS: Record<ActionId, Action> = {
     },
     pose: (w, who, a, i) =>
       (a.target.pail && dipped(w, who, i)) || {
-        at: new Vector3(a.point!.x, w.land.y(a.point!.x, a.point!.z) + i.body!.half.y, a.point!.z),
+        at: new Vector3(a.point!.x, under(w, who, a.point!) + i.body!.half.y, a.point!.z),
         q: yawQ(who.walker!.yaw),
       },
   },
   /** Throws what is in the bucket at something, or just out in front. */
   douse: {
     label: 'throw water',
-    key: 'hold',
+    key: 'tap',
     range: 2.3,
     dur: 0.35,
     freedom: 0.5,
@@ -357,7 +369,7 @@ export const ACTIONS: Record<ActionId, Action> = {
       for (const k of [0.6, 0.85, 1, 1.12]) {
         const x = who.body!.pos.x + (p.x - who.body!.pos.x) * k,
           z = who.body!.pos.z + (p.z - who.body!.pos.z) * k;
-        splash(w, new Vector3(x, w.land.y(x, z) + 0.4, z), n / 4, who, k > 0.8 ? 0.8 : 0.2);
+        splash(w, new Vector3(x, under(w, who, { x, z }) + 0.4, z), n / 4, who, k > 0.8 ? 0.8 : 0.2);
       }
       void d;
     },
@@ -372,7 +384,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     fits: (t, h) => t === h,
     done: (w, who, a) => {
       const p = a.point ?? front(who, 1.15);
-      drop(w, a.target, new Vector3(p.x, w.land.y(p.x, p.z) + 0.25, p.z), new Vector3());
+      drop(w, a.target, new Vector3(p.x, under(w, who, p) + 0.25, p.z), new Vector3());
       a.target.item!.last = who;
       light(w, a.target);
       w.emit('pleased', { who });
@@ -390,7 +402,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   give: {
     label: 'give',
-    key: 'hold',
+    key: 'tap',
     range: 1.3,
     dur: 0.2,
     need: { hands: 'full' },
@@ -415,17 +427,97 @@ export const ACTIONS: Record<ActionId, Action> = {
   },
   refuel: {
     label: 'refuel',
-    key: 'hold',
+    key: 'tap',
+    range: 1.5,
+    dur: 0,
+    need: { hands: 'full', tool: t => !!t.kilos },
+    fits: (t, h) => t !== h,
+    offers: t => (!!t.van && t.van.fuel < 0.99) || stores(t),
+    done: (w, who, a) => {
+      const i = who.walker!.load.at(-1)!,
+        p = intake(a.target);
+      i.body!.q.copy(a.target.body!.q);
+      drop(w, i, p.setY(Math.max(p.y, under(w, who, p) + i.body!.half.y + 0.02)), new Vector3());
+      i.body!.rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      w.emit('pleased', { who });
+    },
+  },
+  /** Both only get it there. What comes of it is up to the machine: see fuelling.ts. */
+  stoke: {
+    label: 'put in',
+    key: 'tap',
     range: 1.4,
     dur: 0,
-    need: { hands: 'full', tool: t => !!t.stuff?.fuels },
-    offers: t => !!t.van && t.van.fuel < 0.99,
+    need: { hands: 'full', tool: t => !!t.kilos },
+    offers: t => !!t.maker?.holds,
     done: (w, who, a) => {
-      const i = who.walker!.load.at(-1)!;
-      a.target.van!.fuel = Math.min(1, a.target.van!.fuel + 0.4);
-      drop(w, i);
-      w.remove(i);
-      w.emit('pleased', { who });
+      const p = mouth(a.target);
+      drop(w, who.walker!.load.at(-1)!, p, new Vector3());
+    },
+  },
+  switch: {
+    label: 'switch',
+    key: 'hold',
+    range: 1.3,
+    dur: 0.1,
+    need: { hands: 'any' },
+    offers: (t, _w, who) =>
+      !!t.gear && (!t.item!.in || t.item!.in === who || !t.item!.in.walker) && (!t.rope || !!t.rope.b),
+    done: (w, who, a) => {
+      a.target.gear!.on = !a.target.gear!.on;
+      a.target.touched = true;
+      a.target.item!.last = who;
+      w.noise(at(a.target), 5, who, { ...hit(w, a.target), mass: 4 });
+      w.emit('switched', { who, item: a.target });
+    },
+  },
+  /** Takes hold of it. From there on it is up to their arms: see climbing.ts. */
+  climb: {
+    label: 'climb',
+    key: 'tap',
+    range: 1.1,
+    dur: 0,
+    need: { hands: 'any' },
+    offers: (t, _w, who) => !!hanging(t) && who?.walker!.climb === undefined && !who?.stuff?.machine,
+    done: (_w, who, a) => {
+      who.walker!.climb = a.target.id;
+    },
+  },
+  /** Only holds it there. Whether it goes on is up to the hub: see hubs.ts. */
+  mount: {
+    label: 'put it on',
+    key: 'tap',
+    range: 1.3,
+    dur: 0.3,
+    need: { hands: 'full', tool: t => !!t.tyre },
+    offers: t => !!t.van?.wheels?.some(o => o.off),
+    done: (w, who, a) => {
+      const i = who.walker!.load.at(-1)!,
+        n = hubNear(a.target, who.body!.pos, true)!.i;
+      i.body!.q.copy(a.target.body!.q);
+      drop(w, i, hub(a.target, n, 0.3), new Vector3());
+      i.body!.rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    },
+  },
+  dismount: {
+    label: 'take the wheel off',
+    key: 'hold',
+    range: 1.3,
+    dur: 1.5,
+    need: { hands: 'any' },
+    offers: t => !!t.van?.wheels?.some(o => !o.off) && !driver(t) && Math.hypot(t.body!.vel.x, t.body!.vel.z) < 0.5,
+    done: (w, who, a) => {
+      const { target: v } = a,
+        { i } = hubNear(v, who.body!.pos, false)!,
+        p = hub(v, i, 0.45);
+      v.van!.wheels![i].off = v.touched = true;
+      const e = thing(w, 'wheel', p, p.y - KINDS.wheel.half[1]);
+      e.body.q.copy(v.body!.q);
+      e.body.rb.setRotation(e.body.q, true);
+      e.touched = true;
+      e.item.last = who;
+      if (canLift(who, e) && !inHands(who)) take(w, who, e);
+      w.noise(p, 12, who, hit(w, e));
     },
   },
   open: {
@@ -449,6 +541,7 @@ function eaten(w: World, who: Entity, food: Entity) {
   s.strength = Math.min(s.whole, s.strength + (d > BURNT ? 0.05 : d > COOKED ? 0.6 : 0.25));
   drop(w, food);
   w.remove(food);
+  ate(w, who);
   w.emit('pleased', { who });
 }
 
@@ -467,6 +560,10 @@ export function reachOf(w: World, who: Entity, id: ActionId, t: Entity) {
     return flat(me, local(t, h.x, h.y, h.z));
   }
   if (id === 'enter') return Math.min(...doors(t).map(p => flat(me, p)));
+  if (t.van && id === 'refuel') return flat(me, intake(t));
+  if (id === 'climb') return holdOf(t, who);
+  if (id === 'mount' || id === 'dismount') return hubNear(t, me, id === 'mount')?.d ?? 99;
+  if (id === 'pickup' && t.item?.in?.van) return reachOf(w, who, 'load', t.item.in); // out of the back
   if (t.van && id === 'load') {
     const { x, z } = t.body!.half;
     return Math.min(
@@ -494,6 +591,7 @@ export function blocked(w: World, who: Entity, id: ActionId, t: Entity): string 
   if (id === 'enter' && (who.body!.half.x > 0.6 || s.towing))
     return who.body!.half.x > 0.6 ? 'too big' : 'hands are full';
   if (id === 'untie' && knot(w, t, who.body!.pos)?.end.id === who.id) return 'cannot reach the knot';
+  if (id === 'climb' && (s.towing || s.load.length)) return 'hands are full';
   if (id === 'grab' && (s.towing || s.load.length)) return 'hands are full';
   if (a.need.tool && !a.need.tool(h!)) return 'wrong tool';
   if (a.need.ready && !a.need.ready(h!)) return 'tool is not ready';
@@ -554,7 +652,46 @@ export interface Offer {
   id: ActionId;
   label: string;
   target: Entity;
+  point?: P2;
 }
+
+const USES: ActionId[] = ['mount', 'stoke', 'refuel', 'transfer', 'douse', 'tie', 'give', 'load'];
+/** What comes of putting this to that, for anyone. Nothing: it can only be put down there. */
+export const useOn = (w: World, who: Entity, held: Entity, t: Entity): ActionId | null =>
+  USES.find(id => {
+    const { need, fits, offers } = ACTIONS[id];
+    return (
+      offers(t, w, who) &&
+      (!need.tool || need.tool(held)) &&
+      (!fits || fits(t, held)) &&
+      (id !== 'douse' || !!t.stuff?.burning)
+    );
+  }) ?? null;
+
+/** What a tap of E does. Empty hands take what you turn to, full ones put what they hold to it, or else down. */
+export function handy(w: World, who: Entity, look: P2): Offer | null {
+  const held = inHands(who),
+    best = available(w, who, look, 'tap').find(o => !held || o.target === held || facing(who, o.target, look));
+  if (best || !held || blocked(w, who, held === who.walker!.towing ? 'release' : 'putdown', held)) return best ?? null;
+  if (held === who.walker!.towing) return { id: 'release', target: held, label: ACTIONS.release.label };
+  const p = who.body!.pos;
+  return {
+    id: 'putdown',
+    target: held,
+    label: ACTIONS.putdown.label,
+    point: { x: p.x + look.x * 0.95, z: p.z + look.z * 0.95 },
+  };
+}
+
+/** How far to the side of where they look something is. */
+function aside(who: Entity, t: Entity, look: P2) {
+  const x = at(t).x - who.body!.pos.x,
+    z = at(t).z - who.body!.pos.z,
+    along = x * look.x + z * look.z;
+  const size = t.body ? Math.max(t.body.half.x, t.body.half.z) : 0.5;
+  return along < -size ? 9 : Math.max(0, Math.abs(x * look.z - z * look.x) - size);
+}
+const facing = (who: Entity, t: Entity, look: P2) => aside(who, t, look) < 0.3;
 
 /** Everything someone could start doing this moment, best first. look: which way they are looking. */
 export function available(w: World, who: Entity, look: P2, key?: Action['key']): Offer[] {
@@ -571,10 +708,8 @@ export function available(w: World, who: Entity, look: P2, key?: Action['key']):
       continue;
     for (const id of Object.keys(ACTIONS) as ActionId[]) {
       const a = ACTIONS[id];
-      if (!a.key || (key && a.key !== key) || blocked(w, who, id, t)) continue;
-      const q = at(t),
-        m = flat(q, p) || 1,
-        own = t === top;
+      const own = t === top;
+      if (!a.key || (key && (own && id === 'douse' ? 'hold' : a.key) !== key) || blocked(w, who, id, t)) continue;
       if (id === 'douse' && !own && !t.stuff?.burning) continue;
       if (
         id === 'pickup' &&
@@ -593,9 +728,10 @@ export function available(w: World, who: Entity, look: P2, key?: Action['key']):
             : id === 'peg'
               ? 0.9
               : 0.4
-          : reachOf(w, who, id, t) -
-            (0.75 * ((q.x - p.x) * look.x + (q.z - p.z) * look.z)) / m +
-            (id === 'load' ? -0.3 : id === 'grab' && t.van ? 0.8 : 0) +
+          : reachOf(w, who, id, t) * 0.4 +
+            aside(who, t, look) +
+            (top && useOn(w, who, top, t) === id ? -2 : a.need.hands === 'full' ? -1 : 0) +
+            (id === 'grab' && t.van ? 0.8 : 0) +
             living,
       });
     }

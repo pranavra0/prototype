@@ -9,6 +9,9 @@ import { CHUNK, type Land, regionOf } from './land';
 import type { Nav } from './nav';
 import type { Note } from './regions';
 import type { Rec } from './records';
+import type { Town } from './towns';
+import type { Worn } from './worn';
+import type { Who } from './countries';
 
 /** Fires close together, seen from far away as one. */
 export interface Camp {
@@ -55,6 +58,13 @@ export class World {
   dueAt = 0; // and how far along that we are
   gone = new Set<number>(); // what the seed makes that has been changed or destroyed, by id
   fading: { rec: Rec; until: number }[] = [];
+  cleared = new Map<string, number>(); // which spots somebody drove everyone out of, and on what day
+  towns = new Map<string, Town>(); // the camps you have been anywhere near, and how they get on
+  asked = new Set<string>(); // regions that have been looked through for camps
+  worn = new Map<string, Worn>(); // where people have walked, by region
+  crossings: { id: number; x: number; z: number }[] = []; // what lies or hangs over water or a drop, for somebody put it there
+  held = new Map<string, Who | null>(); // who has each spot near you, as far as you could see
+  seeks: { who: Entity; way: Generator<void, P2[]>; then: (path: P2[]) => void }[] = []; // who is looking for a way somewhere
   warmth = 0;
   nextVisitor = 0;
   blackout = 0;
@@ -92,9 +102,14 @@ export class World {
       this.naming = null;
     }
   }
-  /** Make what the seed puts in a region. Everything gets the same number every time. Gives back what is new. */
-  sow(cx: number, cz: number, f: () => void) {
-    const base = SEEDED + ((cx & 0xfffff) * 2 ** 20 + (cz & 0xfffff)) * 128;
+  /** Where the numbers of what the seed puts in a region begin. */
+  numbers(cx: number, cz: number, round = 0, first = 0) {
+    return SEEDED + (round & 31) * 2 ** 47 + ((cx & 0xfffff) * 2 ** 20 + (cz & 0xfffff)) * 128 + first;
+  }
+  /** Make what the seed puts in a region. Everything gets the same number every time. Gives back what is new.
+   *  round: for those who come after others who lived there before. first: where their numbers begin, of 128. */
+  sow(cx: number, cz: number, f: () => void, round = 0, first = 0) {
+    const base = this.numbers(cx, cz, round, first);
     const made: Entity[] = [];
     let n = 0;
     this.sowing = true;
@@ -269,6 +284,13 @@ export const cargo = (v: Entity) => (v.van ? v.bed!.items.slice(0, firstSeat(v))
 export const driver = (v: Entity | null | undefined) => (v?.van && riders(v)[0]) || null;
 
 export const flat = (a: P2, b: P2) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** Where someone is, and on which floor. */
+export const footing = (w: World, e: Entity): P2 => {
+  const { pos, half } = e.body!,
+    y = pos.y - half.y - (e.walker?.lift ?? 0);
+  return { x: pos.x, z: pos.z, on: y > w.land.y(pos.x, pos.z) + 1 ? y : undefined };
+};
 
 export const speed = (e: Entity) => (e.body ? Math.hypot(e.body.vel.x, e.body.vel.z) : 0);
 

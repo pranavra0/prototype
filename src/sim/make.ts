@@ -2,7 +2,7 @@
 import { Vector3, Quaternion } from 'three';
 import { rnd } from '../math';
 import type { P2, Body, Item, ItemKind, Temper, Walker, MonsterState, Mind, Agent, Entity, With } from './parts';
-import { type V3, type Vehicle, type VehicleKind, RULES, VEHICLES } from './rules';
+import { type V3, type Vehicle, type VehicleKind, GEAR, MAKER, RULES, VEHICLES } from './rules';
 import { type World, yawQ } from './world';
 
 export function body(
@@ -10,7 +10,7 @@ export function body(
   p: { x: number; y: number; z: number },
   half: Vector3,
   mass: number,
-  o: { upright?: boolean; yaw?: number; friction?: number } = {},
+  o: { upright?: boolean; yaw?: number; friction?: number; round?: 'x' | 'y' } = {}, // round: about which axis
 ): Body {
   const { R, phys } = w,
     q = yawQ(o.yaw ?? 0);
@@ -24,7 +24,7 @@ export function body(
   );
   const e = 0.03,
     col = phys.createCollider(
-      R.ColliderDesc.roundCuboid(half.x - e, half.y - e, half.z - e, e)
+      shape(R, half, e, o.round)
         .setMass(mass)
         .setFriction(o.friction ?? 0.7)
         .setRestitution(0.1),
@@ -51,9 +51,24 @@ export function body(
   };
 }
 
+/** A block, or something that rolls. */
+function shape(R: World['R'], half: Vector3, e: number, round?: 'x' | 'y') {
+  if (!round) return R.ColliderDesc.roundCuboid(half.x - e, half.y - e, half.z - e, e);
+  if (round === 'y') return R.ColliderDesc.roundCylinder(half.y - e, half.x - e, e);
+  return R.ColliderDesc.roundCylinder(half.x - e, half.y - e, e).setRotation(
+    new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2),
+  );
+}
+
+/** What it is put on. */
+const under = (w: World, p: P2) => p.on ?? w.land.y(p.x, p.z);
+
 export const item = (kind: ItemKind): Item => ({ kind, in: null, slot: 0, thrown: null, last: null, owner: null });
 
-export const KINDS: Record<Exclude<ItemKind, 'living'>, { half: [number, number, number]; mass: number }> = {
+export const KINDS: Record<
+  Exclude<ItemKind, 'living'>,
+  { half: [number, number, number]; mass: number; round?: 'x' | 'y' }
+> = {
   wood: { half: [0.45, 0.13, 0.13], mass: 8 },
   fuel: { half: [0.2, 0.26, 0.13], mass: 12 },
   food: { half: [0.17, 0.12, 0.17], mass: 3 },
@@ -63,16 +78,38 @@ export const KINDS: Record<Exclude<ItemKind, 'living'>, { half: [number, number,
   rope: { half: [0.2, 0.09, 0.2], mass: 2 },
   beam: { half: [2.3, 0.15, 0.2], mass: 85 },
   slab: { half: [1.5, 0.12, 0.85], mass: 150 },
+  tank: { half: [0.8, 0.42, 0.42], mass: 110 },
+  drum: { half: [0.3, 0.45, 0.3], mass: 18, round: 'y' },
+  tarp: { half: [1.1, 0.04, 1.1], mass: 5 },
+  lifter: { half: [0.36, 0.12, 0.36], mass: 30 },
+  lamp: { half: [0.14, 0.2, 0.14], mass: 2 },
+  siren: { half: [0.2, 0.2, 0.26], mass: 6 },
+  winch: { half: [0.24, 0.18, 0.22], mass: 14 },
+  wheel: { half: [0.21, 0.6, 0.6], mass: 30, round: 'x' },
 };
 
-export function thing(w: World, kind: Exclude<ItemKind, 'living'>, p: P2, y?: number) {
+/** What there is to it besides being a thing. */
+function parts(kind: ItemKind): Partial<Entity> {
+  if (kind === 'lifter' || kind === 'lamp' || kind === 'siren') return { gear: { on: false, ...GEAR[kind] } };
+  if (kind === 'winch')
+    return { gear: { on: false, ...GEAR.winch }, rope: { a: null, b: null, long: GEAR.cable, strain: 0, line: null } };
+  if (kind === 'drum')
+    return { pail: { rim: 0.28, height: 0.9 }, liquid: { amount: 0, capacity: 45, dry: 18 }, store: GEAR.store };
+  if (kind === 'tarp') return { sail: 4.8 };
+  return kind === 'wheel' ? { tyre: true } : {};
+}
+
+export function thing(w: World, kind: Exclude<ItemKind, 'living'>, p: P2, y?: number, yaw?: number) {
   const k = KINDS[kind],
     half = new Vector3(...k.half);
   return w.add(kind, kind, {
-    body: body(w, { x: p.x, y: (y ?? w.land.y(p.x, p.z)) + half.y + 0.12, z: p.z }, half, k.mass, {
-      yaw: w.land.hash(p.x * 9, p.z * 9, 5) * 3,
+    kilos: kind === 'fuel' || kind === 'tank' ? k.mass : undefined,
+    body: body(w, { x: p.x, y: (y ?? under(w, p)) + half.y + 0.12, z: p.z }, half, k.mass, {
+      yaw: yaw ?? w.land.hash(p.x * 9, p.z * 9, 5) * 3,
+      round: k.round,
     }),
     item: item(kind),
+    ...parts(kind),
   }) as With<'item' | 'body'>;
 }
 
@@ -121,7 +158,7 @@ export function cart(w: World, p: P2, yaw = 0) {
       [0, 0, -0.46],
     ];
   return w.add('cart', 'cart', {
-    body: body(w, { x: p.x, y: w.land.y(p.x, p.z) + 0.3, z: p.z }, half, 34, { yaw, friction: 0.02 }),
+    body: body(w, { x: p.x, y: under(w, p) + 0.3, z: p.z }, half, 34, { yaw, friction: 0.02 }),
     cart: { hitches, spin: 0 },
     bed: { slots, items: [null, null], hold: 2.2 },
   });
@@ -129,7 +166,7 @@ export function cart(w: World, p: P2, yaw = 0) {
 
 export const zone = (w: World, name: string, p: P2, wanted: boolean) =>
   w.add(name, 'zone', {
-    at: new Vector3(p.x, w.land.y(p.x, p.z), p.z),
+    at: new Vector3(p.x, under(w, p), p.z),
     zone: { half: 2.3, wanted, have: 0, total: 0, settled: 0 },
   });
 
@@ -177,7 +214,20 @@ export const walker = (o: Partial<Walker> = {}): Walker => ({
   acting: null,
   temper: temper(),
   mood: new Map(),
-  legs: { x: 0, z: 0, next: 0, still: 0, path: [], pathAt: 0, close: 1e9, since: 0, round: 0, wait: false, moan: -99 },
+  legs: {
+    x: 0,
+    z: 0,
+    next: 0,
+    still: 0,
+    path: [],
+    pathAt: 0,
+    close: 1e9,
+    since: 0,
+    round: 0,
+    wait: false,
+    lost: 0,
+    moan: -99,
+  },
   strength: 1,
   whole: o.strength ?? 1,
   out: 0,
@@ -193,7 +243,7 @@ export function person(w: World, name: string, p: P2, size = 1) {
   const half = new Vector3(0.28, 0.42, 0.23).multiplyScalar(size),
     lift = 0.26 * size;
   return w.add(name, 'person', {
-    body: body(w, { x: p.x, y: w.land.y(p.x, p.z) + half.y + 0.3, z: p.z }, half, 60 * size ** 3, {
+    body: body(w, { x: p.x, y: under(w, p) + half.y + 0.3, z: p.z }, half, 60 * size ** 3, {
       upright: true,
       friction: 0,
     }),
@@ -238,14 +288,19 @@ export const agent = (home: P2, more: Partial<Agent> = {}): Agent => ({
   freeze: 0,
   scared: 0,
   lost: 0,
+  trek: null,
   after: new Map(),
   even: 0,
-  home: { x: home.x, z: home.z },
+  home: { x: home.x, z: home.z, on: home.on },
   dir: { x: 0, z: 1 },
   sight: 12,
   bond: new Map(),
   boss: null,
   order: null,
+  want: null,
+  trip: null,
+  shut: new Map(),
+  tell: -9,
   likes: null,
   fears: null,
   ...more,
@@ -279,12 +334,12 @@ export function vehicle(w: World, kind: VehicleKind, p: P2, yaw = 0) {
     extra = (V.cab ? 60 : 0) + (V.sides ? 10 : 0),
     b = body(
       w,
-      { x: p.x, y: w.land.y(p.x, p.z) + (V.wheels ? V.wheels.radius + V.wheels.travel : 0.6), z: p.z },
+      { x: p.x, y: under(w, p) + (V.wheels ? V.wheels.radius + V.wheels.travel : 0.6), z: p.z },
       new Vector3(x, y, z),
       V.mass - extra,
       {
         yaw,
-        friction: 0.9,
+        friction: RULES.belly[0],
       },
     ),
     part = (half: V3, at: V3, mass: number) =>
@@ -352,7 +407,7 @@ const beast = (
   s.yaw = rnd(0, 6.28);
   Object.assign(s.temper, { work: 0, tidy: 0 }); // they help when told to
   return w.add(name, name, {
-    body: body(w, { x: p.x, y: w.land.y(p.x, p.z) + h.y + s.lift, z: p.z }, h, mass, { upright: true, friction: 0 }),
+    body: body(w, { x: p.x, y: under(w, p) + h.y + s.lift, z: p.z }, h, mass, { upright: true, friction: 0 }),
     walker: s,
     item: item('living'),
     mind: mind(name),
@@ -380,7 +435,7 @@ export function goblin(w: World, p: P2, home: P2 = p) {
     s = walker({ walk: 2.4, run: 5.4, lift: 0.16, strength: 0.3, chill: 0, yaw: rnd(0, 6.28) });
   Object.assign(s.temper, { grab: rnd(0.8, 1.2), shy: rnd(0.5, 1), care: rnd(0.1, 0.45), obey: rnd(0.1, 0.8) });
   return w.add(newName(), 'goblin', {
-    body: body(w, { x: p.x, y: w.land.y(p.x, p.z) + half.y + s.lift, z: p.z }, half, 28, {
+    body: body(w, { x: p.x, y: under(w, p) + half.y + s.lift, z: p.z }, half, 28, {
       upright: true,
       friction: 0,
     }),
@@ -389,6 +444,28 @@ export function goblin(w: World, p: P2, home: P2 = p) {
     agent: agent(home, { sight: 32, likes: 'food', fears: 'fire' }),
   });
 }
+
+/** Fresh out of the machine: a goblin that has nothing of its own, and cannot stand the cold. */
+export function little(w: World, p: P2) {
+  const e = goblin(w, p),
+    s = e.walker!;
+  e.color = '#c9c6a6';
+  s.chill = MAKER.chill;
+  Object.assign(s.temper, { grab: 0, shy: rnd(0, 0.3), obey: rnd(0.7, 1) });
+  e.agent!.fears = null;
+  return e;
+}
+
+/** Makes little ones, if it is given fuel. */
+export const maker = (w: World, p: P2, yaw = 0) => {
+  const half = new Vector3(...MAKER.half);
+  const b = body(w, { x: p.x, y: under(w, p) + half.y - 0.1, z: p.z }, half, MAKER.mass, { yaw });
+  b.rb.setBodyType(w.R.RigidBodyType.Fixed, true); // sunk into the ground long ago
+  return w.add('machine', 'maker', {
+    body: b,
+    maker: { holds: MAKER.holds, due: 0, next: 0 },
+  });
+};
 
 export function mimic(w: World, p: P2) {
   const e = thing(w, 'crate', p) as Entity;

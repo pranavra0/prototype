@@ -79,7 +79,7 @@ export class Waves {
   /** Every river within sight, except where the real one is there to be seen. */
   farOff(x: number, z: number, far: number) {
     const { land } = this.w;
-    if (land.plain) return;
+    if (!land.wild) return;
     const { x: ux, z: uz } = land.down,
       u = x * ux + z * uz,
       v = x * uz - z * ux,

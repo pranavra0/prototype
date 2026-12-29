@@ -11,6 +11,7 @@ export const RULES = {
   recover: 2.4, // how fast a lean is corrected, per second
   carefulRecover: 2.2, // times that when careful
   catching: 1.3, // extra correction for walking into the lean, lost by walking away from it
+  hangs: 32, // metres that something may hang out from what holds it
   loose: 0.3, // lean from one step on loose ground at a run
   trip: 0.75, // lean from catching a stone at a run
   carefulGrip: 1.3,
@@ -37,11 +38,17 @@ export const RULES = {
   trust: 0.5, // how much someone must like you to come along
   warmth: 0.02, // liking gained per second by your fire
   lift: 0.6, // share of their own weight anyone can pick up
+  ledge: 1.5, // metres down that nobody walks off on their own
+  footsteps: 60, // how many of yours they can follow, most of a metre each
   parted: 70, // metres before a follower loses you
   patience: 40, // seconds the least obedient will stand where they were put
   heard: 24, // metres a call or an order carries
   thud: 0.2, // how much more noise something makes for its weight, if it is heavier than a crate
   dragged: 0.2, // share of a vehicle that has to be lifted to move it
+  grill: 1.15, // metres from the middle of a fire that food is put down at
+  fuelAway: 5.5, // and how far off fuel is
+  ahead: 9, // metres somebody who knows the way goes ahead of you
+  local: 600, // metres from home that anyone knows their way about
   astray: 22, // metres you go before those with you stop doing as you did
   brawl: 2.5, // seconds after your last blow that they fight on
   pile: 3.6, // metres from a fire at which things for it are put down
@@ -51,6 +58,13 @@ export const RULES = {
   rope: 22000, // newtons until it snaps
   ropeLong: 8,
   grasp: 34, // pull, for their weight, that takes a rope out of someone's hands
+  full: 30, // kilos of fuel in a vehicle that has all it can take
+  low: 0.2, // share of it below which whoever drives looks for more
+  intake: 0.6, // metres from the hole in its back at which it runs in
+  belly: [0.9, 0.1], // how a vehicle without wheels drags, left alone, and heaved along by hands or a rope
+  heave: 3000, // newtons in a rope that do that. Someone climbing it is far less
+  stoop: 0.45, // metres below where they touch it that they take hold of a vehicle
+  hub: 0.75, // metres from an empty hub at which a wheel goes on
   heatContact: 0.02, // small gaps allowed at touching surfaces
   // Water
   dense: 0.95, // weight for their size of someone of 60 kg. The heavy sink, the light bob
@@ -71,8 +85,158 @@ export const RULES = {
   far: 96, // and before it is written down again
   forget: 120, // seconds something untouched stays written down
   lives: 4, // plans made each step for people far away
+  // Going far
+  longing: 0.6, // how much what they want in the long run weighs, next to what is pressing now
+  there: 6.5, // metres from it that count as there
+  tell: 1.8, // seconds they stop to look at where they are off to, before they set out
+  wild: 1.5, // how much longer a way with nothing to follow seems. More to the careful
+  ford: 150, // and how many metres of detour a cliff is worth, or deep water to those who will not go in
+  foothold: 0.62, // how steep anyone will try to walk up
+  shut: 240, // seconds someone remembers that a way was blocked
+  stuck: 20, // seconds without getting anywhere before they try another way
+  later: 90, // and before they try at all again, once they have run out of ways
+  strain: 5.5, // seconds they pull at something that does not move
+  breather: [18, 36] as [number, number], // and until they try again
+  sojourn: [40, 160] as [number, number], // seconds somebody passing through stays before going on
+  ambush: 34, // metres from which robbers go for somebody
+  raid: 75, // and how far from home
+  prowl: 95, // metres a beast goes from home at night
   restless: 0.12, // how often someone hasty moves on for good
   forgive: 0.012, // crossness lost per second
+};
+
+/** Carrying something together, and laying it down. */
+export const CARRY = {
+  enough: 1.05, // share of its weight held up at which nobody else needs to take hold
+  keep: 0.4, // share of the hands it takes to lift it that will do to keep it up
+  clear: 0.7, // how high they hold it: 0 by the middle, 1 over their heads
+  stiff: 90, // how firmly they hold it there
+  firm: 16,
+  level: 1.2, // how far apart they have to stand to tilt it
+  arm: 0.42, // metres between them and it
+  apart: 0.6, // and between one and the next
+  ahead: 1, // metres ahead of themselves they walk
+  pass: 0.5, // metres a second they pass it along where they cannot walk on
+  drop: 0.7, // metres down that nobody steps
+  reach: 2.5, // metres from where you point that a gap is looked for
+  gap: 0.8, // the least that is worth going over
+  fall: 0.5, // and how deep
+  even: 0.4, // how much higher one end may lie
+  aside: 1.3, // metres to one side of where it was meant to lie that will do
+  shy: 0.3, // metres from the edge where they line it up
+};
+
+/** The old machine that makes little ones, out of fuel. */
+export const MAKER = {
+  half: [0.9, 1.1, 0.9] as V3,
+  mass: 2600,
+  holds: 20, // little ones in it
+  each: 2.4, // kilos of fuel for one
+  mouth: 1.5, // metres from its middle at which it takes fuel in, on the side with the hole
+  wide: 0.9, // and how near to that
+  every: 0.7, // seconds from one to the next
+  sees: 25, // metres from which they go along with whoever they see first
+  chill: 1.2, // how soon the cold gets them
+};
+
+/** The ways worn into the ground. */
+export const TRAILS = {
+  half: 3, // metres from the middle that are level
+  worn: 1.7, // and that show
+  grade: 0.2, // how steep it may be
+  bend: 6, // points on each side it is evened out over, two metres apart
+};
+
+/** The whole of the open world. See WORLD.md, and node tests/survey.mjs for what comes of it. */
+export const WORLD = {
+  country: 1000, // metres across, more or less
+  empty: 0.4, // how many countries have hardly anybody in them
+  apart: 560, // metres between two big structures, more or less. They are up to 1400 long
+  built: 0.6, // how often there is one
+  vast: 0.1, // how many of those are bigger than they have any right to be
+  bits: 150, // metres between the small things
+  strewn: 0.7, // how often there is one of those
+  broken: 1.6, // how often things have given way
+  hangs: 32, // metres that something may hang out from what holds it
+  loose: 0.3, // how often what falls leaves something that can be carried
+  finds: 1.6, // heaps of things lying about, for a small structure
+  dens: 5, // the most spots in one structure that are lived in
+  small: 0.5, // how often anybody lives in something small, next to something big
+  settled: 0.35, // how often the best spot at something big is a settlement, where there are people at all
+  between: 60, // metres between two of them
+  turns: 0.12, // how often a day somebody tries to take one
+  quiet: 90, // metres from where you start that nobody lives
+  clear: 16, // and that nothing is built
+  gate: 1_800, // metres to the thing on the horizon
+};
+
+/** What stands about that is worth going out of your way for, whoever lives there. How often there is one at something big and
+ *  at something small, and which spots it is found on more often than others. See sites.ts. */
+export const PLACED = {
+  vehicle: { big: 0.75, small: 0.18, likes: { high: 2, wet: 2 } },
+  maker: { big: 0.5, small: 0.16, likes: { covered: 2, closed: 1 } },
+  tank: { big: 0.5, small: 0.06, likes: { deep: 2, wet: 2 } },
+  kinds: { van: 5, bike: 3, hauler: 2 }, // of vehicles, next to one another
+  fuel: [0.1, 0.4] as [number, number], // share of its tank a vehicle starts with
+  uneven: 0.8, // metres the ground may rise or fall under one
+  most: 112, // in one region
+};
+
+/** How camps get on. What one has is what lies by its fire, so there is nothing here but how far, how often and how many.
+ *  See towns.ts. */
+export const TOWNS = {
+  known: 600, // metres from you at which one is first thought about
+  yard: 6, // metres from its fire that count as there
+  few: 2, // of what it uses: fewer, and it lacks that
+  much: 4, // of anything: that many, and some of it can go to others
+  most: 6, // of what it makes, or brings back
+  apart: 700, // metres carriers will go
+  near: 30, // metres to a vehicle or a machine that is theirs to feed
+  eat: 4, // people to one meal a day
+  luck: 0.9, // how often somebody finds what the country has only a little of
+  out: [100, 145] as [number, number], // metres they go to look for it
+  bad: 2, // days short of something until people leave, one a day
+  good: 2, // and days of plenty until another moves in
+  ways: 260, // metres along a river they would go to get over it
+  hopeless: 0.75, // share of its weight that somebody alone may lift and still get nowhere
+  load: 1 / 3, // how many of them have somebody after something heavy
+  reach: [60, 300] as [number, number], // metres to that
+};
+
+/** What can be switched on, and cloth. */
+export const GEAR = {
+  lifter: { lifts: 300 },
+  lamp: { shines: 15 },
+  siren: { loud: 60 },
+  winch: { reels: 0.7 },
+  hover: 1.5, // metres off the ground a lifter keeps itself with nothing on it
+  give: 0.6, // and how much lower with all it can take
+  wail: 0.8, // seconds from one howl to the next
+  air: 15, // how much a square metre of cloth holds on to the air
+  cable: 14, // metres of rope on a winch
+  stalls: 20_000, // newtons at which it cannot pull any harder
+  seen: 45, // metres a lamp is noticed from at night
+  store: 60, // kilos of fuel a drum has room for
+  found: { drum: 0.3, tarp: 0.22, lifter: 0.16, lamp: 0.22, siren: 0.14, winch: 0.16, wheel: 0.3 }, // how often there is one at something big
+  bits: 0.03, // and any of them at something small
+  bare: 0.5, // how often a vehicle on wheels has one missing
+};
+
+/** Going up a rope. */
+export const CLIMB = {
+  least: 1.7, // metres it has to hang
+  pace: 1, // metres a second
+  sees: 28, // metres from which someone would go to it
+  holds: 900, // kilos of people
+};
+
+/** Paths that feet wear into the ground, from 0 to 255 for every two metres. */
+export const WEAR = {
+  step: 7, // for everyone who comes by
+  shows: 30, // from here on it can be seen
+  plain: 130, // and here it is a path
+  fades: 0.8, // share of it left after a day
+  regions: 240, // the most that are remembered
 };
 
 /** The shape of the water. */

@@ -1,10 +1,11 @@
 // Things on paper. What is far away is kept as a short note of what it is and what happened to it, and made real again from that.
 import { Quaternion } from 'three';
 import { seat, riders } from './world';
-import type { Agent, End, Entity, ItemKind, Look, Mind, P2, P3, Temper } from './parts';
+import type { Agent, End, Entity, ItemKind, Look, Mind, P2, P3, Temper, Trek, Want } from './parts';
 import type { World } from './world';
 import type { Plan } from './life';
 import * as make from './make';
+import { weigh } from './fuelling';
 
 export interface Rec {
   id: number;
@@ -22,6 +23,10 @@ export interface Rec {
   last?: number;
   litres?: number;
   fuel?: number;
+  kilos?: number; // of fuel in a can or a tank
+  maker?: [number, number]; // how many little ones it holds, and how many are on their way out
+  on?: boolean; // switched on
+  bare?: number[]; // hubs without a wheel
   burning?: boolean;
   left?: number;
   done?: number;
@@ -51,6 +56,8 @@ export interface Rec {
     likes: ItemKind | null;
     fears: Agent['fears'];
     yours?: boolean;
+    want?: Want;
+    trek?: Trek;
   };
   plan?: Plan; // what they are up to, far away
   mind?: { kind: Mind['kind']; visitor: boolean; kept: number };
@@ -64,7 +71,7 @@ export function forEachRec(r: Rec, f: (r: Rec) => void) {
 
 const r2 = (n: number) => Math.round(n * 100) / 100,
   r3 = (n: number) => Math.round(n * 1000) / 1000,
-  spot = (p: P2): P2 => ({ x: r2(p.x), z: r2(p.z) }),
+  spot = (p: P2): P2 => (p.on === undefined ? { x: r2(p.x), z: r2(p.z) } : { x: r2(p.x), z: r2(p.z), on: r2(p.on) }),
   pairs = (m: Map<number, number>) =>
     [...m].filter(([, k]) => k > 0.01).map(([id, k]): [number, number] => [id, r2(k)]);
 
@@ -102,6 +109,11 @@ export function write(w: World, e: Entity): Rec {
   if (e.item?.last) r.last = e.item.last.id;
   if (e.liquid) r.litres = r3(e.liquid.amount);
   if (e.van) r.fuel = r3(e.van.fuel);
+  if (e.kilos) r.kilos = r2(e.kilos);
+  if (e.gear?.on) r.on = true;
+  const bare = e.van?.wheels?.flatMap((o, i) => (o.off ? [i] : []));
+  if (bare?.length) r.bare = bare;
+  if (e.maker) r.maker = [e.maker.holds, e.maker.due];
   if (s?.burning) r.burning = true;
   if (s && s.left !== s.lasts) r.left = r2(s.left);
   if (s?.done) r.done = r2(s.done);
@@ -131,6 +143,8 @@ export function write(w: World, e: Entity): Rec {
     };
   }
   if (a) r.agent = { home: spot(a.home), sight: a.sight, bond: pairs(a.bond), likes: a.likes, fears: a.fears };
+  if (a?.want) r.agent!.want = { ...a.want, rest: r2(a.want.rest) };
+  if (a?.trek) r.agent!.trek = { ...a.trek, via: [...a.trek.via] };
   if (a?.boss) r.agent!.yours = true;
   if (m) r.mind = { kind: m.kind, visitor: m.visitor, kept: r2(m.kept) };
   return r;
@@ -148,6 +162,8 @@ function body(w: World, r: Rec): Entity {
     case 'bike':
     case 'hauler':
       return make.vehicle(w, r.look, p);
+    case 'maker':
+      return make.maker(w, p);
     case 'cart':
       return make.cart(w, p);
     case 'bucket':
@@ -178,6 +194,13 @@ export function read(w: World, r: Rec): Entity {
   }
   if (e.liquid) e.liquid.amount = r.litres ?? 0;
   if (e.van) e.van.fuel = r.fuel ?? 0;
+  if (r.on && e.gear) e.gear.on = true;
+  e.van?.wheels?.forEach((o, i) => (o.off = r.bare?.includes(i) || undefined));
+  if (r.kilos && (e.kilos || e.store)) {
+    e.kilos = r.kilos;
+    weigh(e);
+  }
+  if (r.maker) Object.assign(e.maker!, { holds: r.maker[0], due: r.maker[1] });
   if (r.left !== undefined) s.left = r.left;
   if (r.done) s.done = r.done;
   if (r.wet) s.wet = r.wet;
@@ -192,7 +215,12 @@ export function read(w: World, r: Rec): Entity {
   }
   if (r.agent) {
     const { home, bond, yours, ...rest } = r.agent;
-    const self = make.agent(home, { ...rest, bond: new Map(bond), boss: yours ? w.me : null });
+    const self = make.agent(home, {
+      ...rest,
+      bond: new Map(bond),
+      boss: yours ? w.me : null,
+      trek: rest.trek ? structuredClone(rest.trek) : null,
+    });
     if (r.mind?.kind !== 'mimic') e.agent = self;
     else {
       e.mind!.self = self;

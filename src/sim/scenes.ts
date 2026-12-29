@@ -31,15 +31,22 @@ import {
 import { join } from './bonds';
 import { stretch } from './rivers';
 import { Water } from './water';
-import { type Box, Land } from './land';
+import { type Box, Land, type Lay } from './land';
 import { type Wall, Nav } from './nav';
 import { regions } from './regions';
 import { type Kept, restore } from './save';
 
-export function begin(phys: RAPIER.World, R: typeof RAPIER, seed: number, plain: boolean, walls: Box[] = []) {
+export function begin(
+  phys: RAPIER.World,
+  R: typeof RAPIER,
+  seed: number,
+  plain: boolean,
+  walls: Box[] = [],
+  lay: Lay | null = null,
+) {
   seedRng(seed);
   const w = new World(phys, R);
-  w.land = new Land(seed, phys, R, plain, walls, w.base);
+  w.land = new Land(seed, phys, R, plain, walls, w.base, lay);
   w.water = new Water(w);
   remember(w);
   copying(w);
@@ -47,7 +54,7 @@ export function begin(phys: RAPIER.World, R: typeof RAPIER, seed: number, plain:
   return w;
 }
 
-function you(w: World, p: P2) {
+export function you(w: World, p: P2) {
   const e = person(w, 'You', p);
   e.walker!.carry = RULES.maxLoad;
   return e;

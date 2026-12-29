@@ -14,9 +14,18 @@ import { walking } from './walking';
 import { feelings } from './senses';
 import { crates, visitors } from './monsters';
 import { people } from './people';
-import { placesNear } from './places';
+import { fuelling } from './fuelling';
+import { hubs } from './hubs';
+import { gears } from './gear';
+import { climbing } from './climbing';
+import { making } from './maker';
 import { regions } from './regions';
+import { thinking } from './steering';
+import { turnover } from './moving';
 import { farLife, weather } from './life';
+import { townLife } from './towns';
+import { crossings } from './crossings';
+import { treading } from './worn';
 import { acting } from './actions';
 import { rolling, spilling, orders } from './systems';
 import { driving } from './driving';
@@ -53,12 +62,17 @@ function wake(w: World) {
   w.land.keep(p);
   if (every(4)) camps(w);
   farLife(w);
+  thinking(w);
   if (every(15)) regions(w);
+  if (every(0.5)) turnover(w);
+  if (every(2)) townLife(w);
+  if (every(6)) treading(w);
+  if (every(1)) crossings(w);
   if (!every(4)) return;
-  for (const q of placesNear(w.land, p.x, p.z, 17))
-    if (q.big && !w.found.has(q.id)) {
-      w.found.add(q.id);
-      w.emit('found', { name: q.kind });
+  for (const s of w.land.sites(p, 0))
+    if (!w.found.has(s.id) && w.land.boxesOver(p, 6).length) {
+      w.found.add(s.id);
+      w.emit('found', { name: s.form });
     }
 }
 
@@ -68,8 +82,7 @@ function nearby(w: World, p: { x: number; z: number }) {
     const a = rnd(0, 6.28),
       d = rnd(10, 22 + k),
       q = { x: p.x + Math.sin(a) * d, z: p.z + Math.cos(a) * d };
-    if (w.nav ? w.nav.clearance(q) > 0.8 : w.land.chunkAt(q) && w.land.firm(q) && !w.land.boxesNear(q, 3).length)
-      return q;
+    if (w.nav ? w.nav.clearance(q) > 0.8 : w.land.chunkAt(q) && w.land.firm(q) && w.land.bare(q)) return q;
   }
   return { x: p.x, z: p.z };
 }
@@ -150,6 +163,9 @@ export function update(w: World, dt: number, control?: () => void) {
   read(w);
   wake(w);
   crates(w, dt);
+  fuelling(w);
+  hubs(w);
+  making(w);
   if (!w.nav) visitors(w);
   people(w, dt);
   control?.();
@@ -158,7 +174,9 @@ export function update(w: World, dt: number, control?: () => void) {
   impacts(w);
   floating(w, dt);
   walking(w, dt);
+  climbing(w, dt);
   driving(w, dt);
+  gears(w, dt);
   gripping(w, dt);
   ropes(w, dt);
   rolling(w, dt);

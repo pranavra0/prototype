@@ -7,6 +7,7 @@ import { RULES, madeAs } from './rules';
 import { type World, driver, flat, local, seat } from './world';
 import { wind } from './heat';
 import { wheels } from './wheels';
+import { towed } from './links';
 
 type Van = With<'van'>;
 const CORNERS = [
@@ -33,6 +34,11 @@ export function driving(w: World, dt: number) {
       wheels(w, e, on, load, dt);
       continue;
     }
+    const drag = RULES.belly[e.grips?.length || towed(w, e) ? 1 : 0],
+      { col } = e.body!;
+    if (Math.abs(col.friction() - drag) > 0.01) col.setFriction(drag);
+    if (col.frictionCombineRule() !== w.R.CoefficientCombineRule.Min)
+      col.setFrictionCombineRule(w.R.CoefficientCombineRule.Min);
     const level = lift(w, e, on, dt);
     if (on) wind(w, e.body!.pos, v.bursting ? 4.5 : 3, v.bursting ? 110 : 45, dt, e); // the lifters blow on whatever is underneath
     if (!on) {

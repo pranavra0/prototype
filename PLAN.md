@@ -267,38 +267,50 @@ One step runs 120 times a second, so 8 ms is all there is. Now: 1.35 ms for a hu
 
 # In what order
 
-## 1. The whole loop
+Three big phases, then the clean-up, then more. **Each phase ends in the main game, as something to mess around with, and stops there.** The next one starts once it has been played and the direction is good.
 
-Built in this order, on main. The game runs after every step, and each step takes out what it replaces.
+In every phase:
 
-| | Step | It holds when |
-|---|---|---|
-| 1 | **The valley** | 50 seeds in a row join up. Walking across one is interesting |
-| 2 | **Sides and goods** | After 12 days nobody has watched, goods still move and no camp has died out for no reason |
-| 3 | **News and grudges** | Rob a camp unseen: nothing. Seen: they know once the witness is home, and not before |
-| 4 | **Asks and bubbles** | All four kinds can be read without help, done, stolen and broken |
-| 5 | **Him** | He takes, he can be got rid of, and somebody takes his place |
-| 6 | **Van, camping, dying, signs** | A trip across the valley needs thought, and a night out is worth having |
-| 7 | **Playing it** | See below |
+- Build all of it, not a first slice. No test scenes.
+- Take out what it replaces in the same phase.
+- Play it for real before handing it over, in three different valleys. What is dull gets fixed or thrown out first.
+- Tests are only for what nobody would notice. `npm test` passes at the end.
 
-Tests are only for what nobody would notice: that valleys join up, that a fact is never known by someone who could not know it, that sides and asks survive saving, that a prize is never lost. The rest is played.
+## 1. The trip
 
-It is done when I have played it through in three different valleys, and:
+The valley, the van, camping, dying, the signs of the camps, and his place in the middle with guards in it. Camps have people and a fire, and get on as they do now.
 
-- somebody has shown me a job within two minutes of starting, and I understood it from the bubble
-- I got rid of him in three different ways
-- at least once, something I did came back at me later, and I could tell why
-- I had to think about where to spend the night, and was glad of the fire
-- I found a far camp by its sign, without help
-- no part was dull enough to skip
+- **Build:** `valley.ts`, out of the wind, resting, waking at your last fire, weakness that shows, signs and smoke from afar.
+- **Goes:** countries, the monolith, the lab and river scenes, camps found as you walk, wanderers sown per region.
+- **Try:** get from one side to the other and survive a night. With the van, and without.
+- **Good if:** the journey is fun with no jobs at all, you had to think about where to spend the night, and you found a far camp by its sign.
+- **Tests:** 50 seeds in a row join up. A valley is made in under 4 seconds.
 
-What is dull gets fixed or thrown out before you play it.
+## 2. The jobs
 
-## 2. Clean up
+Camps that make and need things, all four kinds of job, bubbles, nodding, flags, moons and prizes. Until there is news, a side knows what one of its own has seen, and a few sides start out with somebody they want gone.
+
+- **Build:** `sides.ts`, `asks.ts`, `bubbles.ts`, and looking about with R.
+- **Goes:** `towns.ts`, `loads.ts`, `moving.ts`, and the old marks for wants.
+- **Try:** do whatever people ask, in the dumbest way you can think of. Steal a prize.
+- **Good if:** somebody shows you a job within two minutes of starting, you understand every bubble, and you come away with stories.
+- **Tests:** sides and asks survive saving, a prize is never lost, and after 12 days nobody has watched goods still move.
+
+## 3. The bastard
+
+Him, tolls, grudges between sides, news that travels, and somebody taking over when he falls.
+
+- **Build:** `him.ts`, `news.ts`, holding and tolls.
+- **Goes:** whatever phase 2 used in place of news.
+- **Try:** get rid of him, in more than one way. Rob a camp and stop the witness getting home.
+- **Good if:** something you did comes back at you, and you know why. He has fallen in three different ways, and the valley was worth playing on in.
+- **Tests:** nobody ever knows a fact they could not know, and facts survive saving.
+
+## 4. Clean up
 
 One big pass once the loop is right. No new play. The five systems each have one clear home, dead code goes, and the largest files are split or shrunk. It should end with fewer lines than today: 19,500 in `src`.
 
-## 3. More of everything
+## 5. More of everything
 
 Now it gets wide. Each of these is a line in a table that works with everything already there:
 
@@ -315,4 +327,4 @@ Add one only if three different things can happen because of it.
 - No words, quest log, money, shops, crafting, levels or durability.
 - No map, markers or compass.
 - No right answer. If a trick follows from the rules it stays, even if it skips everything.
-- No sixth system in stage 1.
+- No sixth system before the clean-up.

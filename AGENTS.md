@@ -1,6 +1,6 @@
 # Working on this repo
 
-Read [DIRECTION.md](DIRECTION.md) before changing how the game plays, and [PLAN.md](PLAN.md) before adding a system. Don't add ideas nobody asked for.
+Read [PLAN.md](PLAN.md) before changing how the game plays or adding a system. Don't add ideas nobody asked for.
 
 ## Testing
 

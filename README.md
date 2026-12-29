@@ -32,6 +32,5 @@ Those with you also do as you do: lift what you lift, gather what you gather, go
 
 ## More
 
-- [DIRECTION.md](DIRECTION.md): what the game is
-- [PLAN.md](PLAN.md): how we get there, in stages
+- [PLAN.md](PLAN.md): what the game is becoming, and in what order
 - [AGENTS.md](AGENTS.md): how to work on the code

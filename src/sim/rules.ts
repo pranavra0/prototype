@@ -147,7 +147,7 @@ export const TRAILS = {
   bend: 6, // points on each side it is evened out over, two metres apart
 };
 
-/** The whole of the open world. See WORLD.md, and node tests/survey.mjs for what comes of it. */
+/** The whole of the open world. See node tests/survey.mjs for what comes of it. */
 export const WORLD = {
   country: 1000, // metres across, more or less
   empty: 0.4, // how many countries have hardly anybody in them

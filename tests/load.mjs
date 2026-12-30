@@ -16,14 +16,11 @@ export async function open() {
   for (const f of readdirSync(new URL('../src/sim/', import.meta.url)))
     Object.assign(all, await vite.ssrLoadModule(`/src/sim/${f}`));
   const R = (await import('@dimforge/rapier3d-compat')).default;
-  const log = console.warn;
-  console.warn = () => {};
   await R.init();
-  console.warn = log;
   const world = (seed, scene) => {
     const p = new R.World({ x: 0, y: -22, z: 0 });
     p.timestep = 1 / 120;
-    const w = all[scene](p, R, seed); // or what was kept, for `again`
+    const w = all[scene](p, R, seed);
     return {
       w,
       me: w.me,
@@ -35,5 +32,5 @@ export async function open() {
       },
     };
   };
-  return { ...all, w3: (await import('three')).Vector3, world, close: () => vite.close() };
+  return { ...all, world, close: () => vite.close() };
 }

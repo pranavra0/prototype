@@ -32,8 +32,3 @@ Nights are cold, and only a fire gives all your strength back. Daylight stops at
 Whoever hops at you wants something. In the bubble: crossed out is gone for good, an arrow down is here, an arrow to a sign is there, a spanner is mended. Each moon is a night out. After the = is what you get, and they stand next to it.
 
 Those with you also do as you do: lift what you lift, gather what you gather, go careful or run. It stops when you walk off, turn to something else, or call them.
-
-## More
-
-- [PLAN.md](PLAN.md): what the game is becoming, and in what order
-- [AGENTS.md](AGENTS.md): how to work on the code

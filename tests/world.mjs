@@ -109,22 +109,19 @@ const parts = {
       .filter(r => r.look !== 'trunk')
       .map(r => (now.has(r.id) ? difference(kept(r), kept(now.get(r.id)), r.name) : `${r.name} is gone`))
       .filter(Boolean);
-    ok('everything comes back from a save as it was', !wrong.length, `${now.size} things. ${wrong.slice(0, 5)}`);
-    ok('once', !twice(t.w).length, twice(t.w).join());
+    const whole = !wrong.length && !twice(t.w).length;
+    ok('everything comes back from a save as it was', whole, wrong.slice(0, 5).join());
     const same = Math.abs(t.w.clock - w.clock) < 1e-6 && Math.abs(t.w.water.total() - w.water.total()) < 0.05;
     ok('with the time, the water and your van', same && t.w.van.id === van.id);
     ok('and a felled tree stays down', t.w.land.gone.has(tree));
 
     visit(t, faraway(t.w), 4);
-    ok(
-      'what you leave is put away',
-      [van, truck, slab].every(e => !t.w.entities.has(e.id)),
-    );
+    const away = [van, truck, slab].every(e => !t.w.entities.has(e.id));
+    ok('what you leave is put away', away);
     visit(t, { x: 0, z: 0 }, 4);
     const back = new Map(everything(t.w).map(r => [r.id, r]));
-    ok('and is there when you return', mine.every(id => back.has(id)) && !twice(t.w).length);
-    const v = t.w.entities.get(van.id);
-    ok('with what was in it', v?.van.fuel === 0.77 && v.bed.items.some(i => i));
+    ok('and there again when you return', mine.every(id => back.has(id)) && !twice(t.w).length);
+    ok('with what was in it', back.get(van.id).fuel === 0.77 && back.get(van.id).bed.some(i => i));
   },
 
   /** People are somewhere, once, whatever you do: save, come and go, or black out. */
@@ -225,11 +222,7 @@ const parts = {
       put(trip, { x: his.x * k, z: his.z * k });
     });
     const slow = all[Math.floor(all.length * 0.998)];
-    ok(
-      'travelling at the speed of a van',
-      slow < 8,
-      `${slow.toFixed(2)} ms, at most 8. Worst ${all.at(-1).toFixed(1)}`,
-    );
+    ok('travelling fast', slow < 8, `${slow.toFixed(2)} ms, at most 8. Worst ${all.at(-1).toFixed(1)}`);
   },
 };
 parts[part](...args);

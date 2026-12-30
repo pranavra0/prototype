@@ -21,7 +21,3 @@ npm run dev
 | Hold R | look about: what everyone near is after, the time of day and where your vehicle is. Nothing over their head: they are free | the same |
 | G | send as many as it needs where you look: the one you just called first, then the nearest. Hold: everyone | tell whoever drives where to go |
 | T | show thoughts, in development only | the same |
-
-Whoever hops at you wants something. The bubble shows what, and after the = is what you get, which they stand next to. When it has happened they give it to you, or come along.
-
-Those with you also do as you do: lift what you lift, gather what you gather, go careful or run. It stops when you walk off, turn to something else, or call them.

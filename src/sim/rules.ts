@@ -87,6 +87,18 @@ export const LASH = {
   low: 0.5, // how far down the side of something an axle goes: 0 the middle, 1 the bottom edge
 };
 
+/** On top of something with wheels. */
+export const RIDE = {
+  stiff: 2.5, // metres a second slower each second, by itself
+  kicks: 7, // metres a second faster each second, up to the pace they walk at
+  brakes: 4, // and slower
+  turns: 1.5, // how far round it goes in a second, leaning all the way
+  quick: 40, // how soon it does
+  edge: 0.4, // metres from it that they keep
+  shuffles: 6, // and how soon
+  weighs: 4, // how many times their own weight they can still throw about
+};
+
 /** The way from one light to the next. */
 export const JOURNEY = {
   leg: 3, // bad places in between

@@ -21,7 +21,10 @@ export const TURNS = [
 export function layAt(w: World, who: Entity, held: Entity, look: P2, turn = 0, to?: Entity | null, spot?: P3): Pose {
   const me = who.body.pos,
     q = yawQ(Math.atan2(look.x, look.z)).multiply(TURNS[turn]);
-  if (to && spot && whole(held).length < 2) return free(w, who, held, fit(held, to, spot, q));
+  if (to && spot && whole(held).length < 2) {
+    const there = fit(held, to, spot, q);
+    return held.axle ? there : free(w, who, held, there); // what a wheel goes on is lifted onto it
+  }
   const all = posed(held, { pos: new Vector3(), q }).flatMap(o => [...edges(o)]),
     along = (p: P2) => p.x * look.x + p.z * look.z,
     aside = (p: P2) => p.x * look.z - p.z * look.x,

@@ -467,6 +467,8 @@ function prompts(me: Entity) {
     else if (!mine.walker) add(mine, { key: 'Q', word: 'turn', down: held('KeyQ') });
   }
 
+  if (s.rides) add(me, { key: 'Space', word: 'jump off', down: held('Space') });
+
   const shownOver = new Set<Entity>();
   for (const [e, list] of over) {
     if (e === mine) {

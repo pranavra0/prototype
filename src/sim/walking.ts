@@ -12,6 +12,7 @@ import { type World, flat, yawQ, leanQ, loadOf, weak } from './world';
 import { drop } from './hands';
 import { push, hurt } from './harm';
 import { whole } from './lashing';
+import { ride, rolls } from './riding';
 import { buoyancy, dense, plunge } from './floating';
 import { hit, tread } from './sounds';
 
@@ -50,7 +51,7 @@ export function walking(w: World, dt: number) {
   for (const e of w.with('walker')) {
     if (e.item?.in) continue;
     e.walker.t += dt;
-    const step = footing(w, e);
+    const step = footing(w, e, dt);
     if (e.walker.state !== 'up') e.walker.bob = 0;
     if (e.walker.state === 'down') {
       lie(e);
@@ -83,7 +84,7 @@ function edge(w: World, b: Body, reach: number) {
 }
 
 /** What is under the feet, and whether they are on it. */
-function footing(w: World, e: With<'walker'>): Stride {
+function footing(w: World, e: With<'walker'>, dt: number): Stride {
   const s = e.walker,
     b = e.body,
     rest = b.half.y + s.lift;
@@ -129,8 +130,12 @@ function footing(w: World, e: With<'walker'>): Stride {
   }
   const grip = (onLand ? land.grip : 0.85) * (sub ? 0.7 : 1);
   s.grounded = s.state !== 'down' && d < rest + sticky && w.t - s.jumped > 0.12 && held < 0.98;
+  const o = s.grounded && hit && !onLand && loose(w, e, hit.collider.parent()?.handle),
+    way = o && !e.ties?.length ? rolls(o) : null;
   if (!s.grounded) on = run;
-  else if (hit && !onLand) on = bearing(w, e, hit.collider.parent()?.handle, d) ?? on;
+  else if (o) on = bearing(e, o, d);
+  s.rides = way && o ? o : null;
+  if (o && way) on = ride(e, o, way, on, dt);
   const v = b.rb.linvel(); // including any shove since the last step
   return {
     load: (loadOf(e) * 60) / b.mass,
@@ -151,12 +156,13 @@ function footing(w: World, e: With<'walker'>): Stride {
   };
 }
 
+const loose = (w: World, e: Entity, handle?: number) =>
+  w.near(e.body.pos, 6).find(o => o !== e && !o.walker && o.body.rb.handle === handle);
+
 /** Standing on something loose: it carries them along, and has to carry them. */
-function bearing(w: World, e: With<'walker'>, handle: number | undefined, d: number): P2 | null {
+function bearing(e: With<'walker'>, o: Entity, d: number): P2 {
   const b = e.body,
-    o = w.near(b.pos, 6).find(o => o !== e && !o.walker && o.body.rb.handle === handle);
-  if (!o) return null;
-  const at = { x: b.pos.x, y: b.pos.y - d, z: b.pos.z },
+    at = { x: b.pos.x, y: b.pos.y - d, z: b.pos.z },
     { x, z } = o.body.rb.velocityAtPoint(at);
   o.body.rb.applyImpulseAtPoint({ x: 0, y: (-(b.mass + loadOf(e)) * g) / 120, z: 0 }, at, true);
   return rolling(e, o) ?? { x, z };
@@ -265,8 +271,9 @@ function pushOff(w: World, e: With<'walker'>, step: Stride, dt: number) {
     brace = s.grounded && s.load.at(-1)?.rope && i.x * s.pull.x + i.z * s.pull.z <= 0 ? 1 : 0, // they lean against the line they hold, unless they go along with it
     dug = brace && i.haul > 0,
     legs = dug ? HAUL.feet : s.grounded ? 24 : (e.ties?.length && !step.sub ? 0 : step.sub ? RULES.stroke : 6) / slow;
-  const ax = clamp((i.x * top + step.on.x - step.vx) * rate - s.pull.x * brace, -legs, legs),
-    az = clamp((i.z * top + step.on.z - step.vz) * rate - s.pull.z * brace, -legs, legs);
+  const goes = s.rides ? 0 : top; // their feet stay where they are
+  const ax = clamp((i.x * goes + step.on.x - step.vx) * rate - s.pull.x * brace, -legs, legs),
+    az = clamp((i.z * goes + step.on.z - step.vz) * rate - s.pull.z * brace, -legs, legs);
   // The slope pulls too. What the feet ask of the ground is the difference, and the legs and the ground only give so much.
   // So does the water, more the deeper they are in it, and it takes weight off their feet.
   const past = { x: step.run.x - step.vx, z: step.run.z - step.vz },
@@ -313,7 +320,9 @@ function pushOff(w: World, e: With<'walker'>, step: Stride, dt: number) {
 
 /** What the feet asked for and did not get. If it was to stop or to turn, the rest of them goes on without the feet. */
 function skid(w: World, e: With<'walker'>, step: Stride, x: number, z: number, dt: number) {
-  const { vx, vz, load } = step,
+  const { load, on } = step,
+    vx = step.vx - on.x,
+    vz = step.vz - on.z,
     v = Math.hypot(vx, vz),
     faster = Math.max(0, x * vx + z * vz) / (v * v || 1), // they only fail to speed up: no harm in that
     k = v * RULES.skid * (1 + load / RULES.topples) * dt,

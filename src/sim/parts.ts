@@ -69,6 +69,7 @@ export interface Walker {
   t: number;
   from: Quaternion;
   grounded: boolean;
+  rides: Entity | null; // what they stand on, if it has wheels
   air: number;
   jumped: number;
   accel: P2;

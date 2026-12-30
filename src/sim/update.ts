@@ -10,6 +10,7 @@ import { journey } from './journey';
 import { lashings } from './lashing';
 import { ropes } from './links';
 import { people } from './people';
+import { axles } from './riding';
 import { RULES } from './rules';
 import { scatter } from './scatter';
 import { feelings } from './senses';
@@ -70,6 +71,7 @@ export function update(w: World, dt: number, control?: () => void) {
   ropes(w, dt);
   lashings(w);
   sliding(w, dt);
+  axles(w, dt);
   fires(w, dt);
   soaking(w, dt);
   feelings(w);

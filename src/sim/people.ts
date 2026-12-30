@@ -79,7 +79,12 @@ export function people(w: World) {
     }
     if (A.task?.target?.dead) A.next = 0;
     else if (A.task) pursue(w, me, A.task);
-    mindEdge(w, me);
+    if (s.rides) {
+      const { want, rides } = me.agent.boss.walker!;
+      if (rides === s.rides)
+        Object.assign(i, { x: want.x, z: want.z }); // all together
+      else i.jump = !!(i.x || i.z);
+    } else mindEdge(w, me);
     if (inHands(me)?.rope?.a && (A.task?.key === 'line' || !s.grounded)) i.haul = 1; // up they go
   }
 }

@@ -43,7 +43,8 @@ export const ACTIONS: Record<ActionId, Action> = {
     range: LAY.takes,
     dur: 0,
     need: { hands: 'room' },
-    offers: (t, _w, who) => !!t.item && !held(t) && !whole(t).includes(who) && !t.rope?.b && !hanging(t),
+    offers: (t, _w, who) =>
+      !!t.item && !held(t) && !whole(t).some(o => o === who || o === who.walker!.rides) && !t.rope?.b && !hanging(t),
     done: (w, who, a) => take(w, who, a.target),
   },
   putdown: {

@@ -10,11 +10,11 @@ import { at, type World } from './world';
 
 /** How often each is found, and how many lie together at most. */
 const HEAPS = [
-  { look: 'drum', often: 0.3, most: 3 },
-  { look: 'log', often: 0.25, most: 3 },
-  { look: 'rope', often: 0.3, most: 2 },
+  { look: 'drum', often: 0.25, most: 3 },
+  { look: 'log', often: 0.2, most: 3 },
+  { look: 'rope', often: 0.2, most: 2 },
   { look: 'spear', often: 0.05, most: 2 },
-  { look: 'wheel', often: 0.05, most: 2 },
+  { look: 'wheel', often: 0.25, most: 4 },
   { look: 'brazier', often: 0.05, most: 1 },
 ] as const;
 

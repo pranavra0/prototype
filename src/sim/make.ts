@@ -119,6 +119,7 @@ const walker = (o: Partial<Walker>): Walker => ({
   t: 0,
   from: new Quaternion(),
   grounded: true,
+  rides: null,
   air: 0,
   jumped: -9,
   accel: { x: 0, z: 0 },

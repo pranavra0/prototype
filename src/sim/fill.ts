@@ -47,7 +47,7 @@ export function fill(land: Land, v: Valley) {
   const lair = site(land, {
     ...{ id: 'his', form: HIS[Math.floor(h(2) * HIS.length)], i: 0, big: true, x: his.x, z: his.z, y: his.y },
     ...{ yaw: bearing(v.door, his), long: 88, tones: DARK, plenty: 'crate' },
-    folk: ['guards', 'guards', 'guards'],
+    folk: ['guards', 'guards'],
     stands: ['maker', 'hauler', 'tank'],
   });
   sites.push(lair);
@@ -102,7 +102,12 @@ export function fill(land: Land, v: Valley) {
   bits(land, v, tones);
 
   for (const s of sites) raise(land, s);
-  door(land, v, lair);
+  posts(
+    land,
+    v,
+    lair,
+    sites.find(s => s.id === 'bridge')!,
+  );
   for (const p of [his, ...camps])
     p.mast = mast(
       p,
@@ -181,15 +186,23 @@ function bits(land: Land, v: Valley, tones: [string, string][]) {
     }
 }
 
-/** Some of his always stand where the way comes in. */
-function door(land: Land, v: Valley, s: Site) {
-  const k = 1 - 10 / flat(v.door, v.his),
-    p = { x: v.his.x + (v.door.x - v.his.x) * k, z: v.his.z + (v.door.z - v.his.z) * k },
-    spot = {
-      ...{ ...p, y: land.shape(p.x, p.z), covered: 0, high: 0, narrow: 0, closed: 0, deep: 0, wet: 0 },
-      ...{ up: false, reach: true, wide: true },
-    };
-  s.dens.push({ id: s.id + '/door', n: s.dens.length, spot, over: spot, who: 'guards' });
+/** He is where the way comes in, by his fire, with some of his. And some always stand at the bridge. */
+function posts(land: Land, v: Valley, lair: Site, bridge: Site) {
+  const post = (s: Site, name: string, who: Who, { x, z }: P2) => {
+      const spot = {
+        ...{ x, z, y: land.shape(x, z), covered: 0, high: 0, narrow: 0, closed: 0, deep: 0, wet: 0 },
+        ...{ up: false, reach: true, wide: true },
+      };
+      s.dens.push({ id: s.id + '/' + name, n: s.dens.length, spot, over: spot, who });
+    },
+    from = (a: P2, b: P2, by: number) => {
+      const k = by / flat(a, b);
+      return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k };
+    },
+    near = [...v.bridge].sort((p, q) => flat(p, v.his) - flat(q, v.his));
+  post(lair, 'him', 'him', from(v.door, v.his, 12));
+  post(lair, 'door', 'guards', from(v.door, v.his, 6));
+  post(bridge, 'end', 'guards', from(near[0], near[1], -5));
 }
 
 /** What the sign is on: their pole, or the tallest thing he has. */

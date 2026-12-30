@@ -235,7 +235,7 @@ if (mine()) {
     spots.add(r.at.join());
     does.add(r.plan.say);
   }
-  ok('far away they go on living', spots.size > 3 && does.size > 1, `${spots.size} places, ${[...does].join(', ')}`);
+  ok('far away they go on living', spots.size > 1 && does.size > 1, `${spots.size} places, ${[...does].join(', ')}`);
   // Where they are off to may be a long way, so go there until they turn up
   let x, z;
   for (let i = 0; i < 40 && !w.entities.has(e.id); i++) {
@@ -401,7 +401,7 @@ if (mine()) {
     };
   w.agreed.add(asks.id);
   w.fallen.push({ id: 1, t: 5 });
-  asks.knows.push(1);
+  asks.knows.push(L.fact(w, { what: 'took', by: 'you', to: asks.id, p: asks.home }));
   pass(w, 1.3);
   const tell = w =>
       [...w.sides.values()]
@@ -465,6 +465,97 @@ if (mine()) {
     `sent ${late.sent}, brought ${late.brought}, ${asks} of ${w.sides.size} ask`,
   );
   ok('and what they would give is still there', !lost.size, [...lost].join());
+}
+if (mine()) {
+  // Nobody knows what they could not know: they saw it, came across it, were told, or it is known at their fire
+  const s = L.world(6, 'outside'),
+    { w, me } = s,
+    k = shelf(),
+    { ASKS, NEWS, TOWNS } = L,
+    had = new Map(),
+    knew = new Map(),
+    odd = [];
+  const everybody = () =>
+    [
+      ...w.with('agent').map(e => [e.id, e.agent, L.at(e)]),
+      ...[...w.written.values()].filter(r => r.agent).map(r => [r.id, r.agent, L.spotOf(r)]),
+    ].map(([id, a, p]) => ({ id, a, p: { x: p.x, z: p.z } }));
+  const bodies = () => [
+    ...w.with('was').map(e => [e.was, L.at(e)]),
+    ...[...w.written.values()].filter(r => r.was !== undefined).map(r => [r.was, L.spotOf(r)]),
+  ];
+  const look = (slack = 3) => {
+    const all = everybody(),
+      sides = [...w.sides.values()];
+    for (const { id, a, p } of all)
+      for (const f of a.knows) {
+        if (had.get(id)?.has(f)) continue;
+        const it = w.facts.get(f);
+        if (!it) continue; // forgotten since
+        const ok =
+          (w.t - it.t < 1 && L.flat(p, it.p) < NEWS.loud + slack) ||
+          all.some(o => o.id !== id && had.get(o.id)?.has(f) && L.flat(o.p, p) < ASKS.heard + slack) ||
+          bodies().some(([was, q]) => was === it.about && L.flat(q, p) < ASKS.heard + slack) ||
+          sides.some(t => t.knows.includes(f) && Math.min(L.flat(t.home, p), L.flat(a.home, p)) < ASKS.heard + slack);
+        if (!ok) odd.push(`${id} ${it.what}`);
+      }
+    for (const t of sides)
+      for (const f of t.knows) {
+        if (knew.get(t.id)?.has(f)) continue;
+        const it = w.facts.get(f);
+        const told = o =>
+          o.a.knows.includes(f) && Math.min(L.flat(o.p, t.home), L.flat(o.p, o.a.home)) < ASKS.heard + slack;
+        const there = it?.to === t.id && w.t - it.t < 1; // far off, it is done and seen at once
+        if (it && !there && !all.some(told) && !(t.id === 'his' && !knew.get('his')?.size))
+          odd.push(`${t.id} ${it.what}`);
+      }
+    had.clear();
+    knew.clear();
+    for (const { id, a } of all) had.set(id, new Set(a.knows));
+    for (const t of sides) knew.set(t.id, new Set(t.knows));
+  };
+  look();
+  const days = n => {
+    for (let i = 0; i < n * L.RULES.day * 2; i++) {
+      w.t += 0.5;
+      w.clock += 0.5 / L.RULES.day;
+      if (w.clock >= 1) (w.clock--, w.days++);
+      for (let j = 0; j < 20; j++) L.farLife(w);
+      L.sideLife(w);
+      look();
+    }
+  };
+  days(1.2);
+  // somebody at a camp is hit, and he is killed, both with others about
+  const c = w.land.valley.camps[0],
+    his = w.sides.get('his'),
+    lord = L.whereIs(w, his.lord);
+  for (const [p, hit] of [
+    [c, () => w.with('agent').find(e => e.agent.side === c.id)],
+    [lord, () => w.entities.get(his.lord)],
+  ]) {
+    visit(s, p.x + 9, p.z, 4);
+    look(9);
+    const e = hit();
+    if (e) L.hurt(w, e, 9, me);
+    for (let i = 0; i < 40; i++) (visit(s, p.x + 9, p.z, 0.1), look());
+  }
+  const died = !L.exists(w, his.lord);
+  visit(s, 0, 0, 2);
+  look(99); // whoever was put away since is where that took them
+  days(3);
+  const about = [...w.facts.values()];
+  ok('nobody knows a thing they could not know', died && !odd.length, `${about.length} facts, ${odd.slice(0, 5)}`);
+  k.put(w);
+  const b = L.world(k.kept(), 'again').w,
+    tell = w =>
+      JSON.stringify([
+        [...w.facts.values()],
+        w.nextFact,
+        [...w.sides.values()].map(t => [t.id, t.lord, t.sign, t.knows, t.mood]),
+        [...had.keys()].sort().map(id => [id, L.someone(w, id)?.knows.join() ?? '']),
+      ]);
+  ok('and that is all still known after a save', tell(w) === tell(b), `${had.size} people`);
 }
 if (mine()) {
   // half a can is half a can

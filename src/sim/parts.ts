@@ -172,7 +172,9 @@ export interface Walker {
   out: number; // out: seconds left of being knocked out
   hitAt: number;
   hurtBy: Entity | null;
+  hurtAt: number; // and when
   might: number; // how hard they hit for their weight
+  mortal?: boolean; // people are only knocked out, but not whoever is at the head of his place
 }
 
 /** Where a rope is tied. Things by id, for they may be far away. Without one it is a point on the ground, or a tree. */
@@ -297,6 +299,7 @@ export interface Agent {
   even: number; // just hit someone who had it coming
   home: P2;
   side: string; // who they belong with, by id: a camp, or whoever they live with. '' if nobody
+  knows: number[]; // what they have seen or been told, by fact id. Their side has it once they are home (news.ts)
   dir: P2;
   sight: number; // metres
   bond: Map<number, number>; // how much they like whom, by id. 0 a stranger, 1 a friend
@@ -318,6 +321,8 @@ export interface Trek {
   to: P2;
   via: P2[]; // the points on the way there
   town: string | null; // where it goes. Null: to look for some
+  toll?: boolean; // to take it from there, without asking
+  moves?: boolean; // to stay there
   back: boolean; // on the way home
   after?: { id: number; t: number }; // what they are trying to get at, and since when
   since: number;
@@ -462,7 +467,7 @@ export type With<K extends keyof Entity> = Entity & Required<Pick<Entity, K>>;
 
 export interface Events {
   town: {
-    what: 'found' | 'nothing' | 'sent' | 'brought' | 'came' | 'left' | 'over';
+    what: 'found' | 'nothing' | 'sent' | 'brought' | 'came' | 'left' | 'over' | 'toll' | 'took';
     town: string;
     kind?: Goods;
   }; // how a camp gets on // somebody comes to live in a spot
@@ -491,13 +496,14 @@ export interface Events {
   spilled: { from: Entity; at: Vector3; amount: number };
   stolen: { item: Entity; by: Entity; from: Entity };
   order: { zone: Entity };
-  cross: { who: Entity; with: Entity; why: string };
+  cross: { who: Entity; with: Entity; why: string; over?: Look }; // over: what they show for it
   hurt: { who: Entity; by: Entity | null; amount: number };
   died: { who: Entity };
   taken: { item: Entity; by: Entity };
   broke: { item: Entity };
   tied: { who: Entity; to: Entity | null };
   snapped: { rope: Entity };
+  gaveWay: { p: P3; by: Entity | null }; // a bridge
   hoisted: { item: Entity }; // enough hands on it: it is off the ground
   asks: { who: Entity }; // for something, of you
   agreed: { who: Entity; by: Entity; yes: boolean }; // you will do what they ask, or no longer

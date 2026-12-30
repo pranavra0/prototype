@@ -256,6 +256,7 @@ export const walker = (o: Partial<Walker> = {}): Walker => ({
   out: 0,
   hitAt: -9,
   hurtBy: null,
+  hurtAt: -999,
   might: 1,
   chill: 1,
   ...o,
@@ -316,6 +317,7 @@ export const agent = (home: P2, more: Partial<Agent> = {}): Agent => ({
   even: 0,
   home: { x: home.x, z: home.z, on: home.on },
   side: '',
+  knows: [],
   dir: { x: 0, z: 1 },
   sight: 12,
   bond: new Map(),
@@ -330,7 +332,7 @@ export const agent = (home: P2, more: Partial<Agent> = {}): Agent => ({
   ...more,
 });
 
-const pick = <T>(list: readonly T[]) => list[Math.floor(rnd(0, list.length))];
+export const pick = <T>(list: readonly T[]) => list[Math.floor(rnd(0, list.length))];
 
 const COATS = ['#dd2a20', '#2f9c95', '#8a5fb0', '#d08a48', '#e3bd37', '#eee6da', '#c86f98', '#3d5a80'];
 

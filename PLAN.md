@@ -142,10 +142,11 @@ For whoever writes the code. The names are meant to be used. Change them only fo
 ```ts
 /** Everyone who sticks together: a camp, his lot, or you and yours. */
 interface Side {
-  id: string; // 'you', 'him', or the camp's
+  id: string; // the camp's, or 'his' for his place, whoever has it now. You are 'you', and have none of these
   sign: { shape: SignShape; color: string };
   home: P2; // its fire
   folk: number[]; // by id
+  lord: number | null; // who is at the head of them. Only at his place
   makes: Goods | null;
   needs: Goods[];
   mood: Record<string, number>; // towards other sides, -1 to 1
@@ -157,10 +158,12 @@ interface Side {
 interface Fact {
   id: number;
   t: number;
-  what: 'killed' | 'hurt' | 'took' | 'gave' | 'broke' | 'mended';
+  what: 'killed' | 'hurt' | 'took' | 'gave' | 'broke';
   by: string | null; // a side. Null: they saw what came of it, not who did it
   to: string; // the side it was done to
+  doer?: number; // and who of them, by id
   about?: number; // an entity
+  look?: Look; // what it was, for when it is gone
   p: P2;
 }
 
@@ -192,7 +195,7 @@ type Ask = { from: number; prize: number | null } & ( // who asks, and what they
 | `answers.ts` | Whether that is done or can no longer be | new. The other table |
 | `prizes.ts` | What they give for it, and who makes off with it | new |
 | `pleading.ts` | How they ask | new |
-| `him.ts` | Makes him. Only what makes him himself | new, short |
+| `him.ts` | Makes him, says who holds what, sends for tolls, and lets others move in when he is gone | new |
 | `bubbles.ts` (outside `sim`) | Draws bubbles and moons, with what goes in them in `icons.ts`. `flags.ts` draws the flags | `marks.ts` |
 
 **Goes:** `countries.ts`, `lab.ts`, the river scene, the monolith and `WORLD.gate`, camps being found as you walk (`openTowns`, `surveyed`, `asked`), dens changing hands by a roll of the dice (`moving.ts`), wanderers sown per region.
@@ -216,12 +219,13 @@ A function of the seed, done once, before you start. `Land` still makes the grou
 
 ### News
 
-`news.ts` listens to events that are sent already (`hurt`, `died`, `stolen`, `taken`, `snapped`, `lit`) and makes a `Fact` of them. Then:
+`news.ts` listens to events that are sent already (`hurt`, `died`, `stolen`, `taken`), and to his bridge coming down (`gaveWay`), and makes a `Fact` of them. Then:
 
-- **Who saw it:** everyone near with a free line of sight, by the same `look()` in `senses.ts` that guards use. In the dark they see less far. Whoever saw it happen knows who did it.
+- **Who saw it:** everyone near with a free line of sight, by the same `look()` in `senses.ts` that guards use. In the dark they see less far. To know who did it they have to see whoever did it, not only what came of it.
 - **Who finds it later:** whoever comes across a body or a broken bridge gets the fact with `by: null`.
-- **Telling:** two people of the same side, or of sides that get on, share what they know when they are within 4 m for 2 seconds. At their own fire it goes into `Side.knows`.
+- **Telling:** two people of the same side, or of sides that get on, share what they know when they are within 4 m for 2 seconds. Somebody without a side tells anybody. Far away, those who come by the same spot do. At their own fire it goes into `Side.knows`.
 - **Only then does it count.** `Side.mood` changes once for each fact, when it gets home, by a table in `rules.ts`. Catch the witness on the way and nobody hears of it.
+- **You know why:** a side that cannot stand you goes for you when it sees you, and holds up in a bubble what it is about.
 - Facts are forgotten after five days, and nobody carries more than 30.
 
 ### Asks
@@ -237,7 +241,7 @@ Once each quarter of a day a side without an ask picks one. Each line of the fir
 
 The second table says when each is done or broken. They are plain questions, asked twice a second near you and once a quarter far off:
 
-- **rid:** done when the side knows of the death, or the body lies within 10 m of its fire. Broken if they died and nobody will ever know, after two days.
+- **rid:** done when the side knows of the death, or the body lies within 10 m of its fire. Broken if they died and nobody has heard after five days, when it is forgotten. Word takes two or three to get round.
 - **bring:** done when it lies at rest within 6 m of the fire.
 - **take:** done when they are within 10 m of that fire. Broken if they die, or the camp is gone.
 - **mend:** done when one of theirs has got across, or sees it burn or run.
@@ -248,11 +252,13 @@ The second table says when each is done or broken. They are plain questions, ask
 
 ### Him and holding
 
-He is a person with a big body, a high `grab`, and a side of his own. No `mind`, so he thinks like everybody. Guards belong to that side.
+He is a person with a big body, a high `grab`, and a side of his own. No `mind`, so he thinks like everybody. Guards belong to that side. People are only knocked out, but whoever is at the head of a greedy side can die (`mortal`).
 
-**Tolls:** a side whose leader has `grab` over 0.6 and that holds a bridge or a machine sends two people out each day for what it lacks, to whichever camp has the most of it. That is an ordinary `Trek` that takes instead of asks. Break their way, and they go to the nearest one they can still reach.
+**Tolls:** a side whose leader has `grab` over 0.6 and that holds a bridge or a machine sends two people out each day for what it lacks, to whichever camp has the most of it. That is an ordinary `Trek` that takes instead of asks. Break their way, and they go to the nearest one they can still reach. What they hold is given up last, and without it nothing comes in: clear his bridge and his machines, and his guards leave him one by one.
 
-**When he is gone:** his place holds nobody. Each side that knows it, and has more than four people, may send some to settle there. Whoever arrives first and stays has it.
+**His bridge** can be blown up. The middle comes down, and has to be laid over like any other gap.
+
+**When he is gone:** his place holds nobody. Each side that knows it, and has more than four people, may send some to settle there. Whoever arrives first and stays has it, and puts up their sign. It may go to their head: then there is a next one. While you are there, it is yours and nobody comes.
 
 ### Camping
 

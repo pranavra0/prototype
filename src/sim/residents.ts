@@ -3,6 +3,7 @@ import { seeded } from '../math';
 import type { Entity, Goods, Look, P2, Toy, Want } from './parts';
 import type { Placed } from './placed';
 import { GEAR, type Vehicle, VEHICLES } from './rules';
+import { him } from './him';
 import { at, type World } from './world';
 import { CHUNK, regionOf } from './land';
 import {
@@ -55,14 +56,14 @@ export function dwelling(w: World, den: Den): number[] {
   const first = w.numbers(cx, cz, 1, (l.at % 16) * 8);
   return Array.from({ length: KEEPERS[den.who].many[0] }, (_, i) => first + i).filter(id => exists(w, id));
 }
-export const manned = (w: World, den: Den) => dwelling(w, den).length > 0;
 
 /** Real, written down, or still just as the seed makes it. */
 export const exists = (w: World, id: number) =>
   w.entities.has(id) || w.written.has(id) || (w.seeded(id) && !w.gone.has(id));
 
 /** Which side those who live there are on. */
-export const sideAt = (site: Pick<Site, 'id'>, den: Den) => (site.id === 'his' ? 'his' : den.id);
+export const sideAt = (site: Pick<Site, 'id'>, den: Den) =>
+  site.id === 'his' || site.id === 'bridge' ? 'his' : den.id;
 
 /** Where something is now, or where the seed puts it if nobody has been there. */
 export function whereIs(w: World, id: number): P2 | null {
@@ -114,7 +115,9 @@ export function lookOf(w: World, id: number): Look | null {
   if (round !== 1) return lies(w, cx, cz)[n]?.kind ?? null;
   const who = densIn(w, cx, cz).find(l => l.at % 16 === n >> 3)?.den.who;
   return who
-    ? ({ beast: 'brute', guards: 'guard', little: 'goblin', camp: 'person', raiders: 'person' } as const)[who]
+    ? (
+        { him: 'person', beast: 'brute', guards: 'guard', little: 'goblin', camp: 'person', raiders: 'person' } as const
+      )[who]
     : null;
 }
 
@@ -123,6 +126,13 @@ const flatOf = ({ x, z }: P2): P2 => ({ x, z });
 /** Those who live in a spot are made. The same ones every time. */
 const moveIn = (w: World, cx: number, cz: number, l: Lived): Entity[] =>
   seeded(w.land.hash(cx + l.at * 97, cz, 902) * 2 ** 32, () => w.sow(cx, cz, () => dwellers(w, l), 1, (l.at % 16) * 8));
+
+/** The same, for one spot. */
+export function dwellersOf(w: World, den: Den): Entity[] {
+  const [cx, cz] = [regionOf(den.spot.x), regionOf(den.spot.z)],
+    l = densIn(w, cx, cz).find(l => l.den === den);
+  return l ? moveIn(w, cx, cz, l) : [];
+}
 
 const toys = Object.fromEntries(
   (Object.keys(GEAR.found) as Toy[]).map(k => [k, (w: World, p: P2, y?: number) => thing(w, k, p, y)]),
@@ -229,7 +239,7 @@ function dwellers(w: World, { site, den }: Lived) {
     home: P2 = { x: spot.x, z: spot.z, on: spot.up ? spot.y : undefined };
   for (let i = 0; i < n; i++) {
     const make: Record<Who, typeof stranger> = {
-        ...{ camp: stranger, raiders: stranger, guards: guard, beast: brute, little: goblin },
+        ...{ him, camp: stranger, raiders: stranger, guards: guard, beast: brute, little: goblin },
       },
       e = make[who](w, round(spot, i * 2.4, i ? 1.7 : 0), home);
     if (who === 'raiders') {
@@ -253,10 +263,10 @@ function dwellers(w: World, { site, den }: Lived) {
 export const living = (w: World, cx: number, cz: number): Entity[] =>
   densIn(w, cx, cz).flatMap(l => moveIn(w, cx, cz, l));
 
-/** The next thing to go and see, for somebody who is only passing through: a camp, or something big. */
-export function onwards(w: World, from: P2, pick: number): Want | null {
+/** The next thing to go and see, for somebody who is only passing through: a camp, or something big. alone: no camps, for those nobody wants there. */
+export function onwards(w: World, from: P2, pick: number, alone = false): Want | null {
   const all = sitesNear(w.land, from, 700, 'big').filter(
-    s => (s.form === 'camp' || s.ruin) && Math.hypot(s.x - from.x, s.z - from.z) > 90,
+    s => ((s.form === 'camp' && !alone) || s.ruin) && Math.hypot(s.x - from.x, s.z - from.z) > 90,
   );
   if (!all.length) return null;
   const s = all[Math.floor(pick * all.length)],

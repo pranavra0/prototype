@@ -4,7 +4,7 @@ import type { Site } from './sites';
 import type { Spot, Trait } from './spots';
 import { WORLD } from './rules';
 
-export type Who = 'camp' | 'raiders' | 'guards' | 'beast' | 'little';
+export type Who = 'him' | 'camp' | 'raiders' | 'guards' | 'beast' | 'little';
 
 interface Kind {
   likes: Partial<Record<Trait, number>>; // and dislikes
@@ -13,6 +13,7 @@ interface Kind {
 }
 
 export const KEEPERS: Record<Who, Kind> = {
+  him: { likes: {}, least: 0, many: [1, 1] }, // where, is up to fill.ts
   camp: { likes: {}, least: 0, many: [3, 6] }, // theirs are chosen in valley.ts
   raiders: { likes: { high: 1.3, narrow: 0.3, covered: 0.3 }, least: 0.4, many: [2, 4] },
   guards: { likes: { closed: 1.3, deep: 0.5, narrow: 0.2 }, least: 0.4, many: [2, 3] },

@@ -37,27 +37,23 @@ const LEAST = 13, // pixels across
   FAR = 1000;
 
 export class Signs {
-  private all: { p: Place; root: THREE.Group; size: number; paint: THREE.MeshBasicMaterial; color: THREE.Color }[];
+  private all: {
+    p: Place;
+    shape: SignShape;
+    root: THREE.Group;
+    size: number;
+    paint: THREE.MeshBasicMaterial;
+    color: THREE.Color;
+  }[];
   constructor(private w: World) {
     const { valley } = w.land;
     this.all = (valley ? [valley.his, ...valley.camps] : []).map(p => {
-      const root = new THREE.Group(),
-        color = new THREE.Color(p.sign.color),
+      const at = w.sides.get(p.id)?.sign ?? p.sign, // whose it is now
+        root = new THREE.Group(),
+        color = new THREE.Color(at.color),
         paint = new THREE.MeshBasicMaterial({ color, fog: false }),
-        size = p.id === 'his' ? 9 : 3.4,
-        bar = ([x, y, long, turn]: Bar, more: number, z: number, m: THREE.Material) => {
-          const b = new THREE.Mesh(cube, m);
-          b.position.set(x, y, z);
-          b.scale.set(long + more, THICK + more, 0.05);
-          b.rotation.z = turn;
-          root.add(b);
-        };
-      const edge = new THREE.MeshBasicMaterial({ color: p.id === 'his' ? '#e8e4da' : INK, fog: false });
-      for (const b of SHAPES[p.sign.shape]) {
-        bar(b, 0, 0.06, paint);
-        bar(b, 0, -0.06, paint);
-        bar(b, 0.1, 0, edge);
-      }
+        size = p.id === 'his' ? 9 : 3.4;
+      this.bars(root, at.shape, paint, p.id === 'his');
       scene.add(root);
       if (p.id === 'his') {
         const pole = new THREE.Mesh(cube, new THREE.MeshBasicMaterial({ color: INK }));
@@ -65,10 +61,37 @@ export class Signs {
         pole.scale.set(0.7, 13, 0.7);
         scene.add(pole);
       }
-      return { p, root, size, paint, color };
+      return { p, shape: at.shape, root, size, paint, color };
     });
   }
+  private bars(root: THREE.Group, shape: SignShape, paint: THREE.Material, his: boolean) {
+    root.clear();
+    const edge = new THREE.MeshBasicMaterial({ color: his ? '#e8e4da' : INK, fog: false }),
+      bar = ([x, y, long, turn]: Bar, more: number, z: number, m: THREE.Material) => {
+        const b = new THREE.Mesh(cube, m);
+        b.position.set(x, y, z);
+        b.scale.set(long + more, THICK + more, 0.05);
+        b.rotation.z = turn;
+        root.add(b);
+      };
+    for (const b of SHAPES[shape]) {
+      bar(b, 0, 0.06, paint);
+      bar(b, 0, -0.06, paint);
+      bar(b, 0.1, 0, edge);
+    }
+  }
+  /** Somebody else has his place, and it shows. */
+  private changed() {
+    const now = this.w.sides.get('his')?.sign,
+      s = this.all.find(o => o.p.id === 'his');
+    if (!now || !s) return;
+    s.color.set(now.color);
+    if (now.shape === s.shape) return;
+    s.shape = now.shape;
+    this.bars(s.root, now.shape, s.paint, true);
+  }
   draw() {
+    this.changed();
     const eye = camera.position, // the scene is moved, the camera is not: both count from the base
       { base } = this.w,
       tall = (innerHeight / 2 / Math.tan(((camera.fov / 2) * Math.PI) / 180)) * 1,

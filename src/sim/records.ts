@@ -48,6 +48,7 @@ export interface Rec {
     out: number;
     chill: number;
     temper: Temper;
+    mortal?: boolean;
     mood: [number, number][];
   };
   agent?: {
@@ -55,6 +56,7 @@ export interface Rec {
     side: string;
     sight: number;
     bond: [number, number][];
+    knows: number[];
     likes: ItemKind | null;
     fears: Agent['fears'];
     yours?: boolean;
@@ -82,7 +84,7 @@ const knotted = (e: End): End => ({ ...e, p: { x: r2(e.p.x), y: r2(e.p.y), z: r2
 /** The seed can make it again just as it is, so there is nothing to remember. */
 export function untouched(w: World, e: Entity): boolean {
   if (!w.seeded(e.id) || e.touched || e.stuff?.burning || e.stuff?.done) return false;
-  if (e.bed?.items.some(i => i) || e.walker?.load.length) return false;
+  if (e.bed?.items.some(i => i) || e.walker?.load.length || e.agent?.knows.length || e.agent?.trek) return false;
   return !e.agent?.bond.size && !e.walker?.mood.size && !e.agent?.boss;
 }
 
@@ -144,9 +146,18 @@ export function write(w: World, e: Entity): Rec {
       temper: Object.fromEntries(Object.entries(k.temper).map(([n, v]) => [n, r2(v)])) as unknown as Temper,
       mood: pairs(k.mood),
     };
+    if (k.mortal) r.walker.mortal = true;
   }
   if (a)
-    r.agent = { home: spot(a.home), side: a.side, sight: a.sight, bond: pairs(a.bond), likes: a.likes, fears: a.fears };
+    r.agent = {
+      home: spot(a.home),
+      side: a.side,
+      knows: [...a.knows],
+      sight: a.sight,
+      bond: pairs(a.bond),
+      likes: a.likes,
+      fears: a.fears,
+    };
   if (a?.want) r.agent!.want = { ...a.want, rest: r2(a.want.rest) };
   if (a?.trek) r.agent!.trek = { ...a.trek, via: [...a.trek.via] };
   if (a?.boss) r.agent!.yours = true;
@@ -222,6 +233,7 @@ export function read(w: World, r: Rec): Entity {
     const { home, bond, yours, ...rest } = r.agent;
     const self = make.agent(home, {
       ...rest,
+      knows: [...rest.knows],
       bond: new Map(bond),
       boss: yours ? w.me : null,
       trek: rest.trek ? structuredClone(rest.trek) : null,

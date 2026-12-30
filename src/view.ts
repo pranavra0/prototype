@@ -144,8 +144,11 @@ export class View {
       case 'pleased':
       case 'swung':
       case 'lit':
+        kick(d.who);
+        break;
       case 'cross':
         kick(d.who);
+        if (d.over) this.over.show(d.who, d.over);
         break;
       case 'woke':
       case 'alarmed':
@@ -462,7 +465,8 @@ export class View {
     const p = at(this.w.me),
       now = new Set(this.w.land.sites(p, FAR));
     for (const [site, m] of this.sites)
-      if (!now.has(site)) {
+      if (!now.has(site) || m.count !== site.boxes.length) {
+        // out of sight, or something has come off it
         scene.remove(m);
         m.dispose();
         this.sites.delete(site);

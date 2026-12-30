@@ -231,10 +231,9 @@ export const ASKS = {
   sore: 3, // how many of those there are
   relief: 0.6, // how much better they feel about it once it is done
   heard: 30, // metres from which one of theirs sees somebody die, or something run
-  body: 10, // metres from the fire that a body is brought to
   fire: 6, // and anything else
   there: 10, // and somebody who wants to be there
-  forever: 2, // days after which nobody will find out any more
+  forever: 5, // days after which nobody will find out any more: by then it is forgotten
   reach: [50, 420] as [number, number], // metres to something heavy, or to a wreck
   goods: 3, // of a kind there have to be before some of it is given away
   prize: 15, // metres from the fire to what they would give
@@ -244,6 +243,38 @@ export const ASKS = {
   close: 10, // and from which they show what it is
   hop: [2.5, 5] as [number, number], // seconds from one hop to the next
   look: 11, // and from one look over there to the next
+  crowd: 4, // people a side has more of before some of them can go and live in his place
+};
+
+/** What people see, tell and hold against each other. See news.ts. */
+export const NEWS = {
+  mood: { killed: -1, hurt: -0.25, took: -0.25, broke: -0.6, gave: 0.3 }, // how a side feels about whoever did that to it
+  lately: 90, // seconds after hurting somebody that their death is still your doing
+  minor: 0.1, // a blow under this is not worth telling
+  loud: 60, // metres from which everybody knows that something big came down
+  carry: 30, // facts one person can keep in mind
+  days: 5, // until they are forgotten
+  tell: 2, // seconds two have to be together to tell each other
+  near: 4, // and metres
+  sees: 14, // metres at which a side that cannot stand somebody goes for them
+  cross: 0.6, // how cross each of them is then
+};
+
+/** Him, and whoever comes after him. See him.ts. */
+export const HIM = {
+  size: [1.55, 1.9] as [number, number], // 1 is an ordinary person
+  whole: 2, // strength
+  colors: ['#7a1f2b', '#23222a', '#4b2a6b', '#1f4a3a', '#8a4a12'],
+  toll: 0.6, // grab over which somebody at the head of a side takes what it lacks from others
+  next: [0.2, 1] as [number, number], // what having his place does to whoever takes it over
+  each: 2, // people sent out for that a day
+  holds: 26, // metres from a place that count as being there
+  settlers: 2, // who go together to live in it
+  stock: [
+    ['wood', 4],
+    ['food', 4],
+    ['crate', 3],
+  ] as ['wood' | 'food' | 'crate', number][],
 };
 
 /** What can be switched on, and cloth. */

@@ -4,23 +4,30 @@ import { rnd } from '../math';
 import type { Goods, P2, Trek } from './parts';
 import { file, replan, spotOf } from './life';
 import type { Rec } from './records';
+import { atHome } from './asks';
+import { greedy, movesIn } from './him';
+import { fact, hearth, learn, visit } from './news';
 import { RULES, TOWNS } from './rules';
 import { countOf, DAILY, fresh, lacks, type Lot, lots, someone, type Side, sideOf, spend } from './sides';
 import { between } from './ways';
 import { flat, type World } from './world';
 
-const LIGHT: Goods[] = ['wood', 'fuel', 'food', 'crate', 'rope']; // what one person can carry
+export const LIGHT: Goods[] = ['wood', 'fuel', 'food', 'crate', 'rope']; // what one person can carry
+
+/** Those with nothing on their hands. */
+export const freeFolk = (w: World, t: Side) =>
+  t.folk.filter(id => {
+    const a = someone(w, id),
+      e = w.entities.get(id),
+      r = w.written.get(id);
+    if (!a || a.trek || t.ask?.from === id || (t.ask?.kind === 'take' && t.ask.who === id)) return false;
+    return e ? e.walker!.out <= 0 && !e.item?.in && !e.walker!.load.length : !!r && !r.tied && !r.load?.length;
+  });
 
 /** Who goes out for what, and who takes something to another camp. Somebody always stays, unless they are alone. */
 export function sendOut(w: World, t: Side) {
   const l = lots(w, t.home),
-    free = t.folk.filter(id => {
-      const a = someone(w, id),
-        e = w.entities.get(id),
-        r = w.written.get(id);
-      if (!a || a.trek || t.ask?.from === id || (t.ask?.kind === 'take' && t.ask.who === id)) return false;
-      return e ? e.walker!.out <= 0 && !e.item?.in && !e.walker!.load.length : !!r && !r.tied && !r.load?.length;
-    });
+    free = freeFolk(w, t);
   t.coming = t.coming.filter(([, until]) => until > w.t);
   const go = (trek: Omit<Trek, 'back' | 'since'>) => setOut(w, free.pop()!, { ...trek, back: false, since: w.t }),
     stays = t.ask && t.folk.includes(t.ask.from) ? 0 : 1, // whoever asks for something is there anyway
@@ -34,7 +41,14 @@ export function sendOut(w: World, t: Side) {
     let n = countOf(l, kind);
     if (n < TOWNS.much || !room()) continue;
     const others = [...w.sides.values()]
-      .filter(o => o !== t && flat(o.home, t.home) < TOWNS.apart && !o.coming.some(c => c[0] === kind))
+      .filter(
+        o =>
+          o !== t &&
+          !greedy(w, o) &&
+          o.folk.length &&
+          flat(o.home, t.home) < TOWNS.apart &&
+          !o.coming.some(c => c[0] === kind),
+      )
       .sort((a, b) => flat(a.home, t.home) - flat(b.home, t.home));
     for (const o of others) {
       if (!lacks(o, lots(w, o.home)).includes(kind)) continue;
@@ -63,13 +77,13 @@ export function sendOut(w: World, t: Side) {
   }
 }
 
-function setOut(w: World, id: number, trek: Trek) {
+export function setOut(w: World, id: number, trek: Trek) {
   const e = w.entities.get(id),
     r = w.written.get(id);
   if (e?.agent) e.agent.trek = trek;
   else if (r?.agent)
     replan(w, r, () => {
-      if (!trek.town || load(w, r, trek)) r.agent!.trek = trek;
+      if (!trek.town || trek.toll || trek.moves || load(w, r, trek)) r.agent!.trek = trek;
     });
 }
 
@@ -94,14 +108,22 @@ export function arrived(w: World, r: Rec) {
     };
   if (trek.back) {
     if (r.load) w.emit('town', { what: 'brought', town: a.side, kind: trek.kind });
-    put(a.home);
+    const own = sideOf(w, a);
+    put(own?.home ?? a.home);
+    if (own) hearth(w, own, a);
     delete a.trek;
     return;
   }
   const own = sideOf(w, a);
+  if (trek.moves && movesIn(w, r)) return void delete a.trek;
   if (trek.town) {
     const o = w.sides.get(trek.town);
-    if (o) {
+    if (o && trek.toll) robbed(w, r, own!, o, trek.kind);
+    else if (o && !trek.moves) {
+      if (r.load) {
+        given(w, own, o, r);
+        visit(w, o, a);
+      }
       if (r.load) w.emit('town', { what: 'brought', town: o.id, kind: trek.kind });
       put(o.home);
       const swap = theirs(w, own, o, trek.kind);
@@ -117,8 +139,27 @@ export function arrived(w: World, r: Rec) {
     w.emit('town', { what: 'found', town: own.id, kind: trek.kind });
   } else w.emit('town', { what: 'nothing', town: own?.id ?? '', kind: trek.kind });
   trek.back = true;
-  trek.to = { ...a.home };
+  trek.to = { ...(own?.home ?? a.home) };
 }
+
+/** Out of sight: they take it, and whoever is at home sees who does. */
+function robbed(w: World, r: Rec, own: Side, o: Side, kind: Goods) {
+  const loot = lots(w, o.home)
+    .filter(l => l.kind === kind)
+    .slice(0, 2);
+  if (!loot.length) return;
+  r.load = loot.map(l => spend(w, l));
+  if (!o.folk.some(id => atHome(w, o, id))) return;
+  const { home } = o;
+  learn(
+    w,
+    o,
+    fact(w, { what: 'took', by: own.id, to: o.id, doer: own.lord ?? r.id, about: loot[0].id, look: kind, p: home }),
+  );
+}
+
+const given = (w: World, own: Side | undefined, o: Side, r: Rec) =>
+  own && learn(w, o, fact(w, { what: 'gave', by: own.id, to: o.id, doer: r.id, about: r.load![0].id, p: o.home }));
 
 /** What there is most of there, for the way back. Not what they brought, and nothing there is enough of at home. */
 export function theirs(w: World, own: Side | undefined, o: Side, brought: Goods): Lot | null {

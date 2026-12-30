@@ -5,8 +5,10 @@ import { canLift, inHands } from './hands';
 import type { Entity, P2, Trek, Want } from './parts';
 import { first, known, type Me, nearest, openFloor, place, taken } from './planning';
 import { onwards } from './residents';
-import { RULES, TOWNS } from './rules';
+import { HIM, RULES, TOWNS } from './rules';
+import { isKept } from './asks';
 import { theirs } from './carriers';
+import { movesIn } from './him';
 import { sideOf } from './sides';
 import { beside, goThere, hitOut, type Mull, wish } from './wants';
 import { between, onward as wayTo } from './ways';
@@ -46,7 +48,7 @@ export function trekking(m: Mull, t: Trek) {
     value = 0.85,
     head = () => {
       t.back = true;
-      t.to = { ...A.home };
+      t.to = { ...(own ?? A).home };
       const from = [...w.sides.values()].find(o => o !== own && flat(o.home, here) < 40);
       t.via = (from && own && between(w, from, own)) ?? []; // the way they came
     };
@@ -56,8 +58,25 @@ export function trekking(m: Mull, t: Trek) {
     return;
   }
   const mine = held?.look === t.kind;
+  if (t.moves && !t.back && flat(here, t.to) < 9) return movesIn(w, me) ? undefined : head();
+  if (t.toll && !t.back) {
+    const o = w.sides.get(t.town!);
+    if (mine || !o) return head();
+    if (flat(here, o.home) < 14) {
+      // Whatever there is of it, but for what somebody else has been promised
+      const some = nearest(
+        w,
+        me,
+        'pickup',
+        e => is(e) && !isKept(w, e.id) && !taken(w, e, me) && flat(at(e), o.home) < TOWNS.yard,
+      );
+      if (some)
+        return wish(m, 'trek', value, first(w, me, 'pickup', some), `take the ${some.name} off them`, false, some);
+      if (flat(here, o.home) < 5) return head(); // they have had a good look
+    }
+  }
   // First they need some of it in hand
-  if (t.town && !t.back && !mine) {
+  if (t.town && !t.back && !mine && !t.toll && !t.moves) {
     const some = flat(here, A.home) < 14 ? loose(A.home, TOWNS.yard + 2) : loose(here, 10); // or what they have just dropped
     if (some) wish(m, 'trek', value, first(w, me, 'pickup', some), `take the ${some.name} along`, false, some);
     else if (flat(here, A.home) < 14) A.trek = null;
@@ -143,13 +162,15 @@ export function longing(m: Mull) {
     me.agent.home = footing(w, me);
     w.emit('arrived', { who: me });
     w.emit('pleased', { who: me });
-    me.agent.want = want.roams ? onwards(w, here, rnd(0, 1)) : null;
+    me.agent.want = want.roams ? onwards(w, here, rnd(0, 1), !!me.mind) : null;
     if (want.roams && me.agent.want) me.agent.want.rest = w.t + rnd(...RULES.sojourn);
     return;
   }
   const to = wayTo(w, me, want.p);
   if (to) goThere(m, 'long', RULES.longing, to, 'get over there', false, null, want.about);
 }
+
+const greedyOne = (me: Me) => !!me.walker.mortal && me.walker.temper.grab > HIM.toll;
 
 /** It is theirs, and they see to it that it stays so: a fire before it gets dark, and an eye on whoever comes. */
 function keeping(m: Mull) {
@@ -167,6 +188,7 @@ function keeping(m: Mull) {
   }
   if (temper.shy > 0.3 || me.look !== 'person') return;
   const o = w.near(home, 13).find(o => o.walker && o !== me && !sameRoof(o, me) && likes(me, o) < 0.3 && !o.item?.in);
+  if (o && greedyOne(me)) return hitOut(m, 'mine' + o.id, 1.4, o, `throw ${o.name} out`);
   if (o && flat(at(o), here) > 3.5) goThere(m, 'who', 0.5, beside(home, at(o), 2.5), 'see who that is', false, o, o);
 }
 

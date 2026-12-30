@@ -11,6 +11,7 @@ import { KINDS } from './make';
 import { real } from './regions';
 import { onwards } from './residents';
 import { arrived } from './carriers';
+import { passing } from './news';
 import { sideOf } from './sides';
 import { trodden } from './worn';
 
@@ -190,12 +191,16 @@ function done(w: World, r: Alive) {
     { trek } = r.agent;
   if (trek) {
     // still under way with it, or there
-    if (p.say === 'trek') trodden(w, p.from, p.to);
+    if (p.say === 'trek') {
+      trodden(w, p.from, p.to);
+      passing(w, r, w.notes.get(keyOf(p.to))?.recs ?? []);
+    }
     if (p.say !== 'trek' || w.live.has(keyOf(p.to))) return;
     if (trek.via.length && flat(p.to, trek.via[0]) < 1) trek.via.shift();
     else if (flat(p.to, trek.to) < 1) arrived(w, r);
     return;
   }
+  if (p.say === 'get there') passing(w, r, w.notes.get(keyOf(p.to))?.recs ?? []);
   if (load) {
     // what they carried is put down there
     delete r.load;
@@ -273,7 +278,7 @@ function plan(w: World, r: Alive) {
     const to = best.to();
     if (best.say === 'move on' || best.say === 'get there') a.home = { ...to };
     if (best.say === 'get there' && to === far!.p) {
-      const next = far!.roams ? onwards(w, to, rnd(0, 1)) : null;
+      const next = far!.roams ? onwards(w, to, rnd(0, 1), !!r.mind) : null;
       if (next) a.want = { ...next, since: t, rest: t + rnd(...RULES.sojourn) + 60 };
       else delete a.want;
     }

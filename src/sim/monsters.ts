@@ -66,7 +66,7 @@ function watching(w: World, me: Monster, dt: number) {
     1,
   );
   if (m.state === 'hunt') {
-    const post = A.boss ? at(A.boss) : A.home;
+    const post = A.boss ? at(A.boss) : A.side && !A.trek ? A.home : p; // those who are out, or belong to nobody, have none
     if (m.foe && !m.foe.dead && against(me, m.foe) && w.t - m.seenAt <= 5 && flat(p, post) <= 60) return;
     m.foe = null;
     m.alarm = 0.25;

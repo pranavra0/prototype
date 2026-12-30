@@ -4,28 +4,31 @@ import { rnd, seeded } from '../math';
 import type { Entity, Goods, P2 } from './parts';
 import { type Ask, asking, asksAtFirst, isKept } from './asks';
 import { sendOut } from './carriers';
+import { claim, greedy, hisSide, scatter, tolls } from './him';
 import { KEEPERS } from './keepers';
 import { regionOf } from './land';
 import { file, replan, spotOf, unfile } from './life';
 import * as make from './make';
 import { placedNear } from './sites';
 import { type Rec, write } from './records';
-import { onwards } from './residents';
-import { TOWNS } from './rules';
+import { atFire, forget, hearth } from './news';
+import { lookOf, onwards, whereIs } from './residents';
+import { HIM, TOWNS } from './rules';
 import type { Place, Sign } from './valley';
 import { at, flat, type World } from './world';
 
-/** Everyone who sticks together. For now only the camps have more to them than a name. */
+/** Everyone who sticks together: a camp, or him and his. */
 export interface Side {
-  id: string; // the same as its place in the valley
+  id: string; // the same as its place in the valley. 'his' for his place, whoever lives there now
   sign: Sign;
   home: P2; // where its fire is
   folk: number[]; // who lives there, by id
+  lord: number | null; // who is at the head of them, dead or alive, by id. Only at his place
   makes: Goods | null; // what they go out for
   none: Goods | null; // and what they seldom find
   needs: Goods[]; // what they cannot do without
   mood: Record<string, number>; // towards other sides, -1 to 1
-  knows: number[]; // who they know to be dead, by id. Only what one of them has seen
+  knows: number[]; // what they have heard, by fact id. Only what one of them brought home
   ask: Ask | null; // one at a time
   gave: number | null; // what they gave for the last one, by id. They leave it be
   feeds: boolean; // a vehicle or a machine stands near
@@ -133,6 +136,7 @@ export function settle(w: World) {
         }
       t.feeds = feeding(w, t);
     });
+  hisSide(w);
   asksAtFirst(w);
 }
 
@@ -143,17 +147,32 @@ const stock = (c: Place): [Goods, number][] => [
   ...(c.makes === 'wood' || c.makes === 'food' ? [] : [[c.makes, 4] as [Goods, number]]),
 ];
 
-/** From now on there is a camp there, with so many people. */
-function found(w: World, c: Place, many: number) {
+/** A side with nobody in it yet, at its place. */
+export function shell(w: World, c: Place): Side {
   const heavy = w.land.hash(Math.round(c.x), Math.round(c.z), 641),
     needs = [...new Set<Goods>(['wood', 'food', ...(c.none ? [c.none] : [])])],
     t: Side = {
-      ...{ id: c.id, sign: { ...c.sign }, home: { x: c.x, z: c.z }, folk: [], makes: c.makes, none: c.none, needs },
+      ...{
+        id: c.id,
+        sign: { ...c.sign },
+        home: { x: c.x, z: c.z },
+        folk: [],
+        lord: null,
+        makes: c.makes,
+        none: c.none,
+        needs,
+      },
       ...{ mood: {}, knows: [], ask: null, gave: null, feeds: false },
       ...{ tick: quarter(w, c.id), lit: true, meals: 0, bad: 0, good: 0, coming: [] },
     };
   if (heavy < TOWNS.heavy) needs.push(heavy < TOWNS.heavy / 2 ? 'beam' : 'slab');
   w.sides.set(t.id, t);
+  return t;
+}
+
+/** From now on there is a camp there, with so many people. */
+function found(w: World, c: Place, many: number) {
+  const t = shell(w, c);
   for (let i = 0; i < many; i++)
     moveIn(w, t, { x: c.x + Math.sin(i * 2.4) * 2.4, z: c.z + Math.cos(i * 2.4) * 2.4 }, false);
   return t;
@@ -161,7 +180,9 @@ function found(w: World, c: Place, many: number) {
 
 /** Somebody new lives there from now on. */
 export function moveIn(w: World, t: Side, from: P2, live: boolean) {
-  const e = make.stranger(w, from, { ...t.home }, t.folk.length < 2 ? rnd(0.85, 1.25) : undefined), // two who can lift a log
+  const e = greedy(w, t)
+      ? make.guard(w, from, { ...t.home })
+      : make.stranger(w, from, { ...t.home }, t.folk.length < 2 ? rnd(0.85, 1.25) : undefined), // two who can lift a log
     { temper } = e.walker!;
   e.agent!.want = { what: 'keep', p: { ...t.home }, about: 'tower', since: w.t, rest: 0 };
   e.agent!.side = t.id;
@@ -196,6 +217,7 @@ function quarter(w: World, den: string) {
 
 /** Twice a second: sees to those whose time has come. */
 export function sideLife(w: World) {
+  forget(w);
   for (const t of [...w.sides.values()]) {
     const now = quarter(w, t.id);
     if (now <= t.tick) continue;
@@ -203,6 +225,9 @@ export function sideLife(w: World) {
     pass(w, t);
   }
 }
+
+/** How many of them eat, and feel the cold. */
+const alive = (w: World, t: Side) => t.folk.filter(id => lookOf(w, id) !== 'guard').length;
 
 /** A quarter of a day goes by: they look for things, eat, and sit by the fire twice. Then it shows how that went. */
 function pass(w: World, t: Side) {
@@ -212,18 +237,29 @@ function pass(w: World, t: Side) {
     const a = someone(w, id);
     return a && !('boss' in a ? a.boss : a.yours) && a.side === t.id;
   });
-  if (!t.folk.length) return over(w, t);
+  t.knows = t.knows.filter(id => w.facts.has(id));
+  for (const id of t.folk) {
+    const a = someone(w, id)!,
+      p = whereIs(w, id);
+    if (p && atFire(t, a.home, p)) hearth(w, t, a);
+  }
+  scatter(w, t);
+  if (!t.folk.length) return t.id === 'his' ? undefined : over(w, t); // that stays, for whoever takes it
   if (part === 0) {
     t.feeds = feeding(w, t);
-    t.meals = Math.ceil(t.folk.length / TOWNS.eat);
+    t.meals = Math.floor(alive(w, t) / TOWNS.eat + rnd(0, 1)); // one alone eats now and then
+    tolls(w, t);
   }
   if (!live) {
     if (part > 0) eat(w, t);
     if (part === 1 && rnd(0, 1) < TOWNS.wears) wear(w, t);
-    if (part === 3 || (part === 2 && t.folk.length > TOWNS.eat)) burn(w, t); // a big fire takes more
+    if (part === 3 || (part === 2 && alive(w, t) > TOWNS.eat)) burn(w, t); // a big fire takes more
   } else if (part === 3) t.lit = w.camps.some(c => flat(c.p, t.home) < 9);
-  asking(w, t);
-  if (part < 2) sendOut(w, t);
+  if (!greedy(w, t)) {
+    asking(w, t);
+    if (part < 2) sendOut(w, t);
+    claim(w, t);
+  }
   if (part === 3) evening(w, t, live);
 }
 
@@ -254,10 +290,10 @@ function over(w: World, t: Side) {
 }
 
 /** One of them has had enough, and becomes somebody on their way to somewhere. */
-function off(w: World, t: Side, id: number) {
+export function leaves(w: World, t: Side, id: number) {
   const e = w.entities.get(id),
     r = w.written.get(id),
-    want = onwards(w, t.home, rnd(0, 1));
+    want = onwards(w, t.home, rnd(0, 1), lookOf(w, id) === 'guard');
   if (e?.agent) Object.assign(e.agent, { want, trek: null, side: '' });
   else if (r?.agent) {
     replan(w, r, () => {
@@ -274,11 +310,11 @@ function evening(w: World, t: Side, live: boolean) {
   t.bad = poor ? t.bad + 1 : 0;
   t.good = poor ? 0 : t.good + 1;
   if (t.bad >= TOWNS.bad && t.folk.length > TOWNS.stay) {
-    const id = t.folk.splice(
-      t.folk.findLastIndex(id => id !== t.ask?.from),
-      1,
-    )[0];
-    off(w, t, id);
+    const off = (id: number) => id !== t.ask?.from && id !== t.lord,
+      posted = (id: number) => flat(someone(w, id)!.home, t.home) > HIM.holds, // what they hold is given up last
+      id = t.folk.findLast(id => off(id) && !posted(id)) ?? t.folk.findLast(off)!;
+    t.folk.splice(t.folk.indexOf(id), 1);
+    leaves(w, t, id);
     w.emit('town', { what: 'left', town: t.id });
   } else if (
     t.folk.length < KEEPERS.camp.many[0] ? rnd(0, 1) < TOWNS.over : t.good >= TOWNS.good && t.folk.length < TOWNS.full

@@ -5,6 +5,7 @@ import { rnd, clamp } from '../math';
 import type { Entity, Stuff, With } from './parts';
 import { BURNT, COOKED, MATTER, stuff } from './matter';
 import { type World, at, flat, speed, seat } from './world';
+import { blast } from './crossings';
 import { light, putOut, burning } from './fire';
 import { push, knock, hurt, open, fell } from './harm';
 import { nearestOn } from './links';
@@ -190,7 +191,9 @@ function burn(w: World, e: With<'stuff'>, h: number) {
 
 export function explode(w: World, e: Entity, power: number) {
   const p = at(e).clone(),
-    r = 7 * power;
+    r = 7 * power,
+    by = e.stuff?.by ?? e.item?.last ?? null; // whoever lit it, or put it there
+  blast(w, p, 3.5 * power, by);
   w.remove(e);
   w.noise(p, 65, null, { id: e.id, of: ['metal', 'earth'], mass: 400 });
   w.emit('boom', { at: p });
@@ -206,7 +209,7 @@ export function explode(w: World, e: Entity, power: number) {
     push(o, dir, k * (o.van ? 7 : 13), k * (o.van ? 6 : 9));
     if (o.walker) {
       knock(o, dir, k * 2.2);
-      hurt(w, o, k * 0.55, null);
+      hurt(w, o, k * 0.55, by === o ? null : by);
     } else if (k > 0.45 && o.stuff?.holds) open(w, o, null);
   }
   for (const [key, t] of treesNear(w, p, 4))

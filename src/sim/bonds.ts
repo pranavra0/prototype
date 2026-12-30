@@ -15,6 +15,8 @@ export const trusts = (e: Entity, o: Entity) => likes(e, o) >= RULES.trust && cr
 /** Whether this one would go for that one, given the chance. Those who follow someone only mind their enemies. */
 export function against(me: Entity, o: Entity) {
   if (o === me || o.look === me.look || trusts(me, o)) return false;
+  if (me.agent?.side && !me.agent.boss && me.agent.side === o.agent?.side) return cross(me, o) > 0.6; // even their own, if it comes to that
+  if (me.agent?.trek?.toll && cross(me, o) <= 0.4) return false; // they are there for something else
   const boss = me.agent?.boss,
     theirs = o.agent?.boss;
   if (theirs && (theirs === me || trusts(me, theirs))) return false;

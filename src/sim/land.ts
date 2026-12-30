@@ -29,6 +29,7 @@ export interface Box {
   tip?: number; // radians it slopes down along d. See solid.ts
   color: string;
   tree?: string;
+  falls?: string; // what it is called, if it can be blown out of there
 }
 
 export interface Stone {
@@ -404,12 +405,12 @@ export class Land {
       );
     return { key, cx, cz, boxes, stones, fixed, cols, high, built, tris, kind };
   }
-  /** Take a tree out of the ground. Gives back what it was, or null if it is not there. */
+  /** Take a tree out of the ground, or whatever else can go. Gives back what it was, or null if it is not there. */
   uproot(tree: string): Box[] | null {
     for (const c of this.chunks.values()) {
       const out: Box[] = [];
       for (let i = c.boxes.length - 1; i >= 0; i--)
-        if (c.boxes[i].tree === tree) {
+        if (c.boxes[i].tree === tree || c.boxes[i].falls === tree) {
           out.unshift(...c.boxes.splice(i, 1));
           const [col] = c.cols.splice(i + 1, 1);
           if (col) this.phys.removeCollider(col, false);

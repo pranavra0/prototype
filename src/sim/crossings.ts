@@ -1,9 +1,10 @@
 // What lies or hangs where there was no way, and now there is one. Everybody who sees it thinks again.
 import { Vector3 } from 'three';
-import type { Entity } from './parts';
+import type { Entity, P3 } from './parts';
 import type { Way } from './trails';
-import { KINDS } from './make';
+import { KINDS, slab } from './make';
 import { RULES } from './rules';
+import { severed } from './valley';
 import { at, flat, local, speed, type World } from './world';
 
 const DEEP = 0.9, // metres of water most people will not go into
@@ -56,6 +57,16 @@ export function crossings(w: World) {
       A.aside = undefined;
     }
   }
+}
+
+/** Something went off there. If that was on a bridge, or right under it, part of it comes down. */
+export function blast(w: World, p: P3, r: number, by: Entity | null) {
+  const b = w.land.boxesOver(p, r).find(b => b.falls && flat(b, p) < r + b.d / 2 && Math.abs(b.y - p.y) < r + b.h / 2);
+  if (!b || !w.land.uproot(b.falls!)) return;
+  severed(w.land);
+  for (const s of [-1, 1]) slab(w, { x: b.x + Math.cos(b.yaw) * s, z: b.z - Math.sin(b.yaw) * s }, b.y - 0.5); // it lies in the river
+  w.emit('gaveWay', { p: { x: b.x, y: b.y, z: b.z }, by });
+  w.emit('shaken', { x: b.x, y: b.y, z: b.z });
 }
 
 /** Whether a way can be gone all along: nothing is missing from it, or something wide enough to walk on lies there. */

@@ -27,9 +27,9 @@ export function hurt(w: World, e: Entity, amount: number, by: Entity | null) {
   const s = e.walker;
   if (!s || amount <= 0 || seat(e)) return;
   s.strength -= amount;
-  if (by) s.hurtBy = by;
+  if (by) Object.assign(s, { hurtBy: by, hurtAt: w.t });
   w.emit('hurt', { who: e, by, amount });
-  if (s.strength <= 0 && e.agent && !e.mind) {
+  if (s.strength <= 0 && e.agent && !e.mind && !s.mortal) {
     s.strength = 0;
     if (s.state === 'up' && s.out <= 0) {
       knock(e, { x: rnd(-1, 1), z: rnd(-1, 1) }, 3);
@@ -158,6 +158,7 @@ export function impacts(w: World) {
           const m = b.mass * was,
             d = { x: b.out.x / was, z: b.out.z / was };
           knock(o, d, (m / o.body!.mass) * 1.4);
+          if (!t && e.item.last) Object.assign(o.walker, { hurtBy: e.item.last, hurtAt: w.t }); // no blow, but their doing
           hurt(w, o, m / 330, t?.by ?? null);
           if (!t && m > 40) blame(w, o, e, 'dropping');
         }

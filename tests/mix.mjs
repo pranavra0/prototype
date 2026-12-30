@@ -207,8 +207,8 @@ const says = (ok, what) => {
 };
 const at = { x: 30, z: 30 };
 /** On its edge beside them, and held up over them. */
-function stood(w, yaw) {
-  const e = L.thing(w, 'slab', { x: 30 + Math.sin(yaw) * 1.4, z: 30 + Math.cos(yaw) * 1.4 }, yaw),
+function stood(w, yaw, d = 1.4) {
+  const e = L.thing(w, 'slab', { x: 30 + Math.sin(yaw) * d, z: 30 + Math.cos(yaw) * d }, yaw),
     { half, q, pos, rb } = e.body;
   q.setFromAxisAngle(new L.w3(0, 1, 0), yaw).multiply(q.clone().setFromAxisAngle(new L.w3(1, 0, 0), Math.PI / 2));
   pos.y = half.z;
@@ -398,6 +398,112 @@ for (const [name, build, out] of [
     near(lost * 1000, out ? 11.75 : 23.5, 1),
     `out of the wind, ${name}: ${(lost * 1000).toFixed(1)} lost in five seconds`,
   );
+}
+// ---------- who knows what ----------
+/** Somebody of a side, who stays where they are. */
+const of_ = (w, side, x, z) => {
+  const e = L.stranger(w, { x, z }, undefined, 1);
+  e.agent.side = side;
+  e.agent.want = null;
+  return e;
+};
+/** Two sides with their fires far off. */
+const sides = w => {
+  for (const [i, id] of ['a', 'b'].entries())
+    L.shell(w, {
+      id,
+      x: 200 + i * 100,
+      z: 200,
+      sign: { shape: 'x', color: '#fff' },
+      makes: 'wood',
+      none: 'food',
+      mast: null,
+    });
+  return w.sides;
+};
+const tells = (w, e) => e.agent.knows.map(id => w.facts.get(id));
+// Whoever sees it knows who it was. Behind a wall they do not.
+for (const wall of [false, true]) {
+  if (!mine()) continue;
+  const { w, step } = empty();
+  sides(w);
+  L.move(w, w.me, { x: 30, y: 0.8, z: 30 });
+  const hit = of_(w, 'a', 31, 30),
+    saw = of_(w, 'b', 30, 37);
+  if (wall) stood(w, 0, 3.5);
+  step(2);
+  L.hurt(w, hit, 0.3, w.me);
+  const [f] = tells(w, saw);
+  says(
+    wall ? !f : f?.by === 'you' && f.what === 'hurt',
+    `you hit somebody${wall ? ' behind a wall' : ''}: ${f ? 'seen, by ' + f.by : 'nobody saw'}`,
+  );
+}
+// They see it happen, but not who did it: then they do not know
+if (mine()) {
+  const { w, step } = empty();
+  sides(w);
+  L.move(w, w.me, { x: 30, y: 0.8, z: 30 });
+  const hit = of_(w, 'a', 30, 33.5),
+    saw = of_(w, 'b', 33, 36);
+  stood(w, 0, 1.6);
+  step(2);
+  L.hurt(w, hit, 0.3, w.me);
+  says(
+    !tells(w, saw).length,
+    `somebody is hurt by you, out of sight: ${tells(w, saw).length ? 'known' : 'not known who'}`,
+  );
+}
+// Whoever only finds the body does not know who did it
+if (mine()) {
+  const { w, step } = empty();
+  sides(w);
+  const dead = of_(w, 'a', 30, 30);
+  dead.walker.mortal = true;
+  step(2);
+  L.hurt(w, dead, 9, w.me);
+  const late = of_(w, 'b', 33, 30);
+  step(120);
+  const [f] = tells(w, late);
+  says(
+    f?.what === 'killed' && f.by === null,
+    `a body, and somebody who comes by: ${f ? f.what + ' by ' + f.by : 'nothing'}`,
+  );
+}
+// Two who stand together tell each other, and in passing they do not
+for (const secs of [1, 3]) {
+  if (!mine()) continue;
+  const { w, step } = empty();
+  sides(w);
+  const [one, two] = [of_(w, 'a', 30, 30), of_(w, 'b', 32, 30)];
+  one.agent.knows.push(L.fact(w, { what: 'took', by: 'you', to: 'a', p: at }));
+  step(120 * secs, () => (L.move(w, one, { x: 30, y: 0.8, z: 30 }), L.move(w, two, { x: 32, y: 0.8, z: 30 })));
+  says(
+    !!two.agent.knows.length === secs > 2,
+    `two together for ${secs} s: ${two.agent.knows.length ? 'told' : 'not told'}`,
+  );
+}
+// What goes off on his bridge, or under it, takes the middle of it along. By the end of it, it does nothing.
+for (const [name, x, up] of [
+  ['on his bridge', 0, 0.5],
+  ['at the end of his bridge', 0.42, 0.5],
+]) {
+  if (!mine()) continue;
+  const { w, step } = L.world(1, 'outside'),
+    [a, b] = w.land.valley.bridge,
+    p = { x: (a.x + b.x) / 2 + (b.x - a.x) * x, z: (a.z + b.z) / 2 + (b.z - a.z) * x },
+    deck = w.land.valley.sites.flatMap(s => s.boxes).find(o => o.falls),
+    y = deck.y + deck.h / 2;
+  L.move(w, w.me, { x: p.x + 40, y: w.land.y(p.x + 40, p.z) + 1, z: p.z });
+  step(30);
+  w.land.keep(p, true);
+  const can = L.fuel(w, p, y + up);
+  can.item.last = w.me;
+  L.explode(w, can, 1);
+  step(10);
+  const down = w.land.gone.has('bridge'),
+    gap = w.land.web.ways.some(l => l.his && l.gap);
+  says(down === !x && gap === down, `a can that goes off ${name}: ${down ? 'the middle is gone' : 'it stands'}`);
 }
 await L.close();
 console.log(bad ? `${bad} failed` : 'all as it should be');

@@ -22,6 +22,7 @@ import { regions } from './regions';
 import { thinking } from './steering';
 import { farLife, SOAKED, weather } from './life';
 import { answers } from './answers';
+import { news } from './news';
 import { sideLife } from './sides';
 import { crossings } from './crossings';
 import { treading } from './worn';
@@ -64,6 +65,7 @@ function awake(w: World) {
   thinking(w);
   if (every(15)) regions(w);
   if (every(2)) {
+    news(w);
     sideLife(w);
     answers(w);
   }

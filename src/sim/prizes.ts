@@ -3,6 +3,7 @@
 import type { Ask, How } from './asks';
 import { join, part, trusts, warmTo } from './bonds';
 import type { Entity, Goods } from './parts';
+import { fact, learn } from './news';
 import { exists, findable, whereIs } from './residents';
 import { ASKS, GEAR, RULES } from './rules';
 import { witness } from './senses';
@@ -74,6 +75,7 @@ export function end(w: World, s: Side, how: How) {
     for (const id of new Set([...s.folk, a.from])) thank(w, id, id === a.from ? RULES.trust : 0.2);
     if (a.kind === 'rid') for (const k of Object.keys(s.mood)) if (s.mood[k] < 0) s.mood[k] += ASKS.relief;
     if (a.kind === 'take') moved(w, s, a.who, a.to);
+    learn(w, s, fact(w, { what: 'gave', by: 'you', to: s.id, doer: w.me.id, p: s.home }));
     if (a.prize) give(w, s, a.prize);
   }
   s.ask = null;

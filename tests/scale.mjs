@@ -89,6 +89,7 @@ const parts = {
       { w } = s,
       one = L.stranger(w, { x: 5, z: 5 });
     s.step(240);
+    for (const i of [...one.walker.load]) L.drop(w, i); // or there would be 20,000 of what he picked up
     const r = L.write(w, one);
     for (let i = 0; i < 20_000; i++) {
       const a = i * 2.4,

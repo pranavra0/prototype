@@ -54,6 +54,9 @@ What happens to things is decided by a rule that looks at their parts every step
 - A hub without a wheel takes any loose wheel that gets to it (`hubs.ts`). A rope that hangs can be climbed (`climbing.ts`). Neither asks who.
 - Who belongs together is a side (`sides.ts`), and `agent.side` says which. What a camp has is what lies there. Never give it a stock or a price: carriers walk there with it (`carriers.ts`, `trekking()` in `journeys.ts`, `life.ts` out of sight).
 - What a camp asks for is a line in the table in `asks.ts`, and whether that is done a question about the world in `answers.ts`. There are no quest states: it counts whoever did it, however, and agreed to or not. What they give (`prizes.ts`) is a real thing that lies there, by id.
+- What has happened is a fact (`news.ts`), made of events. A side's `mood` only changes when somebody who knows brings it home, by the table in `NEWS`. Never let a side know anything another way.
+- He (`him.ts`) follows the same rules as anybody. Who holds a place is whoever is there. What he does goes for any side with somebody greedy at its head: ask `greedy()`, never for his id.
+- What can be blown out of a building has `falls` in `forms.ts`. Only the middle of his bridge does.
 - Bubbles (`src/bubbles.ts`, what goes in them in `src/icons.ts`) are the only thing drawn over a head. Nothing in `src/sim` knows about them, or about flags and keys.
 - A way over a gap is found where something lies or hangs (`crossings.ts`), and feet wear paths (`worn.ts`). Both are coarse and kept with the world.
 - Rivers and lakes are `w.land.level()`, `depth()` and `current()`. They cost nothing until something is in them. `water.ts` is only puddles.

@@ -106,8 +106,9 @@ for (const form of ['ruin', 's'])
   o[form === 's' ? 'small things' : 'ruins'] = v.sites.filter(s => s.id.startsWith(form)).length;
 
 // ---------- how camps get on ----------
-const n = { found: 0, nothing: 0, sent: 0, brought: 0, over: 0, came: 0, left: 0 },
-  towns = () => [...w.sides.values()];
+const n = { found: 0, nothing: 0, sent: 0, brought: 0, over: 0, came: 0, left: 0, toll: 0, took: 0 },
+  him = w.sides.get('his'),
+  towns = () => [...w.sides.values()].filter(t => t !== him);
 w.listeners.push((name, d) => name === 'town' && n[d.what]++);
 o['people'] = sum(towns(), t => t.folk.length);
 for (let s = 0; s < (days - 1) * L.RULES.day * 2; s++) {
@@ -128,9 +129,15 @@ for (const [k, name] of Object.entries({
   nothing: 'found nothing',
   came: 'people who came',
   left: 'and left',
+  toll: 'times his went for a toll',
+  took: 'times his place was taken',
 }))
   o[name] = n[k];
 o['camps that lack something'] = towns().filter(t => L.lacks(t, L.lots(w, t.home)).length).length;
+o['his people, and he is there'] = him.folk.length + (L.exists(w, him.lord) ? ' yes' : ' no');
+o['what lies at his place'] = L.lots(w, him.home).length;
+o['camps that cannot stand him'] = towns().filter(t => (t.mood.his ?? 0) <= L.ASKS.grudge).length;
+o['facts about, known at a camp'] = w.facts.size + '-' + new Set(towns().flatMap(t => t.knows)).size;
 o['squares of path worn'] = sum([...w.worn.values()], r => r.cells.filter(c => c > L.WEAR.shows).length);
 
 // ---------- from above ----------
@@ -167,7 +174,7 @@ if (dir) {
       `<circle cx="${p.x}" cy="${p.z}" r="${r}" fill="${fill}" stroke="#fff" stroke-width="3"><title>${title}</title></circle>`,
     );
   for (const p of [v.his, ...v.camps]) dot(p, 16, p.sign.color, p.sign.shape + ', makes ' + p.makes);
-  const colour = { raiders: '#c02020', guards: '#2060d0', beast: '#7a2aa0', little: '#2a9a3a' };
+  const colour = { raiders: '#c02020', guards: '#2060d0', beast: '#7a2aa0', little: '#2a9a3a', him: '#000' };
   for (const d of dens) dot(d.spot, 8, colour[d.who], d.who);
   for (const p of stands)
     out.push(

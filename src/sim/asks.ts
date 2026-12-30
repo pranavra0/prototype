@@ -5,6 +5,8 @@ import { bareHub, dwelling, exists, findable, sideAt, whereIs } from './resident
 import { file, unfile } from './life';
 import type { Entity, Look, P2 } from './parts';
 import { passable } from './crossings';
+import { greedy } from './him';
+import { knowsDeath, worst } from './news';
 import { end, offer } from './prizes';
 import { sorted } from './answers';
 import { ASKS, TOWNS } from './rules';
@@ -40,6 +42,7 @@ const brokenWay = (w: World, s: Side): Way | undefined =>
   w.land.web.ways.find(
     y =>
       y.gap &&
+      !y.his &&
       w.land.web.ways.some(o => {
         const [near, far] = flat(w.land.web.spots[o.a], s.home) < 6 ? [o.a, o.b] : [o.b, o.a];
         return flat(w.land.web.spots[near], s.home) < 6 && (far === y.a || far === y.b);
@@ -83,9 +86,12 @@ const REASONS: ((w: World, s: Side) => Reason | null)[] = [
   },
   // It cannot stand somebody: whoever is left of them
   (w, s) => {
-    const [who, k] = Object.entries(s.mood).sort((a, b) => a[1] - b[1])[0] ?? ['', 0];
+    const [who, k] = Object.entries(s.mood)
+        .filter(([o]) => o !== 'you')
+        .sort((a, b) => a[1] - b[1])[0] ?? ['', 0], // that they have to do themselves
+      there = (id: number) => exists(w, id) && !knowsDeath(w, s, id);
     if (k > ASKS.grudge) return null;
-    const one = living(w, who).find(id => !s.knows.includes(id));
+    const one = worst(w, s, who, f => f.doer !== undefined && there(f.doer))?.doer ?? living(w, who).find(there);
     return one === undefined ? null : { value: -k, ask: { kind: 'rid', who: one } };
   },
   // The way its goods could go is broken
@@ -111,7 +117,9 @@ const REASONS: ((w: World, s: Side) => Reason | null)[] = [
   },
   // One of them would rather live somewhere else
   (w, s) => {
-    const others = [...w.sides.values()].filter(o => o !== s && o.folk.length < TOWNS.full && between(w, s, o)),
+    const others = [...w.sides.values()].filter(
+        o => o !== s && !greedy(w, o) && o.folk.length && o.folk.length < TOWNS.full && between(w, s, o),
+      ),
       to = others[Math.floor(rnd(0, others.length))],
       who = s.folk.filter(id => atHome(w, s, id)).at(-1);
     if (!to || who === undefined || s.folk.length <= TOWNS.stay + 1) return null;
@@ -119,9 +127,11 @@ const REASONS: ((w: World, s: Side) => Reason | null)[] = [
   },
 ];
 
-/** Those who are left of a lot that is no camp. */
+/** Those who are left of a lot, whoever is at the head of them first. */
 const living = (w: World, side: string) =>
-  (w.land.valley?.sites ?? []).flatMap(s => s.dens.filter(d => sideAt(s, d) === side).flatMap(d => dwelling(w, d)));
+  w.sides.has(side)
+    ? [w.sides.get(side)!.lord ?? [], w.sides.get(side)!.folk].flat()
+    : (w.land.valley?.sites ?? []).flatMap(s => s.dens.filter(d => sideAt(s, d) === side).flatMap(d => dwelling(w, d)));
 
 export const atHome = (w: World, s: Side, id: number) => {
   const a = someone(w, id),
@@ -156,7 +166,9 @@ function ask(w: World, s: Side, what: Wanted) {
 /** What was on their minds before you came. first: one of the nearest camp is stuck near where you start, and wants to get home. */
 export function asksAtFirst(w: World) {
   const { valley } = w.land,
-    all = [...w.sides.values()].sort((a, b) => Math.hypot(a.home.x, a.home.z) - Math.hypot(b.home.x, b.home.z));
+    all = [...w.sides.values()]
+      .filter(s => s.id !== 'his')
+      .sort((a, b) => Math.hypot(a.home.x, a.home.z) - Math.hypot(b.home.x, b.home.z));
   if (!valley) return;
   const dens = valley.sites.flatMap(s =>
       s.dens.filter(d => d.who === 'beast' || d.id.endsWith('/door')).map(d => ({ p: d.spot, side: sideAt(s, d) })),

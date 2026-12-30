@@ -233,10 +233,12 @@ export function onward(w: World, me: Me, to: P2): P2 | null {
   return pts[i];
 }
 
-/** Which way they go from one to the other: along the paths, and not past him. Null: they cannot. */
-export function between(w: World, a: { home: P2 }, b: { home: P2 }): P2[] | null {
+/** Which way they go from one to the other: along the paths, and not past him unless that is where they are from or going to.
+ *  Null: they cannot. */
+export function between(w: World, a: { home: P2; id?: string }, b: { home: P2; id?: string }): P2[] | null {
   const { spots, ways } = w.land.web,
-    at = (t: { home: P2 }) => spots.findIndex(p => flat(p, t.home) < JOINED),
+    his = a.id === 'his' || b.id === 'his',
+    at = (t: { home: P2; id?: string }) => spots.findIndex(p => flat(p, t.home) < (t.id === 'his' ? 14 : JOINED)),
     [from, to] = [at(a), at(b)],
     cost = spots.map((_, i) => (i === from ? 0 : Infinity)),
     by = spots.map(() => -1),
@@ -246,7 +248,7 @@ export function between(w: World, a: { home: P2 }, b: { home: P2 }): P2[] | null
     open.delete(i);
     if (i === to || cost[i] === Infinity) break;
     ways.forEach((way, n) => {
-      if (way.his || !passable(w, way) || (way.a !== i && way.b !== i)) return;
+      if ((way.his && !his) || !passable(w, way) || (way.a !== i && way.b !== i)) return;
       const o = way.a === i ? way.b : way.a;
       if (cost[i] + way.long < cost[o]) ((cost[o] = cost[i] + way.long), (by[o] = n));
     });

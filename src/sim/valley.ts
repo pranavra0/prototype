@@ -1,7 +1,7 @@
 // The valley: mountains all round, one river, one gorge, his place in the middle and the camps about it, and the ways between.
 // It is rolled from the seed, once, before anything else. What stands in it is chosen in fill.ts.
 import { lerp, smooth } from '../math';
-import type { Land } from './land';
+import type { Box, Land } from './land';
 import type { Goods, P2, P3 } from './parts';
 import { along, banks, downhill, stretch } from './rivers';
 import { RIVER, VALLEY } from './rules';
@@ -221,6 +221,21 @@ function ways(land: Land, his: Place, door: P2, bridge: [P2, P2], camps: Place[]
   land.web = web(lines.map(l => l.pts));
   land.web.ways.forEach((w: Way, i) => Object.assign(w, { his: lines[i].his, gap: lines[i].gap }));
   return { plank: whole };
+}
+
+const without = (l: Box[]) => {
+  const i = l.findIndex(b => b.falls);
+  if (i >= 0) l.splice(i, 1);
+};
+
+/** His bridge has no middle any more: from now on something has to lie over it. */
+export function severed(land: Land) {
+  const {
+      bridge: [a, b],
+    } = land.valley!,
+    gap = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+  for (const w of land.web.ways) if (w.his && w.pts.some(p => flat(p, gap) < 4)) w.gap = gap;
+  for (const s of land.valley!.sites) for (const l of [s.boxes, ...s.by.values()]) without(l);
 }
 
 /** Somewhere at random in it, well inside. */

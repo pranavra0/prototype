@@ -19,7 +19,8 @@ interface Form {
   build(k: Kit): void;
 }
 
-export const GAP = 2.3; // metres missing from the small bridge
+export const GAP = 2.3, // metres missing from the small bridge
+  MIDDLE = 3.4; // and in the middle of his, that can come down
 const DEEP = 16; // metres it goes on under the ground, for the hills
 
 /** y: of its underside. */
@@ -312,13 +313,16 @@ function frame(k: Kit) {
 /** His: a flat deck on two legs, with a post at every corner. */
 function bridge(k: Kit) {
   const { long } = k,
-    n = Math.ceil(long / 12),
-    d = long / n;
-  for (let i = 0; i < n; i++) {
-    const z = (i + 0.5 - n / 2) * d;
-    put(k, 0, -0.8, z, 6.4, 0.8, d);
-    for (const s of [-1, 1]) put(k, s * 3, 0, z, 0.4, 0.5, d, true);
-  }
+    half = (long - MIDDLE) / 2,
+    n = Math.ceil(half / 12),
+    d = half / n;
+  k.out.push({ x: 0, y: -0.4, z: 0, w: 6.4, h: 0.8, d: MIDDLE, yaw: 0, dark: true, falls: 'bridge' });
+  for (const s of [-1, 1])
+    for (let i = 0; i < n; i++) {
+      const z = s * (MIDDLE / 2 + (i + 0.5) * d);
+      put(k, 0, -0.8, z, 6.4, 0.8, d);
+      for (const x of [-3, 3]) put(k, x, 0, z, 0.4, 0.5, d, true);
+    }
   for (const s of [-1, 1]) {
     put(k, 0, -DEEP, s * long * 0.17, 4.6, DEEP - 0.8, 1.8, true);
     for (const x of [-3.6, 3.6]) put(k, x, -6, s * (long / 2 - 1), 1, 12, 1, true);

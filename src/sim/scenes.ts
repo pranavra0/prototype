@@ -5,6 +5,7 @@ import type { P2 } from './parts';
 import { RULES, VALLEY } from './rules';
 import { World } from './world';
 import { remember } from './grudges';
+import { noticing } from './news';
 import { copying } from './jobs';
 import { shocks } from './showing';
 import { wood, fuel, food, crate, bucket, mop, cart, zone, person, PEOPLE, villager, van, rope, thing } from './make';
@@ -22,6 +23,7 @@ export function begin(phys: RAPIER.World, R: typeof RAPIER, seed: number, plain:
   w.land = new Land(seed, phys, R, plain, walls, w.base);
   w.water = new Water(w);
   remember(w);
+  noticing(w);
   copying(w);
   shocks(w);
   return w;

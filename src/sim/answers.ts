@@ -1,6 +1,7 @@
 // Whether what a camp asks for is done, or can no longer be, and where it is. See asks.ts.
 import { type Ask, atHome, type How, works, yours } from './asks';
 import { passable } from './crossings';
+import { knowsDeath } from './news';
 import { end, robbed } from './prizes';
 import type { Entity, Goods, P2 } from './parts';
 import { exists, whereIs } from './residents';
@@ -33,9 +34,8 @@ const still = (e: Entity) => !e.item?.in && !e.grips?.length && speed(e) < 0.4,
 function answer(w: World, s: Side, a: Ask): How | null {
   const { home } = s;
   if (a.kind === 'rid') {
-    if (s.knows.includes(a.who)) return 'done';
+    if (knowsDeath(w, s, a.who)) return 'done';
     if (exists(w, a.who)) return null;
-    if (w.near(home, ASKS.body).some(e => e.was === a.who)) return 'done';
     const f = w.fallen.find(f => f.id === a.who);
     return f && w.t - f.t < ASKS.forever * RULES.day ? null : 'broken';
   }
@@ -74,7 +74,7 @@ export function sorted(w: World, s: Side, a: Ask): How | null {
   if (a.kind === 'bring' && a.id === undefined)
     return lacks(s, lots(w, s.home)).includes(a.thing as Goods) ? null : 'over';
   if (a.kind !== 'mend') return null;
-  if (a.what === 'way') return w.land.web.ways.some(y => y.gap && passable(w, y)) ? 'done' : null; // somebody has been over it
+  if (a.what === 'way') return w.land.web.ways.some(y => y.gap && !y.his && passable(w, y)) ? 'done' : null; // somebody has been over it
   return a.what === 'fire' && s.lit ? 'over' : null;
 }
 

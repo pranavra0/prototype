@@ -6,15 +6,15 @@ import { cross, flat, glyph, type Glyph, type Icon, isGlyph, model, type Shape, 
 import { inSight } from './sight';
 import { about, moons } from './sim/answers';
 import type { Ask } from './sim/asks';
-import type { Entity, P3, What } from './sim/parts';
+import type { Entity, Look, P3, What } from './sim/parts';
 import { pleads } from './sim/pleading';
 import { exists, lookOf } from './sim/residents';
 import { ASKS } from './sim/rules';
 import { purpose } from './sim/showing';
-import type { Side } from './sim/sides';
+import { type Side, someone } from './sim/sides';
 import { at, flat as apart, type World } from './sim/world';
 
-export type Mark = Glyph | What;
+export type Mark = Glyph | What | Look;
 
 const LASTS = 1.1, // seconds
   AGAIN = 5, // before the same person gets another
@@ -67,18 +67,18 @@ const seen = (w: World, id: number): Shape | null => w.entities.get(id) ?? lookO
 function asked(w: World, s: Side, a: Ask): Bubble {
   const small = (what: Glyph) => glyph(what, SQUARE),
     signOf = (id: string) => {
-      const p = id === 'his' ? w.land.valley!.his : w.sides.get(id);
+      const p = w.sides.get(id);
       return p ? [sign(p.sign, 0.34)] : [];
     },
     row: Icon[] = [];
   if (a.kind === 'rid') {
     const look = lookOf(w, a.who) ?? 'brute',
-      it = model(look, BIG),
+      it = model(seen(w, a.who) ?? look, BIG),
       gone = { g: new THREE.Group(), wide: Math.max(it.wide, BIG), high: Math.max(it.high, BIG) },
       x = cross(BIG);
     x.position.z = 0.16;
     gone.g.add(it.g, x);
-    row.push(gone, ...(look === 'guard' ? signOf('his') : []));
+    row.push(gone, ...signOf(someone(w, a.who)?.side ?? ''));
   } else if (a.kind === 'bring')
     row.push(model(a.id !== undefined ? (seen(w, a.id) ?? a.thing) : a.thing, BIG), small('here'));
   else if (a.kind === 'take') row.push(model(seen(w, a.who) ?? 'person', BIG), small('there'), ...signOf(a.to));

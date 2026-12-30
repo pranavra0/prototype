@@ -4,8 +4,8 @@ import { cube } from './blocks';
 import { scene, THREE } from './engine';
 import { regionOf } from './sim/land';
 import { RULES } from './sim/rules';
-import { manned } from './sim/residents';
-import { sideOf } from './sim/sides';
+import { dwelling } from './sim/residents';
+import { sideOf, someone } from './sim/sides';
 import { at, flat, type World } from './sim/world';
 
 interface Signal {
@@ -56,13 +56,12 @@ export class Signals {
     for (const { dens } of w.land.sites(at(w.me), 900))
       for (const d of dens) {
         const { x, y, z } = d.spot;
-        if (d.who === 'guards' && seen(x, z) && manned(w, d))
+        if (d.who === 'guards' && seen(x, z) && dwelling(w, d).some(id => someone(w, id)?.side === 'his'))
           this.all.push({ x, y, z, out: y, n: n(x, z), lamp: true, big: 1 });
       }
     // His never goes out as long as anybody is there to feed it
-    const { x, y, z } = valley.his.mast,
-      lair = valley.sites.find(s => s.id === 'his')!;
-    if (lair.dens.some(d => manned(w, d))) this.all.push({ x: x + 6, y, z, out: y - 13, n: 0.4, lamp: false, big: 2 });
+    const { x, y, z } = valley.his.mast;
+    if (w.sides.get('his')?.folk.length) this.all.push({ x: x + 6, y, z, out: y - 13, n: 0.4, lamp: false, big: 2 });
     // And whoever sits by a fire on the way to somewhere
     for (const r of w.written.values()) {
       const p = r.plan;

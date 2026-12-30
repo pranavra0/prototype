@@ -1,8 +1,9 @@
-// Fire. What is made of the right stuff catches from whatever burns against it, burns for so long and is gone, with all that was
-// tied to it or by it. Water puts it out.
+// Fire. What is made of the right stuff catches from whatever burns against it, burns for so long and is gone. So are
+// the knots it gets to. Water puts it out.
 import type { Vector3 } from 'three';
+import { rnd } from '../math';
 import { hurt } from './harm';
-import { between, within } from './lashing';
+import { between, knotAt, part, within } from './lashing';
 import { nearestOn } from './links';
 import type { Entity } from './parts';
 import { FIRE } from './rules';
@@ -37,6 +38,8 @@ export function fires(w: World, dt: number) {
       continue;
     }
     for (const o of w.near(at(e), 6)) {
+      for (const t of o.ties?.filter(t => t.a === o && within(e, knotAt(t)).distanceTo(knotAt(t)) < FIRE.reach) ?? [])
+        if (rnd(0, FIRE.knots) < dt) part(w, t); // and so do knots
       if (o === e || !(o.fire || o.walker) || o.fire?.on || gap(e, o) > FIRE.reach) continue;
       if (o.fire && (o.fire.heat += dt * 2) > FIRE.catches) light(w, o);
       if (o.walker && e.item!.in !== o && w.t % FIRE.every < dt) hurt(w, o, FIRE.hurts); // whoever carries it holds it by the cold end

@@ -72,6 +72,7 @@ export const chunkOf = (v: number) => Math.floor(v / CHUNK);
 
 export class Land {
   chunks = new Map<string, Chunk>();
+  trees?: Post[]; // all that stands on it, where nothing is left to chance. See yard.ts
   constructor(
     public seed: number,
     private phys: RAPIER.World,
@@ -292,9 +293,6 @@ export class Land {
         if (c) out.push(c);
       }
     return out;
-  }
-  stonesNear(p: P2, r: number) {
-    return this.pieces(p, r + 1).flatMap(c => c.stones.filter(s => Math.hypot(s.x - p.x, s.z - p.z) < r + s.r));
   }
   postsNear(p: P2, r: number) {
     return this.pieces(p, r + 1).flatMap(c => c.posts.filter(s => Math.hypot(s.x - p.x, s.z - p.z) < r + s.r));

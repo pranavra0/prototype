@@ -3,13 +3,14 @@
 import { Vector3 } from 'three';
 import { hanging, holdOf } from './climbing';
 import { light } from './fire';
-import { canLift, drop, grab, inHands, letGo, take } from './hands';
+import { drop, inHands, take } from './hands';
 import { shove } from './harm';
-import { bound, core, goodSpot, lashable, against, whole, wind } from './lashing';
-import { knot, loosen, peg, surface, tie, tighten, undo } from './links';
-import type { Acting, ActionId, Entity, P2 } from './parts';
-import { lookAgain } from './steering';
-import { at, flat, heldUp, type World, yawQ } from './world';
+import { attach, bind, bound, core, fit, goodSpot, lashable, touching, whole } from './lashing';
+import { layAt } from './laying';
+import { knot, loosen, peg, surface, tie } from './links';
+import type { Acting, ActionId, Entity, P2, P3 } from './parts';
+import { LAY } from './rules';
+import { at, flat, heldUp, type World } from './world';
 
 /** hands: 'room' for one more, 'full' when something must be held. tool: what the held thing must be able to do. */
 interface Need {
@@ -39,10 +40,10 @@ export const ACTIONS: Record<ActionId, Action> = {
   pickup: {
     label: 'take',
     key: 'tap',
-    range: 0.95,
+    range: LAY.takes,
     dur: 0,
     need: { hands: 'room' },
-    offers: t => !!t.item && !held(t) && !t.ties?.length && !t.rope?.b && !hanging(t),
+    offers: (t, _w, who) => !!t.item && !held(t) && !whole(t).includes(who) && !t.rope?.b && !hanging(t),
     done: (w, who, a) => take(w, who, a.target),
   },
   putdown: {
@@ -55,57 +56,28 @@ export const ACTIONS: Record<ActionId, Action> = {
     fits: (t, h) => t === h,
     done: (w, who, a) => {
       const p = a.point ?? front(who, 0.95),
-        b = a.target.body,
-        feet = who.body.pos.y - who.body.half.y - who.walker!.lift;
-      b.q.copy(yawQ(who.walker!.yaw));
-      drop(w, a.target, new Vector3(p.x, feet + b.half.y + 0.1, p.z), new Vector3());
-      b.rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        me = who.body.pos,
+        d = flat(p, me) || 1,
+        look = { x: (p.x - me.x) / d, z: (p.z - me.z) / d };
+      drop(w, a.target, p.lay ?? layAt(w, who, a.target, look, 0, null, { ...p, y: 0 }), new Vector3());
     },
   },
-  /** Hands on something too heavy to pick up. The more there are, the more of it comes off the ground. */
-  grab: {
-    label: 'grab',
-    key: 'tap',
-    range: 0.95,
-    dur: 0,
-    need: { hands: 'any' },
-    offers: (t, _w, who) =>
-      !held(t) &&
-      !t.rope &&
-      !whole(t).includes(who) &&
-      (!!t.ties?.length || !canLift(who, t)) &&
-      !t.walker &&
-      (t.grips?.length ?? 0) < 12,
-    done: (_w, who, a) => grab(who, a.target),
-  },
-  release: {
-    label: 'let go',
-    key: null,
-    range: 9,
-    dur: 0,
-    need: { hands: 'full' },
-    offers: t => !!t.grips?.length,
-    fits: (t, h) => t === h,
-    done: (w, who) => {
-      lookAgain(w, who.walker!.towing!);
-      letGo(who);
-    },
-  },
-  /** What they hold goes against that: where they point, or else where it is of most use. */
+  /** What they hold goes against that and is one with it: where they point, or else where it is of most use. The living are only
+   *  put there. */
   set: {
-    label: 'put against',
+    label: 'stick on',
     key: 'tap',
-    range: 1.3,
+    range: LAY.takes,
     dur: 0,
     need: { hands: 'full', tool: h => !h.rope },
     offers: t => lashable(t),
     fits: (t, h) => t !== h,
     done: (w, who, a) => {
-      const i = who.walker!.load.at(-1),
-        p: P2 = a.point ?? goodSpot(a.target, who.body.pos);
-      if (!i) return; // they have hold of it, and cannot lift it there
-      drop(w, i);
-      against(w, i, a.target, { x: p.x, y: p.on ?? at(a.target).y, z: p.z });
+      const i = inHands(who)!,
+        p: P2 = a.point ?? goodSpot(a.target, who.body.pos),
+        pose = p.lay ?? fit(i, a.target, { x: p.x, y: p.on ?? at(a.target).y, z: p.z });
+      drop(w, i, pose, new Vector3());
+      if (!i.walker) attach(w, i, a.target, pose);
     },
   },
   /** Away with it, towards somewhere. */
@@ -127,7 +99,7 @@ export const ACTIONS: Record<ActionId, Action> = {
   light: {
     label: 'light',
     key: 'tap',
-    range: 1.1,
+    range: 2,
     dur: 0.4,
     need: { hands: 'full', tool: h => !!h.fire },
     offers: t => !!t.fire,
@@ -136,26 +108,22 @@ export const ACTIONS: Record<ActionId, Action> = {
       for (const e of [a.target, who.walker!.load.at(-1)!]) light(w, e);
     },
   },
-  /** The rope goes round it, and it is one with whatever it touches, or with what the other end is on, or with them. */
+  /** It is one with whatever it touches from then on, or with them. */
   bind: {
     label: 'tie together',
     key: 'hold',
-    range: 1.3,
-    dur: 0.4,
-    need: { hands: 'full', tool: h => !!h.rope },
-    offers: t => lashable(t),
-    fits: t => lashable(t),
-    done: (w, who, { target }) => {
-      const rope = who.walker!.load.at(-1)!;
-      if (wind(w, who, rope, target).length) tighten(w, rope);
-    },
+    range: LAY.takes,
+    dur: 0,
+    need: { hands: 'any' },
+    offers: (t, w, who) => lashable(t) && !!bound(w, who, t).length,
+    done: (w, who, a) => bind(w, who, a.target),
   },
   /** One end of a rope, then the other. */
   tie: {
     label: 'tie',
     key: 'tap',
-    range: 1.1,
-    dur: 0.3,
+    range: LAY.takes,
+    dur: 0,
     need: { hands: 'full', tool: t => !!t.rope },
     offers: (t, _w, who) => !t.rope && t.item?.in !== who,
     fits: (t, h) => h.rope!.a?.id !== t.id,
@@ -165,38 +133,51 @@ export const ACTIONS: Record<ActionId, Action> = {
     label: 'tie to the ground',
     key: 'hold',
     range: 9,
-    dur: 0.3,
+    dur: 0,
     need: { hands: 'full' },
     offers: (t, w, who) => !!t.rope && t.item!.in === who && (knot(w, t, front(who, 0.7))?.d ?? 9) > 1.2,
     fits: (t, h) => t === h,
-    done: (w, who, a) => tie(w, a.target, peg(w, a.point ?? front(who, 0.7))),
+    done: (w, who, a) => tie(w, a.target, peg(w, a.point ?? front(who, 0.7), who.body.pos.y)),
   },
-  /** A knot of a rope, or the ropes that are wound round something. They have it in their hands then. */
+  /** A tied rope goes round that as well, and stays in their hands. It slides there, so what hangs in it weighs half. */
+  round: {
+    label: 'run round',
+    key: 'hold',
+    range: LAY.takes,
+    dur: 0,
+    need: { hands: 'full', tool: h => !!h.rope?.a },
+    offers: t => lashable(t) && !t.walker,
+    fits: (t, h) => ![h.rope!.a, ...(h.rope!.round ?? [])].some(end => end!.id === t.id),
+    done: (_w, who, { target: t }) => {
+      const r = who.walker!.load.at(-1)!.rope!;
+      (r.round ??= []).push({ id: t.id, p: surface(t, who.body.pos) });
+    },
+  },
+  /** A knot of a rope, and they have it in their hands then. Or all that ties something to the rest. */
   untie: {
     label: 'untie',
     key: 'hold',
-    range: 1.2,
-    dur: 0.6,
+    range: LAY.takes,
+    dur: 0,
     need: { hands: 'any' },
-    offers: t => !!t.ties?.length || (!!t.rope?.a && !t.rope.holds),
+    offers: t => (!!t.ties?.length && !held(t)) || !!t.rope?.a,
     done: (w, who, { target: t }) => {
       const s = who.walker!,
-        k = t.rope && knot(w, t, who.body.pos),
-        ropes = k ? [t] : [...new Set(t.ties!.map(o => o.rope))];
-      if (k) loosen(w, t, k.which);
-      else for (const r of ropes) undo(w, r);
-      if (!held(ropes[0]) && !s.towing && s.load.length < s.carry && !ropes[0].rope!.b) take(w, who, ropes[0]);
+        k = t.rope && knot(w, t, who.body.pos);
+      for (const o of [...(t.ties ?? [])]) w.unlash(o);
+      if (!k) return;
+      loosen(w, t, k.which);
+      if (!held(t) && !s.load.length && !t.rope!.b) take(w, who, t);
     },
   },
   give: {
     label: 'give',
     key: 'tap',
-    range: 1.3,
-    dur: 0.2,
+    range: 2,
+    dur: 0,
     need: { hands: 'full' },
     offers: (t, _w, who) => t !== who && t.walker?.state === 'up' && !heldUp(t),
-    fits: (t, h) =>
-      !h.walker && !h.rope?.a && canLift(t, h) && t.walker!.load.length < t.walker!.carry && !t.walker!.towing,
+    fits: (t, h) => !h.walker && !h.rope?.a && !t.walker!.load.length,
     done: (w, who, a) => {
       take(w, a.target, inHands(who)!);
       w.emit('pleased', { who: a.target });
@@ -221,7 +202,6 @@ export function reachOf(w: World, who: Entity, id: ActionId, t: Entity) {
   const me = who.body.pos;
   if (id === 'untie' && t.rope) return knot(w, t, me)?.d ?? 99;
   if (id === 'climb') return holdOf(t, who);
-  if (id === 'grab' && t.ties?.length) return Math.min(...whole(t).map(o => boxed(o, me)));
   return boxed(t, me);
 }
 
@@ -235,18 +215,16 @@ function boxed(t: Entity, me: Vector3) {
 export function blocked(w: World, who: Entity, id: ActionId, t: Entity): string | null {
   const a = ACTIONS[id],
     s = who.walker!,
-    h = s.load.at(-1) ?? (id === 'release' ? s.towing : null);
+    h = inHands(who);
   if (who.item?.in || s.state !== 'up') return 'not on their feet';
   if (t.dead || t === who || !a.offers(t, w, who)) return 'not possible now';
-  if (a.need.hands === 'room' && (s.load.length >= s.carry || s.towing)) return 'hands full';
+  if (a.need.hands === 'room' && h) return 'hands full';
   if (a.need.hands === 'full' && !h) return 'nothing in hand';
-  if (id === 'pickup' && !canLift(who, t)) return 'too heavy';
   if (id === 'untie' && t.rope && knot(w, t, who.body.pos)?.end.id === who.id) return 'cannot reach the knot';
-  if ((id === 'climb' || id === 'grab') && (s.towing || s.load.length)) return 'hands full';
+  if ((id === 'climb' || id === 'bind') && h) return 'hands full';
   if (a.need.tool && !a.need.tool(h!)) return 'wrong tool';
   if (a.fits && !a.fits(t, h!)) return 'does not fit';
-  if (id === 'bind' && !bound(w, who, h!.rope!, t).length) return 'too far apart';
-  if (Math.abs(at(t).y - who.body.pos.y) > 1.9 && !t.rope) return 'too high';
+  if (Math.abs(at(t).y - who.body.pos.y) > LAY.high && !t.rope) return 'too high';
   return reachOf(w, who, id, t) > a.range ? 'too far' : null;
 }
 
@@ -254,7 +232,7 @@ export function start(w: World, who: Entity, id: ActionId, target: Entity, point
   const s = who.walker!,
     why = s.acting ? 'busy' : blocked(w, who, id, target);
   if (why) return why;
-  if (id === 'grab') target = core(target);
+  if (id === 'pickup') target = core(target); // hands on any of it are hands on all of it
   s.acting = { id, target, point, t: 0 };
   w.emit('acted', { who, id, target, outcome: 'started' });
   if (!ACTIONS[id].dur) finish(w, who);
@@ -312,39 +290,32 @@ export const useOn = (w: World, who: Entity, held: Entity, t: Entity): ActionId 
   }) ?? null;
 
 /** The other thing there is to do, by holding the key. With nothing to put it to, what they hold is thrown. */
-export function otherUse(held: Entity | null, t: Entity | null): ActionId | null {
-  if (!held) return t?.ties?.length || t?.rope?.a ? 'untie' : null;
-  if (!held.rope) return 'throw';
-  return !t ? 'peg' : lashable(t) ? 'bind' : null;
+export function otherUse(w: World, held: Entity | null, t: Entity | null): ActionId | null {
+  if (held) return !held.rope ? 'throw' : t ? null : 'peg';
+  if (t && lashable(t) && touching(w, t).length) return 'bind';
+  return t?.ties?.length || t?.rope?.a ? 'untie' : null;
 }
 
 /** What someone looks at: which way, and what the line of sight ends on, if that is a thing. */
 export interface Sight extends P2 {
-  on?: undefined;
   thing?: Entity | null;
-  spot?: P2;
+  spot?: P3;
+  turn?: number; // which way round they mean to put what they hold
 }
 
 /** What a tap of E does. Empty hands take what you turn to, full ones put what they hold to it, or else down. */
 export function handy(w: World, who: Entity, look: Sight): Offer | null {
   const has = inHands(who),
-    towed = has && has === who.walker!.towing,
     // what they look at, or if that is nothing, what they stand in front of
     best = available(w, who, look, 'tap').find(
       o =>
         !has ||
         (look.thing ? o.target === look.thing : o.id !== 'set' && !o.target.walker && aside(who, o.target, look) < 0.2),
     );
-  if (best?.id === 'set') best.point = look.spot;
-  if (best || !has) return best ?? null;
-  if (towed) return { id: 'release', target: has, label: ACTIONS.release.label };
-  const p = who.body.pos;
-  return {
-    id: 'putdown',
-    target: has,
-    label: ACTIONS.putdown.label,
-    point: { x: p.x + look.x * 0.95, z: p.z + look.z * 0.95 },
-  };
+  if (!has || (best && best.id !== 'set')) return best ?? null;
+  const lay = layAt(w, who, has, look, look.turn, best?.target, look.spot),
+    point = { x: lay.pos.x, z: lay.pos.z, lay };
+  return best ? { ...best, point } : { id: 'putdown', target: has, label: ACTIONS.putdown.label, point };
 }
 
 /** How far to the side of where they look something is. */
@@ -361,7 +332,7 @@ export function available(w: World, who: Entity, look: Sight, key: Action['key']
   const out: (Offer & { d: number })[] = [],
     p = who.body.pos,
     top = inHands(who),
-    near = w.near(p, 6).filter(t => flat(at(t), p) < 2.7 + Math.max(t.body.half.x, t.body.half.z));
+    near = w.near(p, 6).filter(t => flat(at(t), p) < 1 + LAY.takes + Math.max(t.body.half.x, t.body.half.z));
   if (who.item?.in) return [];
   for (const t of new Set([...near, ...w.with('rope')]))
     for (const id of Object.keys(ACTIONS) as ActionId[]) {
@@ -372,7 +343,7 @@ export function available(w: World, who: Entity, look: Sight, key: Action['key']
       out.push({
         id,
         target: t,
-        label: id === 'bind' && bound(w, who, top!.rope!, t)[0] === who ? 'tie to you' : a.label,
+        label: id === 'bind' && bound(w, who, t)[0] === who ? 'tie to you' : a.label,
         d:
           (t === top ? 0.9 : reachOf(w, who, id, t) * 0.4 + aside(who, t, look)) +
           living +

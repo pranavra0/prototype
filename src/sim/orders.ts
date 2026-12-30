@@ -3,17 +3,17 @@ import { Quaternion, Vector3 } from 'three';
 import type { Aim, Entity, Job, P2, P3, Step } from './parts';
 import { RULES } from './rules';
 import { type World, at, flat } from './world';
-import { burden, canLift, might } from './hands';
 import { core } from './lashing';
 import { ACTIONS, interrupt, useOn } from './actions';
 import { close, on } from './jobs';
 import { takes } from './chains';
-import { restAt } from './carrying';
+import { bridge } from './laying';
 
 /** Shout for one of them, or for everybody. They leave whatever they were told, and come. Gives back who did. */
 export function call(w: World, who: Entity, one: Entity | null = null) {
   w.noise(at(who), one ? 9 : 12, who);
   w.emit('called', { who });
+  who.walker!.called = w.t;
   who.walker!.named = one?.id;
   if (!one) who.jobs = undefined;
   const came: Entity[] = [];
@@ -34,13 +34,12 @@ function dismiss(w: World, boss: Entity, e: Entity) {
   const job = e.agent!.order?.job;
   if (!job) return;
   job.no.add(e.id);
-  if (job.why !== 'sent') return;
   if (on(w, boss, job).length < 2) close(boss, job);
 }
 
-/** Where something heavy would go if you pointed there. */
-export const restFor = (w: World, t: Entity, aim: Aim) =>
-  aim.target ? null : restAt(w, t, aim.level ? [aim.level, aim.point] : [aim.point]);
+/** Where something long would go if you pointed there: over a gap, if there is one. */
+export const across = (w: World, t: Entity, aim: Aim) =>
+  aim.target ? null : ((aim.level && bridge(w, t, aim.level)) ?? bridge(w, t, aim.point));
 
 /** Tells one person. job: if others may help. */
 export function send(w: World, boss: Entity, e: Entity, aim: Aim, job?: Job) {
@@ -57,21 +56,18 @@ export function send(w: World, boss: Entity, e: Entity, aim: Aim, job?: Job) {
   w.emit('sent', { who: e, by: boss });
 }
 
-/** How much of what it takes to move that they are good for between them. From 1 on they carry it. */
-export const share = (who: Entity[], t: Entity) => who.reduce((n, e) => n + might(e), 0) / burden(t);
-
 /** What they would do there, in a word or two. held: what they have by then. */
 export function job(w: World, who: Entity[], s: Step, held: Entity | null) {
   const { target: t } = s,
     [e] = who;
   if (s.id) return ACTIONS[s.id].label;
   if (s.put && held) {
-    const id = t && canLift(e, held) && useOn(w, e, held, t);
+    const id = t && useOn(w, e, held, t);
     return id ? ACTIONS[id].label : 'put it there';
   }
   if (!t || !takes(t)) return 'go there';
   if (t.walker) return 'take';
-  return !t.ties?.length && who.some(o => canLift(o, t)) ? 'fetch' : share(who, t) < 1 ? 'drag' : 'carry';
+  return 'fetch';
 }
 
 /** What the line of sight runs into: the ground, or anything else that never moves. */

@@ -6,6 +6,7 @@ interface Matter {
   dense?: number; // weight for its size, next to water. Without it is the living, who float or sink by their weight
   grip: number; // how it holds to what it lies on: 0 like ice
   along?: number; // and lengthwise, if that is different. See sliding.ts
+  sharp?: boolean; // stays in what it hits. See sharp.ts
   burns?: number; // for so many seconds
 }
 
@@ -16,5 +17,6 @@ export const MATTER: Record<Look, Matter> = {
   wheel: { sound: 'cloth', dense: 0.5, grip: 0.9 },
   rope: { sound: 'cloth', dense: 0.8, grip: 0.7, burns: 7 },
   brazier: { sound: 'metal', dense: 2, grip: 0.6, burns: Infinity },
+  spear: { sound: 'wood', dense: 0.6, grip: 0.7, sharp: true, burns: 30 },
   person: { sound: 'cloth', grip: 0 },
 };

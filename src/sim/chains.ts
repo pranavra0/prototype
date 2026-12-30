@@ -3,11 +3,11 @@
 // along or lend a hand. Closed to a ring each goes round by themselves until they are called, with another of the same. A step
 // that cannot be done is skipped. What comes of putting one thing to another is up to the two of them, as it is for you: see
 // useOn() in actions.ts.
-import { canLift, inHands } from './hands';
+import { inHands } from './hands';
 import { on } from './jobs';
 import { known, type Me, taken } from './planning';
 import { useOn } from './actions';
-import type { Aim, Entity, Job, Order, P2, Rest, Step } from './parts';
+import type { Aim, Entity, Job, Order, Step } from './parts';
 import { RULES } from './rules';
 import { at, flat, type World } from './world';
 
@@ -24,16 +24,16 @@ export function after(steps: Step[], held: Entity | null = null) {
       held = t;
       ends = t?.rope?.a ? 1 : 0;
     } else if (id === 'untie') {
-      held = t!.rope ? t : (t!.ties?.[0]?.rope ?? null);
+      held = t!.rope ? t : null;
       ends = t!.rope ? 1 : 0;
     } else if (put && !(held?.rope && (id ? id === 'peg' : t) && ++ends < 2)) held = null;
   return held;
 }
 
 /** What pointing at that means for someone with that in hand. */
-export function stepOf(w: World, aim: Aim, held: Entity | null = null, lay?: Rest | null): Step {
+export function stepOf(w: World, aim: Aim, held: Entity | null = null): Step {
   const t = aim.target;
-  if (held && !(t && takes(t) && !useOn(w, w.me, held, t))) return { ...aim, put: true, lay };
+  if (held && !(t && takes(t) && !useOn(w, w.me, held, t))) return { ...aim, put: true };
   return takes(t) ? { ...aim, kind: t!.item!.kind } : { ...aim };
 }
 
@@ -52,23 +52,10 @@ const following = ({ steps, ring }: Job, i: number): Step | null =>
 /** Whether there is something to do after this. */
 export const more = (o: Order) => !!o.job && o.at !== undefined && !!following(o.job, o.at);
 
-/** Where what they have hold of goes, if they were told. */
-export function whither(o: Order | null): { point: P2; into: Entity | null; lay: Rest | null } | null {
-  const s = o?.job?.why === 'sent' && !o.put ? following(o.job, o.at ?? 0) : null;
-  if (!s?.put) return null;
-  const { target: t } = s,
-    point = t && !t.dead ? at(t) : s.point;
-  return {
-    point,
-    into: t,
-    lay: s.lay ?? null,
-  };
-}
+/** Whether they were told where to put it. */
+export const placed = (o: Order) => !!o.job && !o.put && !!following(o.job, o.at ?? 0)?.put;
 
-/** How near something heavy has to come to that. */
-export const reach = (into: Entity, t: Entity) => 1 + t.body.half.x + (into.body?.half.x ?? 0);
-
-/** Another of the same, unless it is where they are putting them. The nearest to them, or for something heavy the one they all think of. */
+/** Another of the same, unless it is where they are putting them. The nearest to them. */
 function another(w: World, me: Me, job: Job, s: Step): Entity | null {
   const there = job.steps!.filter(q => q.put && !q.target),
     ok = (e: Entity | null) =>
@@ -78,11 +65,10 @@ function another(w: World, me: Me, job: Job, s: Step): Entity | null {
       !e.ties?.length &&
       e.item!.kind === s.kind &&
       (!e.item!.in || e.item!.in === me) &&
-      !(canLift(me, e) && taken(w, e, me)) &&
-      job.over !== e &&
+      !taken(w, e, me) &&
       (e.item!.in || !there.some(q => flat(q.point, at(e)) < RULES.pile));
   if (ok(s.target)) return s.target;
-  const from = (e: Entity) => flat(at(e), canLift(me, e) ? me.body.pos : s.point);
+  const from = (e: Entity) => flat(at(e), me.body.pos);
   return (
     known(me)
       .filter(e => ok(e) && flat(at(e), s.point) < RULES.astray)
@@ -106,13 +92,11 @@ function begin(w: World, me: Me, o: Order, i: number): boolean {
   }
   Object.assign(o, { at: i, put: !!s.put, id: s.id, target: t, point: s.point, had: false, stuck: 0 });
   o.since = w.t;
-  o.far = undefined;
   return true;
 }
 
 /** Whether they take it one step at a time, all together. */
-export const shared = (job: Job) =>
-  job.why === 'sent' && !job.ring && !!job.steps && (job.steps.length > 1 || !!job.steps[0].kind);
+export const shared = (job: Job) => !job.ring && !!job.steps && (job.steps.length > 1 || !!job.steps[0].kind);
 
 /** It could not be done, and whoever asked can see it. What there was to put there is no news: that failed before. */
 function skip(w: World, job: Job, s: Step) {
@@ -133,12 +117,10 @@ function lead(w: World, job: Job, s: Step, i: number): Entity | 'all' | null {
     by = t?.item?.in;
   if (!t || t.dead) return null;
   if (by) return who.find(e => e === by) ?? null;
-  const can = who.filter(e => canLift(e, t));
-  if (!can.length) return who.length ? 'all' : null;
   // Whoever is on it stays on it
-  const now = can.find(e => e.agent!.order!.at === i && !e.agent!.order!.put),
+  const now = who.find(e => e.agent!.order!.at === i && !e.agent!.order!.put),
     far = (e: Entity) => flat(at(e), at(t)) + (inHands(e) ? 6 : 0);
-  return now ?? can.sort((a, b) => far(a) - far(b))[0];
+  return now ?? who.sort((a, b) => far(a) - far(b))[0] ?? null;
 }
 
 /** Along with whoever does what there is to do now. */
@@ -151,7 +133,7 @@ export function helped(w: World, me: Me, o: Order): Entity | null {
 
 function together(w: World, me: Me, o: Order, job: Job): 'go' | 'wait' | 'over' {
   job.at ??= 0;
-  if (o.at === job.at) job.at += !o.put && !!job.over && o.target === job.over ? 2 : 1; // heavy: that was two steps in one
+  if (o.at === job.at) job.at++;
   o.at = undefined;
   let back = false;
   for (; job.at < job.steps!.length; job.at++) {
@@ -182,10 +164,9 @@ function together(w: World, me: Me, o: Order, job: Job): 'go' | 'wait' | 'over' 
 export function onward(w: World, me: Me, o: Order): 'go' | 'wait' | 'over' {
   const job = o.job!,
     n = job.steps?.length ?? 0;
-  if (job.why !== 'sent' || (n < 2 && o.at !== undefined && !shared(job))) return 'over';
+  if (n < 2 && o.at !== undefined && !shared(job)) return 'over';
   if (shared(job)) return together(w, me, o, job);
-  const heavy = o.at !== undefined && !o.put && !!job.over && o.target === job.over, // that was two steps in one
-    from = o.at === undefined ? 0 : o.at + (heavy ? 2 : 1);
+  const from = o.at === undefined ? 0 : o.at + 1;
   for (let k = from; k < from + n; k++) {
     if (k >= n && !job.ring) return 'over';
     if (begin(w, me, o, k % n)) return 'go';

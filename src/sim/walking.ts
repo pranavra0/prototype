@@ -1,13 +1,15 @@
 // Footing. Everyone who walks obeys this: you, and those with you.
-// There is one quantity to manage, lean: how far off balance you are. Bad ground, loads, slopes, sudden turns and knocks add to it.
-// Being careful, or stepping into the way you are falling, takes it off. Past 1 you go over, and so does everything you carry.
+// Legs manage any ground, and arms what is too steep for them. But holding on to a slope, stopping and turning all take from what
+// the legs and the ground can give, and a load leaves less of it. Whoever asks for more at speed is carried on, and off balance.
+// The careful hold on to any slope. Nothing of it is chance. Lean is how far off balance they are. Past 1 they go over, and so does everything they carry.
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { rnd, clamp, damp, lerp, angleDiff } from '../math';
+import { decksNear, STEP, topAt } from './decks';
 import type { Body, Entity, P2, With } from './parts';
-import { RULES } from './rules';
+import { HAUL, RULES } from './rules';
 import { type World, flat, yawQ, leanQ, loadOf, weak } from './world';
-import { drop, letGo } from './hands';
+import { drop } from './hands';
 import { push, hurt } from './harm';
 import { whole } from './lashing';
 import { buoyancy, dense, plunge } from './floating';
@@ -36,7 +38,6 @@ interface Stride {
   firm: boolean; // on top of something, and not on the ground
   sub: number; // share of them under water
   held: number; // share of their weight it holds up
-  swept: number; // how hard it pushes, next to what their feet can take
   run: P2; // how fast it goes past
   on: P2; // the speed of what they stand on or swim in
   was: boolean; // on the ground a moment ago
@@ -61,8 +62,9 @@ export function walking(w: World, dt: number) {
       continue;
     }
     pushOff(w, e, step, dt);
+    scramble(w, e, step, dt);
     if (e.walker.grounded) feet(w, e, step, dt);
-    knocks(w, e, step);
+    knocks(w, e);
     balance(w, e, step, dt);
   }
 }
@@ -125,7 +127,7 @@ function footing(w: World, e: With<'walker'>): Stride {
     run = w.land.current(b.pos.x, b.pos.z);
     plunge(w, e, had);
   }
-  const grip = (onLand ? land.grip : 0.85) * (sub ? 0.7 : 1) * (s.want.careful ? RULES.carefulGrip : 1);
+  const grip = (onLand ? land.grip : 0.85) * (sub ? 0.7 : 1);
   s.grounded = s.state !== 'down' && d < rest + sticky && w.t - s.jumped > 0.12 && held < 0.98;
   if (!s.grounded) on = run;
   else if (hit && !onLand) on = bearing(w, e, hit.collider.parent()?.handle, d) ?? on;
@@ -140,7 +142,6 @@ function footing(w: World, e: With<'walker'>): Stride {
     firm: !onLand,
     sub,
     held,
-    swept: 0,
     run,
     on,
     was,
@@ -180,7 +181,7 @@ function rolling(e: With<'walker'>, o: Entity): P2 | null {
 function lie(e: With<'walker'>) {
   const s = e.walker,
     b = e.body;
-  s.accel.x = s.accel.z = s.slip = 0;
+  s.accel.x = s.accel.z = 0;
   if (s.t <= 1.1 || (b.vel.length() >= 1.6 && s.t <= 4)) return;
   b.col.setFriction(0);
   s.state = e.ties?.length ? 'up' : 'rising';
@@ -204,15 +205,16 @@ function stand(w: World, e: With<'walker'>, step: Stride, dt: number) {
       return;
     }
     s.air += dt;
-    if (step.vy < 1 && !e.ties?.length) step.vy -= 14 * dt;
+    if (step.vy < 1 && !e.ties?.length && s.pull.y <= 0) step.vy -= 14 * dt; // unless they hang from something
     return;
   }
   if (!step.was && s.air > 0.15) {
     const hard = -step.vy;
     w.emit('landed', { who: e, hard });
     if (hard > 6) {
-      s.lean.x += step.vx * hard * 0.016;
-      s.lean.z += step.vz * hard * 0.016;
+      const far = Math.max(0, hard - 11 / (1 + step.load / RULES.topples)) * 0.05; // from high up, or less with a load
+      s.lean.x += step.vx * far;
+      s.lean.z += step.vz * far;
       w.noise(b.pos, hard, e, tread(w, e, step.sub > 0, step.firm));
     }
     if (hard > 12) hurt(w, e, (hard - 12) * 0.06);
@@ -220,7 +222,12 @@ function stand(w: World, e: With<'walker'>, step: Stride, dt: number) {
   s.air = 0;
   const follow = -(n.x * step.vx + n.z * step.vz) / n.y;
   step.vy +=
-    clamp((step.rest - step.d) * 700 - (step.vy - follow) * 48, -90, e.ties?.length ? g * RULES.lift : 160) * dt +
+    clamp(
+      (step.rest - step.d) * 700 - (step.vy - follow) * 48,
+      s.pull.y > 1 ? 0 : -90,
+      e.ties?.length ? g * 0.6 : 160,
+    ) *
+      dt +
     g * dt;
 }
 
@@ -250,15 +257,17 @@ function pushOff(w: World, e: With<'walker'>, step: Stride, dt: number) {
   const legsOnly = pace * clamp(1 - grade * 0.8, 0.3, 1.3),
     swim = RULES.swim * (1 + i.hurry * 0.3) * (s.walk / RULES.walk);
   const top =
-    (lerp(legsOnly, Math.min(legsOnly, swim), Math.min(1, step.sub * 1.15)) / (1 + load / 160)) *
-    (s.towing ? 0.8 : 1) *
+    (lerp(legsOnly, Math.min(legsOnly, swim), Math.min(1, step.sub * 1.15)) / (1 + load / RULES.heavy)) *
     (weak(e) ? RULES.limp : 1) *
     busy;
-  const rate = 13 / (1 + load / 28),
-    legs = (s.grounded ? 24 : e.ties?.length && !step.sub ? 0 : 6) / (1 + load / 60);
-  const ax = clamp((i.x * top + step.on.x - step.vx) * rate, -legs, legs),
-    az = clamp((i.z * top + step.on.z - step.vz) * rate, -legs, legs);
-  // The slope pulls too. What the feet ask of the ground is the difference, and the ground only gives so much.
+  const slow = 1 + load / RULES.swings,
+    rate = s.grounded ? 13 : 13 / slow, // feet try to stop as short with a load as without
+    brace = s.grounded && s.load.at(-1)?.rope && i.x * s.pull.x + i.z * s.pull.z <= 0 ? 1 : 0, // they lean against the line they hold, unless they go along with it
+    dug = brace && i.haul > 0,
+    legs = dug ? HAUL.feet : s.grounded ? 24 : (e.ties?.length && !step.sub ? 0 : step.sub ? RULES.stroke : 6) / slow;
+  const ax = clamp((i.x * top + step.on.x - step.vx) * rate - s.pull.x * brace, -legs, legs),
+    az = clamp((i.z * top + step.on.z - step.vz) * rate - s.pull.z * brace, -legs, legs);
+  // The slope pulls too. What the feet ask of the ground is the difference, and the legs and the ground only give so much.
   // So does the water, more the deeper they are in it, and it takes weight off their feet.
   const past = { x: step.run.x - step.vx, z: step.run.z - step.vz },
     sweep = s.grounded ? RULES.sweep * step.sub * Math.hypot(past.x, past.z) * (60 / b.mass) ** 0.33 : 0,
@@ -268,10 +277,19 @@ function pushOff(w: World, e: With<'walker'>, step: Stride, dt: number) {
   let px = ax - sx,
     pz = az - sz;
   const need = Math.hypot(px, pz),
-    have = s.grounded ? step.grip * g * n.y * n.y * weight : 6;
-  s.slip = Math.max(0, need - have);
-  step.swept = have > 0 ? (sweep * Math.hypot(past.x, past.z)) / have : 0;
+    have = dug
+      ? HAUL.feet
+      : s.grounded
+        ? Math.max(
+            (i.careful ? RULES.legs : Math.min(step.grip * g * n.y * n.y, RULES.legs / (1 + load / RULES.bears))) *
+              weight,
+            step.sub * RULES.stroke,
+          )
+        : step.sub
+          ? RULES.stroke
+          : 6;
   if (need > have) {
+    if (s.grounded && !dug) skid(w, e, step, px * (1 - have / need), pz * (1 - have / need), dt);
     px *= have / need;
     pz *= have / need;
   }
@@ -282,63 +300,82 @@ function pushOff(w: World, e: With<'walker'>, step: Stride, dt: number) {
   if (i.jump && s.air < 0.1 && step.sub < 0.6 && w.t - s.jumped > 0.4) {
     s.jumped = w.t;
     s.grounded = false;
-    step.vy = RULES.jump / (1 + load / 110);
+    step.vy = RULES.jump / (1 + load / 300);
     w.emit('jumped', { who: e });
   }
   b.rb.setLinvel({ x: step.vx, y: step.vy, z: step.vz }, true);
   const face = i.face ? { x: i.face.x - b.pos.x, z: i.face.z - b.pos.z } : m > 0.1 ? i : null;
   if (face && !e.ties?.length) {
-    const quick = 15 / (1 + load / 35);
+    const quick = 15 / slow;
     s.yaw += clamp(angleDiff(s.yaw, Math.atan2(face.x, face.z)) * quick, -quick, quick) * dt;
   }
+}
+
+/** What the feet asked for and did not get. If it was to stop or to turn, the rest of them goes on without the feet. */
+function skid(w: World, e: With<'walker'>, step: Stride, x: number, z: number, dt: number) {
+  const { vx, vz, load } = step,
+    v = Math.hypot(vx, vz),
+    faster = Math.max(0, x * vx + z * vz) / (v * v || 1), // they only fail to speed up: no harm in that
+    k = v * RULES.skid * (1 + load / RULES.topples) * dt,
+    lx = (x - vx * faster) * k,
+    lz = (z - vz * faster) * k;
+  e.walker.lean.x -= lx;
+  e.walker.lean.z -= lz;
+  if (Math.hypot(lx, lz) > 0.006) w.emit('skid', { who: e });
+}
+
+/** Up what is too steep to walk: the ground wherever they walk at it, and things if they jump or swim at them. And down it, if they
+ *  are careful. */
+function scramble(w: World, e: With<'walker'>, step: Stride, dt: number) {
+  const s = e.walker,
+    b = e.body,
+    { x, z } = s.want,
+    m = Math.hypot(x, z),
+    far = b.half.x + 0.3,
+    feet = b.pos.y - b.half.y - s.lift,
+    p = { x: b.pos.x + (x / (m || 1)) * far, z: b.pos.z + (z / (m || 1)) * far };
+  if (m < 0.1 || e.ties?.length || s.climb !== undefined) return;
+  const ground = w.land.y(p.x, p.z),
+    top = s.grounded ? null : topAt(decksNear(w, p, 1.5), p.x, p.z, feet + RULES.mantle - STEP),
+    steep = (Math.max(ground, top ?? -Infinity) - feet) / far;
+  const wall = w.land.y(b.pos.x * 2 - p.x, b.pos.z * 2 - p.z) > feet + 0.2, // behind them, to hold on to
+    down = s.want.careful && wall && steep < -0.45 && step.sub < 0.5 && !(s.grounded && step.firm);
+  if (!down && steep < (s.grounded ? 0.45 : 0.1)) {
+    if (s.grounded) s.climbed = 0;
+    return;
+  }
+  const arms = RULES.scramble / (1 + step.load / RULES.heavy) / (1 + s.climbed / RULES.tires),
+    go = Math.min((s.walk * (1 + s.want.hurry * 0.5)) / (1 + step.load / RULES.heavy), arms / Math.abs(steep));
+  step.vy = down ? go * steep : Math.max(step.vy, go * steep);
+  step.vx = (x / m) * go;
+  step.vz = (z / m) * go;
+  if (steep > 1.2) s.climbed += Math.max(0, step.vy) * dt;
+  s.air = 0;
+  b.rb.setLinvel({ x: step.vx, y: step.vy, z: step.vz }, true);
 }
 
 /** One foot after the other, and what the ground does to each. */
 function feet(w: World, e: With<'walker'>, step: Stride, dt: number) {
   const s = e.walker,
-    { load, n, vx, vz } = step,
-    v = Math.hypot(vx, vz),
-    L = s.lean,
-    heavy = 1 + load / 32;
+    { load, vx, vz } = step,
+    v = Math.hypot(vx, vz);
   if (v > 0.4) {
     const before = Math.floor(s.phase);
     s.phase += ((3 + v * 0.62) / (1 + load / 90)) * dt * (0.26 / s.lift) ** 0.5;
-    if (Math.floor(s.phase) !== before) footfall(w, e, step, v, heavy);
+    if (Math.floor(s.phase) !== before) footfall(w, e, step, v);
   } else {
     // a step once started is finished, and then they stand still
     const whole = Math.floor(s.phase);
     s.phase = s.phase - whole > STAMP + 1e-6 ? Math.min(whole + 1, s.phase + 5 * dt) : whole;
   }
   s.bob = (gait(s.phase).up * (0.075 + 0.007 * v) * (s.want.careful ? 0.35 : 1) * (s.lift / 0.26)) / (1 + load / 45);
-  if (s.slip > 0.5) {
-    const k = Math.min(1, s.slip / 12) * 2.4 * dt * heavy ** 0.5 * Math.min(1, 1.8 * (1 - step.held)); // nobody trips who is all but afloat
-    L.x += n.x * k + vx * 0.05 * k;
-    L.z += n.z * k + vz * 0.05 * k;
-  }
-  const swept = clamp(step.swept - 0.5, 0, 1) * RULES.topple * dt * clamp(1.4 * (1 - step.held), 0, 1),
-    fast = Math.hypot(step.run.x, step.run.z);
-  if (swept && fast) {
-    // feet held back, and the rest taken along
-    L.x += (step.run.x / fast) * swept;
-    L.z += (step.run.z / fast) * swept;
-  }
-  const side = load * 0.012 * dt; // a load wants to go downhill, and to keep going
-  L.x += n.x * side * 4;
-  L.z += n.z * side * 4;
-  if (s.towing) return; // whoever has hold of something leans on it
-  L.x -= (s.accel.x + s.pull.x) * side * 0.16;
-  L.z -= (s.accel.z + s.pull.z) * side * 0.16;
 }
 
-function footfall(w: World, e: With<'walker'>, step: Stride, v: number, heavy: number) {
+function footfall(w: World, e: With<'walker'>, step: Stride, v: number) {
   const s = e.walker,
     b = e.body,
-    L = s.lean,
-    { vx, vz } = step,
     light = clamp(1.4 * (1 - step.held), 0, 1), // hardly touching the bottom
     rough = step.rough * light,
-    x = vx / v,
-    z = vz / v,
     careful = s.want.careful;
   s.side = -s.side;
   w.emit('step', { who: e, rough, side: s.side });
@@ -346,28 +383,12 @@ function footfall(w: World, e: With<'walker'>, step: Stride, v: number, heavy: n
     far = careful ? 1.5 : 3 + v * 1.4 + rough * 2;
   if (e === w.me) w.noise(b.pos, far, e, made);
   else w.sound(b.pos, far * (b.mass / 60) ** 0.3, made); // you hear them, but nobody else looks up at every step
-  if (v > 1.7) kick(w, e, vx, vz, v);
-  s.drift += rnd(-0.9, 0.9); // loose ground carries you off to one side for a few steps
-  const slide = RULES.loose * rough * clamp((v - 0.9) / 3.6, 0, 1.3) * (careful ? 0.3 : 1) * heavy,
-    a = s.yaw + s.drift;
-  L.x += Math.sin(a) * slide;
-  L.z += Math.cos(a) * slide;
-  if (
-    v > 3.3 &&
-    s.lift < 0.4 && // long legs step over stones
-    w.land.stonesNear({ x: b.pos.x + vx * 0.06, z: b.pos.z + vz * 0.06 }, 0.3).length
-  ) {
-    const t = ((RULES.trip * v) / 5) * Math.min(1.6, heavy);
-    L.x += x * t;
-    L.z += z * t;
-    w.emit('trip', { who: e });
-  }
+  if (v > 1.7) kick(w, e, step.vx, step.vz, v);
 }
 
 /** Feet kick what is in the way. */
 function kick(w: World, e: With<'walker'>, vx: number, vz: number, v: number) {
   const b = e.body,
-    L = e.walker.lean,
     toe = { x: b.pos.x + vx * 0.1, z: b.pos.z + vz * 0.1 };
   for (const o of w.near(toe, b.half.x + 1.6)) {
     const c = o.body;
@@ -383,20 +404,16 @@ function kick(w: World, e: With<'walker'>, vx: number, vz: number, v: number) {
     push(o, { x: vx / v, z: vz / v }, v * 0.7, v * 0.45);
     c.rb.setAngvel({ x: vz * 1.6, y: rnd(-2, 2), z: -vx * 1.6 }, true);
     w.emit('kicked', { who: e });
-    if (v > 3.6) {
-      L.x += (vx / v) * 0.3;
-      L.z += (vz / v) * 0.3;
-    }
   }
 }
 
-/** Whatever hit the body since the last step tips it. Worse with your arms full. */
-function knocks(w: World, e: With<'walker'>, step: Stride) {
+/** Whatever hit the body hard since the last step tips it. */
+function knocks(w: World, e: With<'walker'>) {
   const { jolt } = e.body,
     L = e.walker.lean,
     hard = jolt.length();
-  if (hard > 1.2) {
-    const k = (hard - 0.8) * 0.13 * (1 + step.load / 32) ** 0.6;
+  if (hard > RULES.blow) {
+    const k = (hard - RULES.blow) * 0.2;
     L.x += (jolt.x / hard) * k;
     L.z += (jolt.z / hard) * k;
   }
@@ -411,10 +428,7 @@ function balance(w: World, e: With<'walker'>, step: Stride, dt: number) {
     l = Math.hypot(L.x, L.z),
     m = Math.hypot(i.x, i.z);
   if (l > 0.001) {
-    const into = m > 0.1 && l > 0.08 ? (i.x * L.x + i.z * L.z) / (l * m) : 0; // walking the way you are falling
-    const effort =
-      RULES.recover * s.poise * (i.careful ? RULES.carefulRecover : 1) * clamp(1 + into * RULES.catching, 0.35, 3);
-    const keep = Math.exp((-effort / (s.grounded || step.sub > 0.5 ? (1 + step.load / 32) ** 0.75 : 4)) * dt);
+    const keep = Math.exp((-RULES.recover * s.poise * dt) / (s.grounded || step.sub > 0.5 ? 1 : 4));
     L.x *= keep;
     L.z *= keep;
   }
@@ -463,7 +477,6 @@ export function fall(w: World, e: With<'walker'>, x: number, z: number) {
     b = e.body;
   s.state = 'down';
   s.t = 0;
-  s.falls++;
   s.grounded = false;
   b.rb.setEnabledRotations(true, true, true, true);
   b.rb.setRotation(s.q, true);
@@ -471,21 +484,8 @@ export function fall(w: World, e: With<'walker'>, x: number, z: number) {
   b.rb.setLinvel({ x: b.vel.x + x * 0.8, y: Math.max(b.vel.y, 0) + 1.6, z: b.vel.z + z * 0.8 }, true);
   b.rb.setAngvel({ x: z * 6, y: rnd(-1.5, 1.5), z: -x * 6 }, true);
   s.acting = null;
-  letGo(e);
-  s.load
-    .slice()
-    .forEach((i, n) =>
-      drop(
-        w,
-        i,
-        undefined,
-        new Vector3(
-          b.vel.x * 0.8 + x * (1.4 + n * 0.8) + rnd(-0.6, 0.6),
-          2 + n * 0.5,
-          b.vel.z * 0.8 + z * (1.4 + n * 0.8) + rnd(-0.6, 0.6),
-        ),
-      ),
-    );
+  const top = s.load.at(-1);
+  if (top) drop(w, top, top.body, new Vector3(b.vel.x * 0.8 + x * 2, 2, b.vel.z * 0.8 + z * 2));
   w.noise(b.pos, 10, e, hit(w, e));
   w.emit('fell', { who: e });
 }

@@ -17,7 +17,7 @@ export interface Mull {
 /** Wanting something that takes a first step. Worth less the longer it takes, and nothing if someone else is on it. */
 export function wish(m: Mull, key: string, value: number, step: First | null, run = false) {
   if (!step || shunned(m.w, m.me, step.id, step.target)) return;
-  const own = ['release', 'grab', 'untie', 'putdown'].includes(step.id) || step.target === m.held;
+  const own = ['untie', 'putdown'].includes(step.id) || step.target === m.held;
   if (!own && taken(m.w, step.target, m.me)) return;
   m.wishes.push({ key, id: step.id, target: step.target, point: step.point, run, score: value / (1 + step.cost / 14) });
 }

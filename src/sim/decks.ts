@@ -6,6 +6,7 @@ import type { Land } from './land';
 import { at, flat, type World } from './world';
 
 export interface Deck {
+  e: Entity;
   x: number;
   z: number;
   r: number; // metres from there to its corners
@@ -29,6 +30,7 @@ function loose(e: Entity): Deck | null {
     back = q.clone().invert(),
     p = new Vector3();
   return {
+    e,
     x: pos.x,
     z: pos.z,
     r: Math.hypot(half.x, half.z),

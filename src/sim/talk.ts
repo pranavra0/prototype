@@ -3,9 +3,9 @@
 // Those who listen stop and look at you, and nobody begins before you are done. Whoever listens goes.
 import { otherUse, useOn } from './actions';
 import { after, link, type Link, same, stepOf, takes } from './chains';
-import { canLift, inHands } from './hands';
+import { inHands } from './hands';
 import { crew, on, tied } from './jobs';
-import { restFor, send } from './orders';
+import { across, send } from './orders';
 import type { Aim, Entity, Job, P2, Step } from './parts';
 import { RULES } from './rules';
 import { at, flat, type World } from './world';
@@ -19,10 +19,7 @@ export interface Telling {
 }
 
 /** What someone was told to do, if they are still at it. */
-export const told = (e: Entity): Job | null => {
-  const job = e.agent?.order?.job;
-  return job?.why === 'sent' ? job : null;
-};
+export const told = (e: Entity): Job | null => e.agent?.order?.job ?? null;
 
 /** Everyone at that, and then everyone who has nothing to do, near enough to hear it. Whoever was picked comes first, then
  *  the nearest. */
@@ -87,9 +84,9 @@ export const by = (w: World, boss: Entity, i = Infinity) => after(boss.telling!.
 export function says(w: World, boss: Entity, aim: Aim, hold = false): Step | null {
   const held = by(w, boss),
     { target: t } = aim,
-    can = (o: Entity) => listeners(w, boss).some(e => e !== o && canLift(e, o));
+    can = (o: Entity) => listeners(w, boss).some(e => e !== o);
   if (hold) {
-    const id = otherUse(held, t);
+    const id = otherUse(w, held, t);
     return !id || (id === 'throw' && !can(held!)) ? null : { ...aim, id, put: !!held };
   }
   if (t?.walker && !(held ? useOn(w, boss, held, t) : can(t))) return null;
@@ -113,7 +110,7 @@ export function matters(w: World, boss: Entity, e: Entity) {
   if (boss.telling) return !!(means(w, boss, aim) || means(w, boss, aim, true));
   const one = crew(w, boss).find(o => o.id === boss.walker!.named),
     held = one && inHands(one);
-  return !!one && one !== e && (held ? !!useOn(w, one, held, e) : canLift(one, e));
+  return !!one && one !== e && (!held || !!useOn(w, one, held, e));
 }
 
 /** This, or there. Gives back whether it meant anything. */
@@ -133,7 +130,7 @@ export function mention(w: World, boss: Entity, aim: Aim, hold = false): ReturnT
     const held = by(w, boss),
       s = says(w, boss, aim, hold)!;
     if (how === 'ring') t.ring = true;
-    else t.steps.push(!hold && held && !canLift(boss, held) ? { ...s, lay: restFor(w, held, aim) } : s);
+    else t.steps.push({ ...s, point: (!hold && held && across(w, held, aim)) || s.point });
     t.new = true;
   }
   return how;
@@ -168,7 +165,7 @@ export function tell(w: World, boss: Entity, who: Entity[], steps: Step[], ring 
   }
   const { target, point }: Partial<Step> = steps[0] ?? {},
     job: Job = {
-      ...{ why: 'sent', by: boss.id, since: w.t, no: new Set<number>(), steps, ring },
+      ...{ by: boss.id, since: w.t, no: new Set<number>(), steps, ring },
       ...{ target: target ?? null, point: point ?? (at(boss) as P2) },
     },
     kept = (i: number | undefined) => i !== undefined && !!steps[i] && steps[i] === was?.steps?.[i];
@@ -196,13 +193,12 @@ export function next(w: World, boss: Entity, aim: Aim): { who: Entity | null; wi
   const now = (j: Job) => (j.ring ? null : j.steps![j.at ?? 0]),
     job = plans(w, boss).find(j => now(j) && !now(j)!.put && same(now(j)!, aim)) ?? null,
     t = aim.target;
-  if (job && takes(t) && on(w, boss, job).some(e => canLift(e, t!))) return { who: null, with: job };
+  if (job && takes(t) && on(w, boss, job).length) return { who: null, with: job };
   return { who: group(w, boss, null).find(e => e !== t) ?? null, with: job };
 }
 
 /** Everything someone has told others to do that they are still at. */
-export const plans = (w: World, boss: Entity) =>
-  boss.jobs?.filter(j => j.why === 'sent' && on(w, boss, j).length) ?? [];
+export const plans = (w: World, boss: Entity) => boss.jobs?.filter(j => on(w, boss, j).length) ?? [];
 
 /** One more of those with you goes to that. */
 export function point(w: World, boss: Entity, aim: Aim): Entity[] {

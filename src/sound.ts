@@ -27,8 +27,8 @@ const BUTTONS = {
   tied: { file: 'use', rate: 0.75, loud: 0.5 },
   nothing: { file: 'grab', rate: 0.6, loud: 0.12 }, // there was nothing to do
 };
-const TAKES: ActionId[] = ['pickup', 'grab'],
-  PUTS: ActionId[] = ['putdown', 'release', 'give'];
+const TAKES: ActionId[] = ['pickup'],
+  PUTS: ActionId[] = ['putdown', 'give'];
 
 const FULL = 12, // metres a noise carries that is played as loud as it was recorded
   AGAIN = 0.09, // seconds before the same thing is heard again, unless it hits harder

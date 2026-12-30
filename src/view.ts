@@ -1,12 +1,12 @@
 // Draws the simulation: boxes, a grid on the ground, nothing else. It reads and never changes.
-import { cube, WATER, type Model } from './blocks';
+import { cube, part, WATER, type Model } from './blocks';
 import { Bubbles } from './bubbles';
 import { burst, focus, scene, THREE } from './engine';
 import { Flames } from './flames';
 import { MODELS } from './models';
 import { lightAt } from './sim/journey';
 import type { Chunk } from './sim/land';
-import type { Entity, EventArgs, P3 } from './sim/parts';
+import type { Entity, EventArgs, P3, Tie } from './sim/parts';
 import { JOURNEY } from './sim/rules';
 import { at, type World } from './sim/world';
 import { Foam, sheet } from './waves';
@@ -26,6 +26,7 @@ const ground = new THREE.MeshStandardMaterial({ map: grid, vertexColors: true, r
 export class View {
   private stage = new THREE.Group(); // everything of this world
   private models = new Map<number, Model>();
+  private knots = new Map<Tie, THREE.Mesh>();
   private squares = new Map<Chunk, THREE.Group>();
   private lamps = [-1, 0].map(() => new THREE.Mesh(cube, bright)); // the last one, and where to
   private foam: Foam;
@@ -74,6 +75,9 @@ export class View {
         if (d.rough > 0.3) bits({ x: b.pos.x, y: b.pos.y - b.half.y - 0.15, z: b.pos.z }, 3, 1.3, DUST);
         break;
       }
+      case 'skid':
+        bits({ ...at(d.who), y: d.who.body.pos.y - d.who.body.half.y - 0.15 }, 1, 1.8, DUST);
+        break;
       case 'startled':
         this.over.show(d.who, '!');
         kick(d.who, d.hard);
@@ -105,9 +109,6 @@ export class View {
         kick(d.who, d.hard);
         bits(at(d.who), Math.min(14, d.hard * 1.5), 3, '#9ea4aa');
         break;
-      case 'hoisted':
-        for (const e of d.item.grips ?? []) kick(e);
-        break;
       case 'taken':
         kick(d.by, d.item.body.mass / 20);
         break;
@@ -122,6 +123,9 @@ export class View {
         break;
       case 'balked':
         this.over.show(d.who, '…');
+        break;
+      case 'stuck':
+        bits(at(d.who), 8, 2.4, DUST);
         break;
       case 'tied':
         bits(d.at, 8, 2, '#d0b277');
@@ -231,6 +235,11 @@ export class View {
       m.root.quaternion.slerpQuaternions(e.body.q0, e.body.q, k);
       m.tick?.(e, dt, w);
     }
+    for (const [t, knot] of this.knots) if (!t.a.ties?.includes(t)) (knot.removeFromParent(), this.knots.delete(t));
+    for (const { ties } of w.with('ties'))
+      for (const t of ties)
+        if (!this.knots.has(t))
+          this.knots.set(t, part(this.modelOf(t.a).root, '#d0b277', t.at[0].toArray(), [0.24, 0.24, 0.24]));
     this.flames.draw(w, dt, e => this.at(e));
   }
   /** Once the camera is where it will be: what hangs in the air and faces it. */

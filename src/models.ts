@@ -3,7 +3,6 @@ import { INK, part, type Model } from './blocks';
 import { THREE } from './engine';
 import { creature } from './puppet';
 import type { Entity, Look } from './sim/parts';
-import { local } from './sim/world';
 
 function rope(): Model {
   const root = new THREE.Group(),
@@ -11,41 +10,27 @@ function rope(): Model {
     coil = [0, 1, 2].map(i =>
       part(root, i % 2 ? INK : color, [0, i * 0.06 - 0.06, 0], [0.4 - i * 0.05, 0.06, 0.4 - i * 0.05]),
     ),
-    bits = Array.from({ length: 10 }, () => part(root, color, [0, 0, 0], [0.05, 0.05, 1]));
+    bits = Array.from({ length: 16 }, () => part(root, color, [0, 0, 0], [0.05, 0.05, 1]));
   return {
     root,
     tick(e) {
-      const { line, b, long, holds } = e.rope!;
+      const { line, b, long } = e.rope!;
       coil.forEach(c => (c.visible = !b));
       bits.forEach(m => (m.visible = !!line));
       if (!line) return;
-      if (holds) {
-        // wound tight: a turn of it wherever two things meet
-        bits.forEach((m, i) => {
-          const t = holds[i];
-          if (!(m.visible = !!t)) return;
-          const turn = root.quaternion.clone().invert();
-          m.position
-            .copy(local(t.a, t.at[0].x, t.at[0].y, t.at[0].z))
-            .sub(root.position)
-            .applyQuaternion(turn);
-          m.quaternion.copy(turn).multiply(t.a.body.q);
-          m.scale.set(0.24, 0.24, 0.24);
-        });
-        return;
-      }
       // It hangs, the more the looser it is, unless it lies over an edge.
       const from = line[0],
         to = line.at(-1)!,
-        edge = line.length > 2 ? line[1] : null,
-        sag = edge ? 0 : Math.min(1.2, Math.sqrt(Math.max(0, long ** 2 - from.distanceToSquared(to))) * 0.35),
+        edges = line.slice(1).map((p, i) => p.distanceTo(line[i])),
+        all = edges.reduce((a, b) => a + b, 0),
+        sag =
+          line.length > 2 ? 0 : Math.min(1.2, Math.sqrt(Math.max(0, long ** 2 - from.distanceToSquared(to))) * 0.35),
         turn = root.quaternion.clone().invert(),
         at = (k: number) => {
-          const p = !edge
-            ? from.clone().lerp(to, k)
-            : k < 0.5
-              ? from.clone().lerp(edge, k * 2)
-              : edge.clone().lerp(to, k * 2 - 1);
+          let d = k * all,
+            i = 0;
+          while (i < edges.length - 1 && d > edges[i]) d -= edges[i++];
+          const p = line[i].clone().lerp(line[i + 1], Math.min(1, d / (edges[i] || 1)));
           p.y -= sag * 4 * k * (1 - k);
           return p.sub(root.position).applyQuaternion(turn);
         };
@@ -80,6 +65,14 @@ function log(e: Entity): Model {
   return { root };
 }
 
+function spear(e: Entity): Model {
+  const root = new THREE.Group(),
+    { x, y, z } = e.body.half;
+  part(root, '#9a7650', [-0.12, 0, 0], [x * 2 - 0.24, y * 1.4, z * 1.4]);
+  part(root, '#c3c8cd', [x - 0.12, 0, 0], [0.26, y * 2, z * 2]);
+  return { root };
+}
+
 /** Four slabs make a round enough barrel. */
 function drum(e: Entity): Model {
   const root = new THREE.Group(),
@@ -111,4 +104,13 @@ function brazier(e: Entity): Model {
   return { root };
 }
 
-export const MODELS: Record<Look, (e: Entity) => Model> = { person: creature, load, log, drum, wheel, rope, brazier };
+export const MODELS: Record<Look, (e: Entity) => Model> = {
+  person: creature,
+  load,
+  log,
+  drum,
+  wheel,
+  rope,
+  brazier,
+  spear,
+};

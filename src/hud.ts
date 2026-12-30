@@ -94,7 +94,7 @@ export function corners({ x, y, w, h }: Frame, lit = false) {
 }
 
 /** The edges of something as it would be there. */
-export function ghost(at: P3, q: THREE.Quaternion, half: P3, lit = false) {
+export function ghost(at: P3, q: THREE.Quaternion, half: P3) {
   const p = Array.from({ length: 8 }, (_, i) =>
     project(
       new THREE.Vector3(i & 1 ? half.x : -half.x, i & 2 ? half.y : -half.y, i & 4 ? half.z : -half.z)
@@ -102,17 +102,22 @@ export function ghost(at: P3, q: THREE.Quaternion, half: P3, lit = false) {
         .add(at as THREE.Vector3),
     ),
   );
-  hud.beginPath();
-  for (let i = 0; i < 8; i++)
-    for (const bit of [1, 2, 4]) {
-      const [a, b] = [p[i], p[i | bit]];
-      if (i & bit || !a || !b) continue;
-      hud.moveTo(a.x, a.y);
-      hud.lineTo(b.x, b.y);
-    }
+  if (p.some(c => !c)) return;
   hud.lineWidth = 2;
-  hud.strokeStyle = lit ? LIT : 'rgba(255,255,255,.85)';
-  hud.stroke();
+  hud.strokeStyle = PAPER;
+  hud.fillStyle = 'rgba(255,255,255,.16)';
+  for (const [a, b] of [
+    [1, 2],
+    [1, 4],
+    [2, 4],
+  ])
+    for (const side of [0, 7 - a - b]) {
+      hud.beginPath();
+      for (const i of [0, a, a + b, b]) hud.lineTo(p[side + i]!.x, p[side + i]!.y);
+      hud.closePath();
+      hud.fill();
+      hud.stroke();
+    }
 }
 
 /** From one thing to the next, and back to the first if it goes round. */
@@ -175,24 +180,6 @@ export function badge(n: string, text: string, x: number, y: number, how?: 'lit'
   return f;
 }
 
-/** How much of what it takes to lift something they are good for, each as wide as they are strong. next: who would come. */
-export function strength(x: number, y: number, all: { e: Entity; k: number }[], next: Entity | null) {
-  const W = 96;
-  let from = x - W / 2;
-  rect(from - 3, y - 3, W + 6, 14, INK);
-  rect(from - 2, y - 2, W + 4, 12, PAPER);
-  rect(from, y, W, 8, EMPTY);
-  for (const { e, k } of all) {
-    const w = Math.min(k * W, x + W / 2 - from);
-    if (w <= 0) break;
-    hud.globalAlpha = e === next ? 0.45 : 1;
-    rect(from, y, w, 8, colorOf(e));
-    hud.globalAlpha = 1;
-    from += w;
-    if (from < x + W / 2 - 1) rect(from - 1, y, 1, 8, INK);
-  }
-}
-
 /** A mark on bare ground. y: how high the ground is. */
 export function spot(p: { x: number; z: number }, y: (x: number, z: number) => number, lit = false) {
   const points = [];
@@ -212,14 +199,14 @@ export function spot(p: { x: number; z: number }, y: (x: number, z: number) => n
 }
 
 const keyWide = (key: string) => {
-  if (key === 'left' || key === 'right') return 16;
+  if (key === 'left' || key === 'right' || key === 'wheel') return 16;
   font(13);
   return Math.max(KEY, hud.measureText(key).width + 12);
 };
 /** A key, or a button of the mouse. ring: how much of the way it has been held, if holding it does something. */
 export function key(name: string, x: number, y: number, down = false, ring: number | null = null) {
   const w = keyWide(name),
-    mouse = name === 'left' || name === 'right';
+    mouse = name === 'left' || name === 'right' || name === 'wheel';
   if (ring !== null) {
     round(x - 3.5, y - 3.5, w + 7, KEY + 7, 7);
     hud.lineWidth = 5;
@@ -259,7 +246,7 @@ export function key(name: string, x: number, y: number, down = false, ring: numb
   hud.strokeStyle = down ? PAPER : INK;
   hud.stroke();
   if (mouse) {
-    rect(name === 'left' ? x + 2 : x + 8, y + 3, 6, 7, down ? PAPER : INK);
+    rect(name === 'left' ? x + 2 : name === 'right' ? x + 8 : x + 5, y + 3, 6, 7, down ? PAPER : INK);
     return w;
   }
   font(13);
@@ -296,6 +283,7 @@ const SMALL: Partial<Record<Look, [string, number, number]>> = {
   wheel: ['#5b6670', 12, 12],
   rope: ['#d0b277', 11, 7],
   brazier: ['#ff6a2a', 10, 10],
+  spear: ['#c3c8cd', 20, 3],
 };
 /** What somebody is at. x: its middle, y: its foot. Null is only a place. */
 export function icon(what: Entity | null, x: number, y: number) {

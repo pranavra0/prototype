@@ -29,15 +29,8 @@ export function first(w: World, me: Me, id: ActionId, target: Entity, point: P2 
     held = inHands(me),
     cost = flat(me.body.pos, point ?? place(me, target)) / 2.3 + a.dur * 0.5;
   if (target.dead || !a.offers(target, w, me)) return null;
-  if ((a.need.hands === 'room' || id === 'grab') && held) {
-    const pulled = held === me.walker.towing;
-    return {
-      id: pulled ? 'release' : 'putdown',
-      target: held,
-      point: pulled ? null : openFloor(w, me),
-      cost: cost + 1.6,
-    };
-  }
+  if ((a.need.hands === 'room' || id === 'bind') && held)
+    return { id: 'putdown', target: held, point: openFloor(w, me), cost: cost + 1.6 };
   return a.need.hands === 'full' && !held ? null : { id, target, point, cost };
 }
 

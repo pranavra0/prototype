@@ -81,7 +81,7 @@ export function climbing(w: World, dt: number) {
 export function byRope(w: World, me: Entity, to: P2, walk: (to: P2) => void): boolean {
   const s = me.walker!,
     ropes = w.with('rope');
-  if (!ropes.length || s.load.length || s.towing || s.acting) return false;
+  if (!ropes.length || s.load.length || s.acting) return false;
   const feet = feetOf(me),
     high = to.on ?? w.land.y(to.x, to.z),
     on = s.climb !== undefined && w.entities.get(s.climb);

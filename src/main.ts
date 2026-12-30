@@ -23,28 +23,28 @@ import {
   frame,
   ghost,
   icon,
-  line,
+  line as rule,
   path,
   pip,
   project,
   rows,
   spot,
-  strength,
   word,
 } from './hud';
 import type { Frame, Row } from './hud';
 import { clamp, damp, lerp } from './math';
 import { ACTIONS, available, blocked, handy, type Offer, reachOf, type Sight, start } from './sim/actions';
 import { after, stepOf, takes } from './sim/chains';
-import { burden, canLift, inHands, might, wriggle } from './sim/hands';
+import { inHands, wriggle } from './sim/hands';
 import { shove } from './sim/harm';
 import { crew, on, tied } from './sim/jobs';
 import { setOut } from './sim/journey';
-import { fit } from './sim/lashing';
-import { aimAt, call, job, lookedAt, restFor } from './sim/orders';
-import type { ActionId, Aim, Entity, Job, Rest, Step } from './sim/parts';
+import { posed } from './sim/lashing';
+import { TURNS } from './sim/laying';
+import { across, aimAt, call, job, lookedAt } from './sim/orders';
+import type { ActionId, Aim, Entity, Job, Pose, Step } from './sim/parts';
 import { Press } from './sim/press';
-import { RULES } from './sim/rules';
+import { HAUL, LAY, RULES } from './sim/rules';
 import {
   attend,
   by,
@@ -64,7 +64,8 @@ import {
   unsay,
 } from './sim/talk';
 import { update } from './sim/update';
-import { at, flat, heldUp, weak, type World, yawQ } from './sim/world';
+import { at, flat, heldUp, weak, type World } from './sim/world';
+import { yard } from './sim/yard';
 import { Sounds } from './sound';
 import { View } from './view';
 
@@ -72,13 +73,14 @@ let w: World,
   view: View,
   first: Offer | null = null, // for a tap of E
   second: Offer | null = null, // and for holding it
-  refused = -9, // when E last had nothing to do
+  turn = 0, // which way round you mean to put what you hold
   aim: Aim | null = null,
   next: Entity[] = [], // who would be sent there
-  rest: Rest | null = null, // how what they carry would lie there
+  rest: Pose | null = null, // how what they carry would lie there, over a gap
   restAt = 0, // and when that is worked out again
   calling = -1,
   talk: { t: number; aim: Aim | null; x: number; y: number; open: boolean } | null = null, // while G is down: where the pointer is, and what a tap is for
+  reel = 0, // metres of rope you still mean to pull in, or pay out
   drawn = 0, // how far the camera is drawn back to talk
   told: { t: number; aim: Aim | null; who: Entity[] } | null = null, // the last order, to show that it was heard
   failed: { t: number; step: Step; why: string }[] = [], // what they could not do, for a moment
@@ -118,38 +120,54 @@ function control() {
   i.careful = held('KeyC') || (!talk && held('Mouse2'));
   i.hurry = !i.careful && held('ShiftLeft', 'ShiftRight') ? 1 : 0;
   i.jump = s.state === 'up' && s.air < 0.1 && pressed('Space');
+  if (!line()) reel = 0;
+  else if (!talk)
+    for (const k of [1, -1]) if (pressed(k > 0 ? 'WheelDown' : 'WheelUp')) reel = clamp(reel + k * 0.6, -3, 3);
+  i.haul = Math.sign(reel);
+  reel = Math.abs(reel) < 0.02 ? 0 : reel - (i.haul * HAUL.pace) / 120;
   if (s.acting) {
     const t = s.acting;
     i.face = t.point ?? (t.target === inHands(me) ? null : at(t.target));
     return;
   }
   if (talk) return press.spend();
+  if (!inHands(me)) turn = 0;
+  else if (pressed('KeyQ')) turn = (turn + 1) % TURNS.length;
   if (pressed('Mouse')) shove(w, me, look);
   first = handy(w, me, look);
   second = available(w, me, look, 'hold')[0] ?? null;
-  if (struck && !first && !second) {
-    refused = w.t;
-    sounds.button('nothing');
-  }
+  if (struck && !first && !second) sounds.button('nothing');
   if (w.t > s.gazeUntil) s.gaze = first ? at(first.target).clone() : null;
   const how = press.ask(w.t, held('KeyE'), !!first, second && `${second.id} ${second.target.id}`),
     chosen = how === 'tap' ? first : how === 'hold' ? second : null;
   if (chosen) start(w, me, chosen.id, chosen.target, chosen.point);
 }
 
+/** A rope in your hands that is tied to something: the wheel pulls it in. */
+const line = () => !!inHands(w.me)?.rope?.a;
+
 /** Which way you look, and what is there within reach. */
 function sight(): Sight {
   const me = w.me,
     dir = camera.getWorldDirection(new THREE.Vector3()),
-    hit = w.phys.castRay(w.ray(camera.position, dir), cam.arm + 5, true, undefined, undefined, undefined, me.body.rb),
+    hit = w.phys.castRay(
+      w.ray(camera.position, dir),
+      cam.arm + LAY.far + 2,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      me.body.rb,
+    ),
     rb = hit?.collider.parent(),
-    spot = hit && dir.multiplyScalar(hit.timeOfImpact).add(camera.position),
+    spot = hit ? dir.multiplyScalar(hit.timeOfImpact).add(camera.position) : undefined,
     thing = (rb && w.near(at(me), 8).find(e => e.body.rb.handle === rb.handle)) ?? null;
   return {
     x: -Math.sin(cam.yaw),
     z: -Math.cos(cam.yaw),
     thing,
-    spot: thing && spot ? { x: spot.x, z: spot.z, on: spot.y } : undefined,
+    spot,
+    turn,
   };
 }
 
@@ -249,10 +267,12 @@ function moveCamera(dt: number) {
   drawn = damp(drawn, talk?.open ? 1 : 0, 8, dt);
   cam.yaw -= turn * 0.0024;
   cam.pitch = clamp(cam.pitch + tilt * 0.0022, -0.5, 1.4);
-  if (pressed('WheelUp')) cam.dist = Math.max(3, cam.dist * 0.88);
-  if (pressed('WheelDown')) cam.dist = Math.min(18, cam.dist * 1.13);
+  if (!line() && pressed('WheelUp')) cam.dist = Math.max(3, cam.dist * 0.88);
+  if (!line() && pressed('WheelDown')) cam.dist = Math.min(18, cam.dist * 1.13);
   const p = view.at(w.me),
-    eye = new THREE.Vector3(p.x, p.y + 1, p.z),
+    mine = inHands(w.me),
+    over = mine ? at(mine).y + mine.body.half.y - at(w.me).y + 1.2 : 0, // past what you hold up, so that you see where it goes
+    eye = new THREE.Vector3(p.x, p.y + Math.max(1, over), p.z),
     pitch = lerp(cam.pitch, Math.max(cam.pitch, 0.55), drawn),
     want = lerp(cam.dist, Math.max(cam.dist * 1.3, 10), drawn);
   if (cam.fresh || cam.at.distanceTo(eye) > 15) {
@@ -287,21 +307,10 @@ const shake = (since: number) => (w.t - since < 0.3 ? Math.sin((w.t - since) * 6
 const stand = ({ target: t, point: p }: Aim) =>
   t && !t.dead && !t.item?.in ? { ...at(t) } : { x: p.x, y: w.land.y(p.x, p.z), z: p.z };
 
-/** Those of yours who pull at that, or are on their way to, and you if you do. */
-const pullers = (me: Entity, t: Entity | null) =>
-  t ? [...new Set([...crew(w, me).filter(e => e.agent.order?.target === t), ...(t.grips ?? [])])] : [];
-
-/** Under something too heavy for any one of them: how far they get with it between them. */
-function bar(t: Entity, who: Entity[], next: Entity | null = null) {
-  const b = framed(t);
-  if (!b || t.walker || who.some(e => canLift(e, t))) return;
-  strength(
-    b.x + b.w / 2,
-    b.y + b.h + 8,
-    who.map(e => ({ e, k: might(e) / burden(t) })),
-    next,
-  );
-}
+/** All of it, as it would lie there. */
+const ghosts = (t: Entity, there: Pose) => {
+  for (const { e, pos, q } of posed(t, there)) ghost(pos, q, e.body.half);
+};
 
 /** Over a step, or where it is. */
 function over(s: Aim) {
@@ -328,7 +337,6 @@ function steps(all: Step[], from: number, ring: boolean, who: Entity[], held: En
     const has = after(all.slice(0, from + i), held),
       p = over(s);
     if (!s.target) spot(s.point, (x, z) => w.land.y(x, z));
-    if (s.kind && s.target && !s.target.dead) bar(s.target, [...new Set([...who, ...(s.target.grips ?? [])])]);
     const what = who.length ? job(w, who, s, has) : '';
     boxes.push(
       p && badge(String(from + i + 1), i || !ring ? what : what + ', and again', p.x, p.y, faint ? 'faint' : undefined),
@@ -364,18 +372,17 @@ function talking(me: Entity) {
   if (aim && (how || other)) {
     const s = how && how !== 'who' ? says(w, me, aim)! : { ...aim },
       b = outline(aim),
-      heavy = has && s.put && !aim.target && !canLift(me, has) ? has : null;
-    if (heavy && w.t > restAt) {
+      long = has && s.put && !aim.target ? has : null;
+    if (long && w.t > restAt) {
       restAt = w.t + 0.12; // often enough
-      rest = restFor(w, heavy, aim);
+      rest = across(w, long, aim)?.lay ?? null;
     }
     if (b) corners(b, true);
-    else if (heavy && rest) ghost({ ...rest, y: rest.y + heavy.body.half.y }, yawQ(rest.yaw), heavy.body.half, true);
+    else if (long && rest) ghosts(long, rest);
     else spot(aim.point, (x, z) => w.land.y(x, z), true);
     if (how === 'more') {
       const last = t.steps.at(-1);
       path([last ? stand(last) : at(who[0]), stand(aim)], false, true);
-      if (s.kind) bar(aim.target!, who);
     }
     const p = over(aim) ?? { x: talk!.x, y: talk!.y - 14 };
     if (how)
@@ -427,12 +434,9 @@ function prompts(me: Entity) {
     if (who.length) {
       if (bare) spot(where.point, (x, z) => w.land.y(x, z), lit);
       else if (b) corners(b, lit);
-      const at = pullers(me, where.target),
-        has = inHands(who[0]),
+      const has = inHands(who[0]),
         first = stepOf(w, where, takes(has) ? has : null);
-      if (!bare || lit || named)
-        row = { key: 'G', who, word: lit ? '' : job(w, [...who, ...at], first, has), down: held('KeyG') };
-      if (first.kind || at.length) bar(where.target!, [...at, ...who], lit ? null : who[0]);
+      if (!bare || lit || named) row = { key: 'G', who, word: lit ? '' : job(w, who, first, has), down: held('KeyG') };
     } else if (fresh && nextTo(w, me, where).with) row = { key: 'G', word: 'on it already', no: true };
     else if (fresh) {
       const r: Row = { key: 'R', word: 'call back', down: held('KeyR') };
@@ -453,15 +457,15 @@ function prompts(me: Entity) {
   const down = held('KeyE');
   if (first) {
     add(first.target, { key: 'E', word: first.label, down: down && !second });
-    if (first.id === 'set' && first.point) {
-      const { x, z, on } = first.point,
-        { pos, q } = fit(mine!, first.target, { x, y: on ?? at(first.target).y, z });
-      ghost(pos, q, mine!.body.half, true);
-    }
+    if (first.point?.lay) ghosts(mine!, first.point.lay);
   }
   if (second) add(second.target, { key: 'E', word: second.label, down, ring: press.share(w.t) });
 
-  if (!s.acting && s.state === 'up' && !heldUp(me)) nearby(me, add);
+  if (mine && !s.acting && s.state === 'up' && !heldUp(me)) {
+    add(mine, { key: 'left', word: 'throw', down: held('Mouse') });
+    if (line()) add(mine, { key: 'wheel', word: 'pull in, pay out', down: reel !== 0 });
+    else if (!mine.walker) add(mine, { key: 'Q', word: 'turn', down: held('KeyQ') });
+  }
 
   const shownOver = new Set<Entity>();
   for (const [e, list] of over) {
@@ -475,44 +479,17 @@ function prompts(me: Entity) {
     if (!b) continue;
     shownOver.add(e);
     if (e === first?.target || e === second?.target) corners(b);
-    const tried = list.reduce((t, r) => (r.no ? Math.max(t, r.key === 'G' ? (told?.t ?? -9) : refused) : t), -9);
+    const tried = list.some(r => r.no) ? told!.t : -9;
     rows({ x: b.x + b.w / 2 + shake(tried), y: b.y - 6 }, list);
   }
   if (!s.acting) usable(me, shownOver);
 }
 
 const CLOSE = 5, // metres from which things show that they can be used
-  REASONS: Record<string, string> = {
-    'hands full': 'hands full',
-    'too heavy': 'too heavy',
-    'too high': 'too high',
-  };
-const TAPS = (Object.keys(ACTIONS) as ActionId[]).filter(id => ACTIONS[id].key === 'tap'),
   USES = (Object.keys(ACTIONS) as ActionId[]).filter(id => ACTIONS[id].key === 'tap' || ACTIONS[id].key === 'hold');
 /** Things, and people only when they are down: those on their feet would all be marked, all the time. */
 const thingsNear = (me: Entity, r: number) =>
   w.near(at(me), r).filter(e => e !== me && !e.item?.in && (!e.walker || e.walker.state === 'down'));
-
-/** What else you could do right here, or why not. */
-function nearby(me: Entity, add: (e: Entity, row: Row) => void) {
-  const s = me.walker!,
-    mine = inHands(me),
-    p = at(me),
-    look = { x: -Math.sin(cam.yaw), z: -Math.cos(cam.yaw) },
-    ahead = (e: Entity) => ((at(e).x - p.x) * look.x + (at(e).z - p.z) * look.z) / (flat(at(e), p) || 1);
-  if (mine) {
-    if (s.load.length) add(mine, { key: 'left', word: 'throw', down: held('Mouse') });
-  }
-  if (first) return;
-  const no = thingsNear(me, 4)
-    .filter(e => e !== mine && e !== second?.target && ahead(e) > 0.3)
-    .sort((a, b) => flat(at(a), p) - flat(at(b), p))
-    .flatMap(e => {
-      const id = TAPS.find(id => REASONS[blocked(w, me, id, e) ?? ''] && reachOf(w, me, id, e) <= ACTIONS[id].range);
-      return id ? [{ e, why: REASONS[blocked(w, me, id, e)!] }] : [];
-    })[0];
-  if (no) add(no.e, { key: 'E', word: no.why, no: true });
-}
 
 /** A mark on whatever would be of use if you went up to it. */
 function usable(me: Entity, shown: Set<Entity>) {
@@ -604,7 +581,7 @@ function people(me: Entity) {
       // What is left of their plan, from left to right
       const some = left.slice(0, 5);
       x = Math.max(x, from + some.length * 30 + (left.length > some.length ? 26 : 0));
-      line(from - 2, x - 7, y + 26);
+      rule(from - 2, x - 7, y + 26);
       some.forEach((s, i) => {
         icon(s.target, from + 10 + i * 30, y + 44);
         if (i) word('›', from - 5 + i * 30, y + 43, 'center', 13);
@@ -623,9 +600,10 @@ let seed = Number(ask.get('seed')) || 1 + Math.floor(Math.random() * 9999);
 /** Leaves whatever there was, and sets out there. */
 function begin(n: number) {
   seed = n;
-  history.replaceState(null, '', `?seed=${seed}`);
+  ask.set('seed', String(seed));
+  history.replaceState(null, '', `?${ask}`);
   view?.close();
-  w = setOut(empty(), RAPIER, seed);
+  w = (ask.get('scene') === 'yard' ? yard : setOut)(empty(), RAPIER, seed);
   view = new View(w);
   sounds.follow(w);
   talk = told = rest = first = second = null;
@@ -633,7 +611,8 @@ function begin(n: number) {
   faces = [];
   next = [];
   was.clear();
-  calling = refused = -9;
+  calling = -9;
+  turn = 0;
   shown = restAt = 0;
   cam.fresh = true;
   if (import.meta.env.DEV) Object.assign(window, { world: w, sounds, cam, begin });

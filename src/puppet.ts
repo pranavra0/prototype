@@ -89,7 +89,7 @@ export function creature(e: Entity): Model {
     root,
     kick(what, hard) {
       if (what === 'landed') tall.v -= clamp(hard, 1.5, 9) * 1.5;
-      else if (what === 'jumped' || what === 'hoisted') {
+      else if (what === 'jumped') {
         tall.x = 0.72;
         tall.v += 9;
       } else if (what === 'fell') {
@@ -111,7 +111,7 @@ export function creature(e: Entity): Model {
         alarm = 0.4;
         twist.v += (Math.random() - 0.5) * 10;
       } else if (what === 'taken') {
-        tall.v += 3 + 3 * hard;
+        tall.v += 3 + 3 * Math.min(hard, 2);
         alarm = Math.max(alarm, 0.25);
       } else if (what === 'swung') {
         swing = 1;

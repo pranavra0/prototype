@@ -11,8 +11,9 @@ import { at, type World } from './world';
 /** How often each is found, and how many lie together at most. */
 const HEAPS = [
   { look: 'drum', often: 0.3, most: 3 },
-  { look: 'log', often: 0.3, most: 3 },
+  { look: 'log', often: 0.25, most: 3 },
   { look: 'rope', often: 0.3, most: 2 },
+  { look: 'spear', often: 0.05, most: 2 },
   { look: 'wheel', often: 0.05, most: 2 },
   { look: 'brazier', often: 0.05, most: 1 },
 ] as const;
@@ -32,6 +33,8 @@ const placed = <T>(w: World, cx: number, cz: number, salt: number, f: () => T) =
   seeded(w.land.hash(cx, cz, salt) * 2 ** 32, f);
 
 function make(w: World, cx: number, cz: number) {
+  const settled = w.land.trees?.filter(t => chunkOf(t.x) === cx && chunkOf(t.z) === cz);
+  if (settled) return void w.land.add(cx, cz, settled, []);
   const posts: Post[] = [],
     stones: Stone[] = [],
     near = Math.round((cz * CHUNK) / (JOURNEY.leg * LAND.apart)) - 1, // the lights there could be there

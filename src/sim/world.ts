@@ -49,8 +49,7 @@ export class World {
       i.body.rb.setEnabled(true);
       this.put(i);
     }
-    for (const t of [...(e.ties ?? []), ...(e.rope?.holds ?? [])]) this.unlash(t);
-    this.free(e);
+    for (const t of [...(e.ties ?? [])]) this.unlash(t);
     e.dead = true;
     if (e.seed) this.taken.delete(e.seed);
     this.entities.delete(e.id);
@@ -60,16 +59,8 @@ export class World {
   /** The only way two things that were tied together come apart. */
   unlash(t: Tie) {
     for (const e of [t.a, t.b]) e.ties = e.ties!.filter(o => o !== t);
-    t.rope.rope!.holds = t.rope.rope!.holds!.filter(o => o !== t);
     this.phys.removeImpulseJoint(t.joint, true);
     for (const { ties, walker: s } of [t.a, t.b]) if (s && !ties!.length) Object.assign(s, { state: 'down', t: 1.2 }); // and gets up by themselves
-  }
-  /** Nobody has hold of it, and it has hold of nothing. */
-  private free(e: Entity) {
-    for (const who of e.grips ?? []) who.walker!.towing = null;
-    const t = e.walker?.towing;
-    if (t) t.grips = t.grips!.filter(o => o !== e);
-    e.grips = undefined;
   }
   ray(from: P3, dir: P3) {
     return new this.R.Ray(from, dir);
@@ -152,7 +143,7 @@ export const footing = (w: World, e: Entity): P2 => {
   return { x: pos.x, z: pos.z, on: y > w.land.y(pos.x, pos.z) + 1 ? y : undefined };
 };
 
-/** It shows: they are slower, and lift less. */
+/** It shows: they are slower. */
 export const weak = (e: Entity) => e.walker!.strength < e.walker!.whole * RULES.weak;
 
 export const speed = (e: Entity) => (e.body ? Math.hypot(e.body.vel.x, e.body.vel.z) : 0);
@@ -176,5 +167,5 @@ export const tilt = (e: Entity) => Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (e
 /** Whoever has someone up on their head. */
 export const heldUp = (e: Entity) => (e.walker ? (e.item?.in ?? null) : null);
 
-/** Kilos someone has to carry, their share of what they lift with others included. */
-export const loadOf = (e: Entity) => e.walker!.load.reduce((n, i) => n + i.body.mass, e.walker!.bears);
+/** Kilos someone has to carry. */
+export const loadOf = (e: Entity) => e.walker!.load.reduce((n, i) => n + i.body.mass, 0);

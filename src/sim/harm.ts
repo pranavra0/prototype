@@ -1,8 +1,7 @@
 // Pushes, knocks and injuries.
 import { Vector3 } from 'three';
 import { clamp, rnd } from '../math';
-import { drop } from './hands';
-import { whole } from './lashing';
+import { burden, drop, take } from './hands';
 import type { Entity, P2 } from './parts';
 import { RULES } from './rules';
 import { hit } from './sounds';
@@ -54,7 +53,8 @@ export function impacts(w: World) {
           !(t && o === t.by && w.t - t.t < 0.4) &&
           o.walker.let !== e.id && // they put it down themselves
           flat(o.body.pos, b.pos) < o.body.half.x + b.half.x + 0.3 &&
-          Math.abs(o.body.pos.y - b.pos.y) < o.body.half.y + b.half.y + 0.4
+          Math.abs(o.body.pos.y - b.pos.y) < o.body.half.y + b.half.y + 0.4 &&
+          o.body.pos.clone().sub(b.pos).normalize().dot(b.out) > 3 // it came at them, and not they at it
         ) {
           const m = b.mass * was;
           knock(o, { x: b.out.x / was, z: b.out.z / was }, (m / o.body.mass) * 1.4);
@@ -66,10 +66,17 @@ export function impacts(w: World) {
 
 /** How fast and how far that goes when they throw it. The living jump as you let go, so they fly higher. */
 export function toss(who: Entity, t: Entity) {
-  const along = 11 / (1 + (t.body.mass / 26) * (60 / who.body.mass) * (t.walker ? 0.5 : 1)),
-    up = t.walker ? 7.5 : 3.2,
+  const along = RULES.throws / (1 + (burden(t) / RULES.hurls) * (60 / who.body.mass) ** 0.5 * (t.walker ? 0.5 : 1)),
+    up = t.walker ? 7.5 : 5.5,
     from = who.body.half.y + (t.walker ? who.body.half.y + t.body.half.y : 0) + 0.6; // over the ground
   return { along, up, far: (along * (up + Math.sqrt(up ** 2 + 2 * RULES.gravity * from))) / RULES.gravity };
+}
+
+/** What is on the other end of the rope they hold, if they can throw that and keep the rope. */
+function onLine(w: World, who: Entity) {
+  const id = who.walker!.load.at(-1)?.rope?.a?.id,
+    t = id && w.entities.get(id);
+  return t && !t.item?.in && !t.walker && !t.ties?.length && flat(t.body.pos, who.body.pos) < 2.2 ? t : null;
 }
 
 /** Throw what you hold, no further than that, or shove if there is nothing to throw. */
@@ -80,29 +87,24 @@ export function shove(w: World, who: Entity, dir: P2 = facing(who), far = Infini
   s.hitAt = w.t;
   s.yaw = Math.atan2(dir.x, dir.z);
   w.emit('swung', { who });
+  const tip = onLine(w, who);
+  if (tip) take(w, who, tip);
   const top = s.load.at(-1);
   if (top) {
     const t = toss(who, top),
       v = t.along * Math.min(1, far / t.far),
-      { up } = t;
-    drop(
-      w,
-      top,
-      new Vector3(
-        b.pos.x + dir.x * 0.75,
-        b.pos.y + (top.walker ? b.half.y + top.body.half.y + 0.2 : 0.55),
-        b.pos.z + dir.z * 0.75,
-      ),
-      new Vector3(b.vel.x + dir.x * v, up, b.vel.z + dir.z * v),
-    );
+      { pos, q } = top.body,
+      low = pos.y < b.pos.y + b.half.y, // from their back it has to get past them first
+      from = low ? new Vector3(b.pos.x + dir.x * 0.75, b.pos.y + 0.55, b.pos.z + dir.z * 0.75) : pos,
+      kilos = burden(top);
+    drop(w, top, { pos: from, q }, new Vector3(b.vel.x + dir.x * v, t.up, b.vel.z + dir.z * v));
     top.item!.thrown = { by: who, t: w.t };
     if (top.walker) {
       top.walker.yaw = s.yaw;
       top.walker.t = 0;
       top.walker.jumped = w.t;
     }
-    s.lean.x -= dir.x * top.body.mass * 0.008;
-    s.lean.z -= dir.z * top.body.mass * 0.008;
+    push(who, dir, (-0.15 * v * kilos) / b.mass);
     return;
   }
   const reach = b.half.x + 0.95,
@@ -111,12 +113,11 @@ export function shove(w: World, who: Entity, dir: P2 = facing(who), far = Infini
     if (
       e === who ||
       e.item?.in ||
-      e === s.towing ||
       flat(e.body.pos, m) > reach * 0.6 + e.body.half.x ||
       Math.abs(e.body.pos.y - b.pos.y) > 1.2
     )
       continue;
-    push(e, dir, 4 * Math.min(1.6, b.mass / whole(e).reduce((n, o) => n + o.body.mass, 0)), 1.2);
+    push(e, dir, 4 * Math.min(1.6, b.mass / burden(e)), 1.2);
     if (!e.walker) continue;
     knock(e, dir, (0.75 * b.mass) / e.body.mass);
     e.walker.climb = undefined;

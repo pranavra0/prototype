@@ -25,7 +25,7 @@ const attach = (w, look, to, spots) =>
     const e = L.thing(w, look, { x: to.body.pos.x + 6, z: to.body.pos.z }),
       p = to.body.pos;
     e.body.q.identity();
-    L.attach(w, L.thing(w, 'rope', to.body.pos), e, to, { x: p.x + x, y: p.y + y, z: p.z + z });
+    L.attach(w, e, to, L.fit(e, to, { x: p.x + x, y: p.y + y, z: p.z + z }));
     return e;
   });
 const walk = w => () => Object.assign(w.me.walker.want, { x: Math.sin(w.t / 7), z: Math.cos(w.t / 7), hurry: 1 });

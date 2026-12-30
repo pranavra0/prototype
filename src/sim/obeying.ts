@@ -1,45 +1,39 @@
 // Doing what you were told: which task it is, and what comes after it.
 import type { Entity, Order } from './parts';
-import { at, flat, seat, driver, riders, speed } from './world';
+import { at, flat } from './world';
 import { first, openFloor } from './planning';
-import { crew, likes } from './bonds';
 import { canLift } from './hands';
-import { boards, foe as enemy, helped, kept, onward, operated, shared } from './chains';
-import { dipped, space, useOn } from './actions';
-import { bold, claim, close, on, stands } from './jobs';
-import { beside, goThere, hitOut, type Mull, wish, awayFrom } from './wishes';
-import { baffled, fetch, haul, knockDown, stay } from './tasks';
+import { helped, onward, shared, takes } from './chains';
+import { useOn } from './actions';
+import { claim, close, on, stands } from './jobs';
+import { beside, goThere, type Mull, wish } from './wishes';
+import { baffled, fetch, haul, stay } from './tasks';
 
 /** What there is to do for whoever they go along with, or else keeping up with them. */
 export function ordered(m: Mull) {
   const { w, me, here, temper, held } = m,
     A = me.agent,
     { boss } = A;
-  if (!boss) return;
+  // With the end of a rope round them they go along with whoever has the other
+  const lead = w.with('rope').find(r => r.rope.a?.id === me.id && r.item!.in && r.item!.in !== me)?.item!.in;
+  if (lead) return goThere(m, 'led', 3, beside(at(lead), here, 1.3), false, lead);
   const had = A.order?.job;
   if (had && had.why !== 'sent' && !stands(w, boss, had)) A.order = null;
-  if (!A.order && !me.walker.acting && !seat(me)) {
+  if (!A.order && !me.walker.acting) {
     const job = claim(w, me);
     if (job) {
-      const { target, piece, point } = job;
-      A.order = { target, piece, point, since: w.t, stuck: 0, had: false, job };
+      const { target, point } = job;
+      A.order = { target, point, since: w.t, stuck: 0, had: false, job };
       A.freeze = Math.max(A.freeze, w.t + 0.1 + (1 - temper.obey) * 0.6);
     }
   }
   const o = A.order;
   if (o) {
-    const keen = temper.obey * 1.2 + likes(me, boss) * 0.4,
+    const keen = temper.obey * 1.2 + 0.4,
       why = o.job?.why ?? 'sent',
       value = why === 'sent' ? 1.1 + keen : 0.9 + keen * 0.7,
       before = m.wishes.length,
-      now = () =>
-        o.put
-          ? putTo(m, o, value)
-          : o.target
-            ? doTo(m, o, o.target, value)
-            : o.piece
-              ? knockDown(m, o, o.piece, value)
-              : stay(m, o, value);
+      now = () => (o.put ? putTo(m, o, value) : o.target ? doTo(m, o, o.target, value) : stay(m, o, value));
     const behind = !!o.job && shared(o.job) && o.at !== o.job.at; // the others are on to something else
     if (behind) o.at = undefined;
     let next = o.job?.steps && o.at === undefined ? onward(w, me, o) : 'go',
@@ -56,9 +50,8 @@ export function ordered(m: Mull) {
       if (next === 'go') done = now();
     }
     const by = next === 'wait' && helped(w, me, o);
-    if (by) return goThere(m, 'order', value, beside(at(by), here, 1.7), `go along with ${by.name}`, by);
-    if (next === 'wait')
-      return goThere(m, 'order', value, beside(o.job!.steps![0].point, here, 2), 'wait for more', held);
+    if (by) return goThere(m, 'order', value, beside(at(by), here, 1.7), false, by);
+    if (next === 'wait') return goThere(m, 'order', value, beside(o.job!.steps![0].point, here, 2));
     if (done || o.stuck > 5) {
       A.order = null;
       if (o.job && done && why !== 'copy') {
@@ -67,30 +60,10 @@ export function ordered(m: Mull) {
       m.wishes.length = before;
     } else return;
   }
-  if (held && held === me.walker.towing && !held.cart)
-    wish(m, 'let go', 1.8, first(w, me, 'release', held), `let go of the ${held.name}`); // the others have
+  if (held && held === me.walker.towing) wish(m, 'let go', 1.8, first(w, me, 'release', held)); // the others have
   const p = at(boss),
     d = flat(p, here),
-    foe = boss.jobs?.find(j => j.what === 'fight')?.target,
     room = 4.5 + (1 - temper.obey) * 3;
-  const ride = seat(boss);
-  // Whoever was told to get in goes first
-  const sent = ride ? crew(w, boss).filter(e => e.agent.order?.target === ride && !seat(e)).length : 0;
-  if (ride && riders(ride).filter(r => !r).length > sent && speed(ride) < 2 && d < 14)
-    wish(m, 'ride', 1.3 + temper.obey * 0.5, first(w, me, 'enter', ride), 'go along', ride, true);
-  if (
-    foe &&
-    foe !== me &&
-    !bold(me) &&
-    stands(
-      w,
-      boss,
-      boss.jobs!.find(j => j.what === 'fight')!,
-    )
-  ) {
-    if (flat(at(foe), here) < 5) goThere(m, 'hang back', 1.7, awayFrom(at(foe), here, 3), 'hang back');
-    if (d < 12) return;
-  }
   if (d < room) return;
   const a = me.id * 2.4,
     r = 1.1 + me.body.half.x * 1.8 + (me.id % 3) * 0.6; // the big ones further out
@@ -101,8 +74,6 @@ export function ordered(m: Mull) {
     boss.walker!.grounded && w.land.y(p.x + Math.sin(a) * r, p.z + Math.cos(a) * r) < p.y - 2
       ? { x: p.x, z: p.z }
       : { x: p.x + Math.sin(a) * r, z: p.z + Math.cos(a) * r },
-    'keep up',
-    null,
     d > 6.5 || (boss.walker!.want.hurry > 0 && !!(boss.walker!.want.x || boss.walker!.want.z)),
   );
 }
@@ -113,98 +84,53 @@ function putTo(m: Mull, o: Order, value: number): boolean {
     { target: t, point } = o;
   if (!held || t?.dead) return true;
   if (held === me.walker.towing) {
-    wish(m, 'order', value, first(w, me, 'release', held), 'here will do');
+    wish(m, 'order', value, first(w, me, 'release', held));
     return false;
   }
-  if (t && enemy(me, t)) {
-    if (t.walker!.state !== 'up') return true;
-    hitOut(m, 'order', value, t, `throw it at ${t.name}`);
+  if (o.id && o.id !== 'bind') {
+    // not to anything, but with it
+    o.had = true;
+    wish(m, 'order', value, first(w, me, o.id, held, t ? at(t) : point));
     return false;
   }
-  const id = t && useOn(w, me, held, t);
+  const id = t && (o.id ?? useOn(w, me, held, t));
   if (id) {
     o.had = true;
     const n = m.wishes.length;
-    wish(m, 'order', value, first(w, me, id, t), `${id === 'give' ? 'give it to' : 'put it to'} the ${t.name}`, t);
-    if (m.wishes.length === n) goThere(m, 'order', value, beside(at(t), here, 2.4), 'wait my turn', t, false, t);
+    wish(
+      m,
+      'order',
+      value,
+      first(w, me, id, t, id === 'set' && t === o.target && o.point.on !== undefined ? o.point : null),
+    );
+    if (m.wishes.length === n) goThere(m, 'order', value, beside(at(t), here, 2.4), false, t);
     return false;
   }
-  if (o.had && kept(held)) return true; // used, and still in hand
-  if (!t && held.pail && w.land.depth(point.x, point.z) > 0.3) {
-    // dip it in
-    if (space(held) < held.liquid!.capacity * 0.4) return true;
-    if (dipped(w, me, held)) wish(m, 'order', value, first(w, me, 'scoop', held), 'fill it');
-    else goThere(m, 'order', value, point, 'fill it');
-    return false;
-  }
+  if (o.had && held.rope) return true; // used, and still in hand
   const near = t ? beside(at(t), here, 0.7 + (t.body?.half.x ?? 0)) : point;
   wish(
     m,
     'order',
     value,
     first(w, me, 'putdown', held, !t && flat(here, near) < 4.5 ? openFloor(w, me, near, 0.5) : near),
-    'put it there',
-    held,
   );
   return false;
 }
 
 /** The target decides the job. True once there is nothing left to do. */
 function doTo(m: Mull, o: Order, t: Entity, value: number): boolean {
-  const { w, me, here, held, temper } = m,
-    boss = me.agent.boss!,
-    run = temper.haste > 0.6;
-  if (t.dead) return true;
-  if (operated(w, t)) {
-    // Something that is part of something: put it on, or off
-    const now = +(t.gear?.on ?? t.source!.live);
-    if ((o.far ??= now) !== now) return true;
-    wish(m, 'order', value, first(w, me, 'switch', t), `switch the ${t.name}`, t);
-    return false;
+  const { w, me, here, held, temper } = m;
+  if (o.id) {
+    const step = first(w, me, o.id, t);
+    wish(m, 'order', value, step);
+    return !step;
   }
-  if (t.stuff?.burning && !held?.stuff?.burning) {
-    o.had = true;
-    wish(m, 'order', value, first(w, me, 'douse', t), 'put it out', t, true);
-    return false;
-  }
-  if (t.walker) {
-    if (held?.item && !held.walker && t.agent) {
-      o.had = true;
-      wish(m, 'order', value, first(w, me, 'give', t), `give it to ${t.name}`, t);
-      return false;
-    }
-    if (t.walker.out > 0 && !enemy(me, t)) {
-      wish(m, 'order', value, first(w, me, 'help', t), `help ${t.name} up`, t, true);
-      return false;
-    }
-    if (o.had || t.walker.out > 0 || t.item?.in) return true;
-    if (t.walker.state === 'up') hitOut(m, 'order', value, t, `hit ${t.name}`);
-    else stay(m, { ...o, point: beside(at(t), here, 2) }, value);
-    return false;
-  }
-  if (held?.rope && !(t.item && canLift(me, t))) {
+  if (held?.rope && useOn(w, me, held, t) && !canLift(me, t)) {
     // a rope in hand and something to tie it to
-    if (held.rope.a?.id === t.id) return true;
     o.had = true;
-    wish(m, 'order', value, first(w, me, 'tie', t), `tie it to the ${t.name}`, t);
+    wish(m, 'order', value, first(w, me, 'tie', t));
     return false;
   }
-  if (t.cart || (t.item && !canLift(me, t))) return haul(m, o, t, value);
-  if (t.bed && held?.item) {
-    o.had = true;
-    wish(m, 'order', value, first(w, me, 'load', t), 'load it up', t);
-    return false;
-  }
-  if (t.van) {
-    // Get in. Once someone is at the wheel, or you have hold of it, it wants pulling
-    const by = driver(t);
-    if (t.grips?.includes(boss) || (by && !boards(t) && seat(boss) !== t) || me.body.half.x > 0.6)
-      return haul(m, o, t, value);
-    if (riders(t).includes(null)) {
-      wish(m, 'order', value, first(w, me, 'enter', t), `get in the ${t.name}`, t);
-      return false;
-    }
-  }
-  if (t.bed || !t.item) return o.had || stay(m, { ...o, point: beside(at(t), here, 3) }, value);
-  return fetch(m, o, t, value, run);
+  if (!takes(t) || (t.walker && !canLift(me, t))) return stay(m, { ...o, point: beside(at(t), here, 1.5) }, value);
+  return t.ties?.length || !canLift(me, t) ? haul(m, o, t, value) : fetch(m, o, t, value, temper.haste > 0.6);
 }

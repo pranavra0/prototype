@@ -11,7 +11,7 @@ const steps = new WeakMap<Entity, P3[]>(); // the last of them, oldest first. No
 /** Whoever has people with them leaves footsteps. */
 export function footsteps(w: World) {
   const bosses = new Set<Entity>();
-  for (const e of w.with('agent')) if (e.agent.boss) bosses.add(e.agent.boss);
+  for (const e of w.with('agent')) bosses.add(e.agent.boss);
   for (const b of bosses) {
     if (!b.walker?.grounded) continue;
     let l = steps.get(b);
@@ -20,7 +20,7 @@ export function footsteps(w: World) {
       last = l.at(-1);
     if (last && flat(last, p) < 0.8) continue;
     if (last && flat(last, p) > 6) l.length = 0; // they did not walk there
-    l.push({ x: p.x, y: p.y - b.body!.half.y - b.walker.lift, z: p.z });
+    l.push({ x: p.x, y: p.y - b.body.half.y - b.walker.lift, z: p.z });
     if (l.length > RULES.footsteps) l.shift();
   }
 }
@@ -30,11 +30,11 @@ function plain(w: World, me: Entity, to: P2, high: number) {
   const p = at(me),
     d = Math.min(flat(p, to), 12),
     decks = decksNear(w, p, d + 1);
-  let y = p.y - me.body!.half.y - me.walker!.lift;
+  let y = p.y - me.body.half.y - me.walker!.lift;
   for (let k = 0.5; k < d; k += 0.5) {
     const s = k / flat(p, to),
       on = under(w.land, decks, p.x + (to.x - p.x) * s, p.z + (to.z - p.z) * s, y);
-    if (on.y < y - STEP * 1.4 || on.deep > me.body!.half.y) return false;
+    if (on.y < y - STEP * 1.4 || on.deep > me.body.half.y) return false;
     y = on.y;
   }
   return d < 12 - 1e-6 ? Math.abs(y - high) < STEP * 0.8 : true;
@@ -43,13 +43,13 @@ function plain(w: World, me: Entity, to: P2, high: number) {
 /** One behind the other over anything narrow, the way whoever they follow went. False if they can go straight to `to`. */
 export function after(w: World, me: Entity, boss: Entity, to: P2, hurry: number): boolean {
   const l = steps.get(boss);
-  if (!l || l.length < 2 || me.body!.sub > 0.5 || !decksNear(w, at(me), 6).length) return false;
+  if (!l || l.length < 2 || me.body.sub > 0.5 || !decksNear(w, at(me), 6).length) return false;
   if (plain(w, me, to, l.at(-1)!.y)) {
     me.walker!.legs.round = 0; // no need for any way round they had in mind
     return false;
   }
   const p = at(me),
-    feet = p.y - me.body!.half.y - me.walker!.lift;
+    feet = p.y - me.body.half.y - me.walker!.lift;
   const off = (q: P3) => flat(q, p) + (me.walker!.grounded ? Math.abs(q.y - feet) * 3 : 0); // not up a wall to them
   let near = 0;
   l.forEach((q, i) => {
@@ -81,7 +81,7 @@ export function after(w: World, me: Entity, boss: Entity, to: P2, hurry: number)
       const x = at(o).x - at(me).x,
         z = at(o).z - at(me).z,
         far = Math.hypot(x, z) || 1;
-      return far < me.body!.half.x + o.body!.half.x + 0.3 && (x * dir.x + z * dir.z) / far > 0.5;
+      return far < me.body.half.x + o.body.half.x + 0.3 && (x * dir.x + z * dir.z) / far > 0.5;
     }),
     pace = d < 0.3 || behind ? 0 : 1;
   i.x = dir.x * pace;

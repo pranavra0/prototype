@@ -1,20 +1,9 @@
 // The world: everything in it, and the only ways to add, detach and remove things.
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, Quaternion } from 'three';
-import type { P2, P3, Look, Entity, With, Events, EventArgs, Made } from './parts';
+import type { P2, P3, Look, Entity, With, Events, EventArgs, Made, Tie } from './parts';
 import { RULES } from './rules';
-import { stuff } from './matter';
-import type { Pools } from './pools';
 import type { Land } from './land';
-import type { Goal } from './goals';
-
-/** What it is like out there. All of it can be changed at any time. */
-export interface Sky {
-  dark: boolean;
-  rain: boolean;
-  ice: boolean; // the ground is frozen over
-  gale: P2; // metres a second
-}
 
 const SQUARE = 6, // metres
   square = (x: number, z: number) => ((x & 0x3fff) << 14) | (z & 0x3fff); // far apart may share one: near() checks
@@ -24,16 +13,12 @@ export class World {
   entities = new Map<number, Entity>();
   listeners: ((...event: EventArgs) => void)[] = [];
   land!: Land;
-  pools!: Pools;
   me!: Entity;
-  goals: Goal[] = [];
-  sky: Sky = { dark: false, rain: false, ice: false, gale: { x: 0, z: 0 } };
+  load!: Entity; // what has to get there
+  light = 0; // which one it has to get to. See journey.ts
+  taken = new Set<string>(); // of what lay about when the land was made, all that is still somewhere. See scatter.ts
   noises: { p: P2; r: number; by: Entity | null; t: number }[] = [];
-  worn = new Map<string, number>(); // the blows each standing piece has taken
-  hot = new Map<string, number>(); // and how hot it is
-  shaky = false; // something that held other things up has gone
   seeks: { who: Entity; way: Generator<void, P2[]>; then: (path: P2[]) => void }[] = []; // who is looking for a way somewhere
-  warmth = 0;
   next = 1;
   private lists = new Map<string, Entity[]>();
   private squares = new Map<number, Entity[]>();
@@ -41,36 +26,43 @@ export class World {
     public phys: RAPIER.World,
     public R: typeof RAPIER,
   ) {}
-  add(name: string, look: Look, parts: Partial<Entity>): Entity {
-    const e: Entity = { id: this.next++, name, look, stuff: stuff(look), ...parts };
+  add(name: string, look: Look, parts: Partial<Entity> & Pick<Entity, 'body'>): Entity {
+    const e: Entity = { id: this.next++, name, look, ...parts };
     this.entities.set(e.id, e);
     this.changed();
-    if (e.body) this.place(e);
+    this.place(e);
     return e;
   }
-  /** Takes something out of whoever's hands or bed it is in. Where it goes next is up to the caller. */
+  /** Takes something out of whoever's hands it is in. Where it goes next is up to the caller. */
   detach(item: Entity) {
     const holder = item.item?.in;
     if (!holder) return;
-    if (holder.walker) holder.walker.load = holder.walker.load.filter(i => i !== item);
-    if (holder.bed) holder.bed.items = holder.bed.items.map(i => (i === item ? null : i));
+    holder.walker!.load = holder.walker!.load.filter(i => i !== item);
     item.item!.in = null;
   }
   /** The only way anything leaves the world. Nothing is left holding it, and it is left holding nothing. */
   remove(e: Entity) {
     if (e.dead) return;
     this.detach(e);
-    for (const i of [...(e.walker?.load ?? []), ...(e.bed?.items ?? [])])
-      if (i) {
-        this.detach(i);
-        i.body!.rb.setEnabled(true);
-        this.put(i);
-      }
+    for (const i of [...(e.walker?.load ?? [])]) {
+      this.detach(i);
+      i.body.rb.setEnabled(true);
+      this.put(i);
+    }
+    for (const t of [...(e.ties ?? []), ...(e.rope?.holds ?? [])]) this.unlash(t);
     this.free(e);
     e.dead = true;
+    if (e.seed) this.taken.delete(e.seed);
     this.entities.delete(e.id);
     this.changed();
-    if (e.body) this.phys.removeRigidBody(e.body.rb);
+    this.phys.removeRigidBody(e.body.rb);
+  }
+  /** The only way two things that were tied together come apart. */
+  unlash(t: Tie) {
+    for (const e of [t.a, t.b]) e.ties = e.ties!.filter(o => o !== t);
+    t.rope.rope!.holds = t.rope.rope!.holds!.filter(o => o !== t);
+    this.phys.removeImpulseJoint(t.joint, true);
+    for (const { ties, walker: s } of [t.a, t.b]) if (s && !ties!.length) Object.assign(s, { state: 'down', t: 1.2 }); // and gets up by themselves
   }
   /** Nobody has hold of it, and it has hold of nothing. */
   private free(e: Entity) {
@@ -84,27 +76,20 @@ export class World {
   }
   /** Tells physics where something is. */
   put(e: Entity) {
-    e.body!.rb.setTranslation(e.body!.pos, true);
+    e.body.rb.setTranslation(e.body.pos, true);
   }
   /** Something came, went, or gained or lost a part: the lists below are out of date. */
   changed() {
     this.lists.clear();
   }
-  private list(name: string, ok: (e: Entity) => boolean): readonly Entity[] {
-    let l = this.lists.get(name);
-    if (!l) this.lists.set(name, (l = [...this.entities.values()].filter(ok)));
-    return l;
-  }
   /** Everything with this part. */
   with<K extends keyof Entity>(k: K) {
-    return this.list(k, e => e[k] !== undefined) as readonly With<K>[];
-  }
-  /** Everything on fire. */
-  burning() {
-    return this.list('burning!', e => !!e.stuff?.burning) as readonly With<'stuff'>[];
+    let l = this.lists.get(k);
+    if (!l) this.lists.set(k, (l = [...this.entities.values()].filter(e => e[k] !== undefined)));
+    return l as unknown as readonly With<K>[];
   }
   private place(e: Entity) {
-    const { x, z } = e.body!.pos,
+    const { x, z } = e.body.pos,
       key = square(Math.floor(x / SQUARE), Math.floor(z / SQUARE)),
       l = this.squares.get(key);
     if (l) l.push(e);
@@ -132,7 +117,7 @@ export class World {
         const l = this.squares.get(square(x, z));
         if (!l) continue;
         for (const e of l) {
-          const q = e.body!.pos,
+          const q = e.body.pos,
             dx = q.x - p.x,
             dz = q.z - p.z;
           if (dx * dx + dz * dz < r * r && !e.dead && ok(e)) return true;
@@ -143,38 +128,26 @@ export class World {
   emit<K extends keyof Events>(name: K, data: Events[K]) {
     for (const l of this.listeners) l(...([name, data] as EventArgs));
   }
-  /** Anyone near enough to hear this may come and look. Sound carries further in the dark. */
+  /** Anyone near enough to hear this looks up. */
   noise(p: P2, r: number, by: Entity | null, made?: Made) {
-    this.noises.push({ p: { x: p.x, z: p.z }, r: r * (this.sky.dark ? 1.35 : 1), by, t: this.t });
+    this.noises.push({ p: { x: p.x, z: p.z }, r, by, t: this.t });
     if (made) this.sound(p, r, made);
   }
   /** The same for you alone: nobody looks up at it. */
   sound(p: P2, r: number, made: Made) {
-    this.emit('sound', { ...made, p: { x: p.x, z: p.z }, r: r * (this.sky.dark ? 1.35 : 1) });
+    this.emit('sound', { ...made, p: { x: p.x, z: p.z }, r });
   }
 }
 
 const UP = new Vector3(0, 1, 0);
 
-export const at = (e: Entity): Vector3 => (e.body ? e.body.pos : e.at!);
-
-const firstSeat = (v: Entity) => v.bed!.slots.length - v.van!.seats;
-
-/** The vehicle someone sits in. Seats are the last places in it. */
-export const seat = (e: Entity | null | undefined): Entity | null => {
-  const v = e?.item?.in;
-  return v?.van && e!.item!.slot >= firstSeat(v) ? v : null;
-};
-export const riders = (v: Entity) => (v.van ? v.bed!.items.slice(firstSeat(v)) : []);
-export const cargo = (v: Entity) => (v.van ? v.bed!.items.slice(0, firstSeat(v)) : v.bed!.items);
-/** Whoever has the first seat drives. */
-export const driver = (v: Entity | null | undefined) => (v?.van && riders(v)[0]) || null;
+export const at = (e: Entity): Vector3 => e.body.pos;
 
 export const flat = (a: P2, b: P2) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** Where someone is, and on which floor. */
 export const footing = (w: World, e: Entity): P2 => {
-  const { pos, half } = e.body!,
+  const { pos, half } = e.body,
     y = pos.y - half.y - (e.walker?.lift ?? 0);
   return { x: pos.x, z: pos.z, on: y > w.land.y(pos.x, pos.z) + 1 ? y : undefined };
 };
@@ -193,18 +166,15 @@ export function leanQ(x: number, z: number) {
 }
 
 export const local = (e: Entity, x: number, y: number, z: number) =>
-  new Vector3(x, y, z).applyQuaternion(e.walker?.state === 'up' ? e.walker.q : e.body!.q).add(e.body!.pos);
+  new Vector3(x, y, z).applyQuaternion(e.walker?.state === 'up' ? e.walker.q : e.body.q).add(e.body.pos);
 
 export const facing = (e: Entity): P2 => ({ x: Math.sin(e.walker!.yaw), z: Math.cos(e.walker!.yaw) });
 
 /** 0 upright, PI/2 on its side. */
-export const tilt = (e: Entity) => Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (e.body!.q.x ** 2 + e.body!.q.z ** 2))));
+export const tilt = (e: Entity) => Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (e.body.q.x ** 2 + e.body.q.z ** 2))));
 
-/** Whoever is up on someone's head, or in the back of something. */
-export const carriedBy = (e: Entity) => (e.walker ? (e.item?.in ?? null) : null);
-
-/** The same, but a seat is a place of one's own: from there they can drive, and get out. */
-export const heldUp = (e: Entity) => (seat(e) ? null : carriedBy(e));
+/** Whoever has someone up on their head. */
+export const heldUp = (e: Entity) => (e.walker ? (e.item?.in ?? null) : null);
 
 /** Kilos someone has to carry, their share of what they lift with others included. */
-export const loadOf = (e: Entity) => e.walker!.load.reduce((n, i) => n + i.body!.mass, e.walker!.bears);
+export const loadOf = (e: Entity) => e.walker!.load.reduce((n, i) => n + i.body.mass, e.walker!.bears);

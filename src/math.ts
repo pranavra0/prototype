@@ -31,7 +31,6 @@ export const smooth = (a: number, b: number, v: number) => {
   const k = clamp((v - a) / (b - a), 0, 1);
   return k * k * (3 - 2 * k);
 };
-export const approach = (v: number, to: number, by: number) => (v < to ? Math.min(to, v + by) : Math.max(to, v - by));
 export const damp = (a: number, b: number, rate: number, dt: number) => lerp(b, a, Math.exp(-rate * dt)); // smooth follow, frame-rate independent
 export const angleDiff = (from: number, to: number) => {
   // shortest signed turn

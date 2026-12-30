@@ -35,8 +35,11 @@
         cursor: pointer;
         user-select: none;
       }
-      #start h1 {
+      #start h1,
+      #start p {
         margin: 0;
+      }
+      #start h1 {
         font-size: 24px;
       }
       #start dl {
@@ -67,95 +70,38 @@
         outline: 2.5px solid #ff8a2a;
         outline-offset: 2px;
       }
-      #menu {
-        position: fixed;
-        top: 12px;
-        right: 12px;
-        bottom: 12px;
-        width: 268px;
-        box-sizing: border-box;
-        padding: 12px;
-        overflow: auto;
-        z-index: 1;
-        font: 600 12px system-ui;
-        color: #fff;
-        background: rgba(34, 37, 44, 0.86);
-        user-select: none;
-      }
-      #menu div,
-      #menu label {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-        margin-bottom: 12px;
-        align-items: center;
-      }
-      #menu b {
-        width: 100%;
-      }
-      #menu button,
-      #menu input {
-        padding: 4px 7px;
-        font: inherit;
-        color: #22252c;
-        background: #fff;
-        border: 0;
-        border-bottom: 3px solid #fff;
-        border-radius: 3px;
-        cursor: pointer;
-      }
-      #menu input {
-        width: 80px;
-      }
-      #menu button.on {
-        background: #ff8a2a;
-      }
     </style>
   </head>
   <body>
     <div id="start">
       <h1>Click to play</h1>
+      <p>Get the orange load to the light.</p>
       <dl>
         <dt><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dt>
         <dd>move</dd>
-        <dt><kbd>N</kbd> <kbd>B</kbd></dt>
-        <dd>another one, the one before</dd>
+        <dt><kbd>G</kbd></dt>
+        <dd>send one of them there</dd>
         <dt><kbd>Shift</kbd> <kbd>Space</kbd></dt>
         <dd>run, jump</dd>
-        <dt><kbd>Backspace</kbd></dt>
-        <dd>the same again</dd>
-        <dt><kbd>C</kbd> <kbd>Right mouse</kbd></dt>
-        <dd>careful</dd>
-        <dt><kbd>[</kbd> <kbd>]</kbd></dt>
-        <dd>other scenes</dd>
-        <dt><kbd>E</kbd></dt>
-        <dd>take, put to, put down, climb</dd>
-        <dt><kbd>Tab</kbd></dt>
-        <dd>put in or take out anything, weather, scenes, seed</dd>
-        <dt><kbd class="hold">E</kbd></dt>
-        <dd>hold: light, pour, tap, tie, switch, eat</dd>
-        <dt><kbd>P</kbd> <kbd>O</kbd></dt>
-        <dd>stop time, slow it down</dd>
-        <dt><kbd>F</kbd></dt>
-        <dd>set what a switch minds</dd>
-        <dt><kbd>R</kbd></dt>
-        <dd>call</dd>
-        <dt><kbd>Left mouse</kbd></dt>
-        <dd>throw, shove</dd>
-        <dt><kbd class="hold">R</kbd></dt>
-        <dd>hold: who everyone is, and what they are after</dd>
-        <dt><kbd>Wheel</kbd></dt>
-        <dd>nearer, further; in a plan, how many go</dd>
-        <dt><kbd>G</kbd></dt>
-        <dd>send one more there</dd>
-        <dt></dt>
-        <dd></dd>
         <dt><kbd class="hold">G</kbd></dt>
         <dd>hold: make a plan, click by click</dd>
+        <dt><kbd>C</kbd> <kbd>Right mouse</kbd></dt>
+        <dd>careful</dd>
+        <dt><kbd>R</kbd></dt>
+        <dd>call them back</dd>
+        <dt><kbd>E</kbd></dt>
+        <dd>take, put down, tie what you hold to what you look at</dd>
+        <dt><kbd>Wheel</kbd></dt>
+        <dd>nearer, further</dd>
+        <dt><kbd class="hold">E</kbd></dt>
+        <dd>hold: tie together what touches, untie</dd>
+        <dt><kbd>Backspace</kbd></dt>
+        <dd>from the start</dd>
+        <dt><kbd>Left mouse</kbd></dt>
+        <dd>throw, shove</dd>
+        <dt><kbd>N</kbd></dt>
+        <dd>another land</dd>
       </dl>
-    </div>
-    <div id="menu" hidden>
-      <label>Seed <input id="seed" inputmode="numeric" /></label>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

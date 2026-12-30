@@ -1,52 +1,48 @@
-// Setting light to things and putting them out.
+// Fire. What is made of the right stuff catches from whatever burns against it, burns for so long and is gone, with all that was
+// tied to it or by it. Water puts it out.
+import type { Vector3 } from 'three';
+import { hurt } from './harm';
+import { between, within } from './lashing';
+import { nearestOn } from './links';
 import type { Entity } from './parts';
-import { SPILT } from './matter';
-import { type World, at, flat } from './world';
+import { FIRE } from './rules';
+import { at, type World } from './world';
 
-/** How hot it has to be to catch. With fuel on it anything does. */
-export const catchesAt = (e: Entity) =>
-  (e.stuff!.oiled ?? 0) > 0.15 ? Math.min(SPILT.catches, e.stuff!.catches) : e.stuff!.catches;
+const wet = (w: World, e: Entity) => w.land.level(at(e).x, at(e).z) > at(e).y;
+
+/** Metres between two things. A rope is wherever it runs. */
+function gap(a: Entity, b: Entity) {
+  const to = (p: Vector3, e: Entity) => within(e, p).distanceTo(p);
+  if (a.rope?.line) return to(nearestOn(a.rope.line, at(b)), b);
+  return b.rope?.line ? to(nearestOn(b.rope.line, at(a)), a) : between(a, b).gap;
+}
 
 export function light(w: World, e: Entity) {
-  const s = e.stuff;
-  if (!s || s.burning || catchesAt(e) > 9 || s.wet > 0.35) return;
-  s.burning = true;
-  if (s.oiled) {
-    s.left += SPILT.lasts * s.oiled * 2;
-    s.size = Math.max(s.size, SPILT.size);
-    s.oiled = 0;
-  }
-  w.changed();
-  s.heat = Math.max(s.heat, Math.min(s.catches, 2));
+  if (!e.fire || e.fire.on || wet(w, e)) return;
+  e.fire.on = true;
   w.emit('lit', { who: e });
 }
 
-export function putOut(w: World, e: Entity) {
-  const s = e.stuff!;
-  if (!s.burning) return;
-  s.burning = false;
-  w.changed();
-  s.heat = 0;
-  if (e.piece) {
-    w.hot.set(e.piece[0].id, -2);
+export function fires(w: World, dt: number) {
+  for (const e of [...w.with('fire')]) {
+    const f = e.fire;
+    if (e.dead) continue;
+    if (!f.on) {
+      f.heat = Math.max(0, f.heat - dt);
+      continue;
+    }
+    if (wet(w, e)) {
+      f.on = false;
+      w.emit('out', { who: e });
+      continue;
+    }
+    for (const o of w.near(at(e), 6)) {
+      if (o === e || !(o.fire || o.walker) || o.fire?.on || gap(e, o) > FIRE.reach) continue;
+      if (o.fire && (o.fire.heat += dt * 2) > FIRE.catches) light(w, o);
+      if (o.walker && e.item!.in !== o && w.t % FIRE.every < dt) hurt(w, o, FIRE.hurts); // whoever carries it holds it by the cold end
+    }
+    if ((f.left -= dt) > 0) continue;
+    w.emit('ash', { at: at(e) });
     w.remove(e);
   }
-  if (e.walker || e.van || s.catches > 9) s.left = s.lasts;
-  w.emit('out', { who: e });
-}
-
-export const burning = (w: World) => w.burning();
-
-/** The nearest thing on fire. Not the one asking, and not what they are holding. */
-export function fireNear(w: World, p: { x: number; z: number }, r: number, not?: Entity) {
-  let best: Entity | undefined,
-    d = r;
-  for (const e of burning(w)) {
-    const k = flat(at(e), p);
-    if (e !== not && !(not && e.item?.in === not) && k < d) {
-      d = k;
-      best = e;
-    }
-  }
-  return best;
 }

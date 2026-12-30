@@ -9,7 +9,7 @@ import { flat, footing, type World } from './world';
 /** The part of a rope that hangs, if any does: where it comes over the edge, and where it ends. */
 export function hanging(e: Entity): { top: Vector3; end: Vector3; out: P2 } | null {
   const r = e.rope;
-  if (!r?.a || r.b || !r.line || e.item?.in || e.stuff!.burning) return null;
+  if (!r?.a || r.b || !r.line || e.item?.in) return null;
   const top = r.line.at(-2)!,
     end = r.line.at(-1)!;
   if (top.y - end.y < CLIMB.least) return null;
@@ -23,14 +23,14 @@ export function hanging(e: Entity): { top: Vector3; end: Vector3; out: P2 } | nu
   return { top, end, out: { x: x / d, z: z / d } };
 }
 
-const feetOf = (e: Entity) => e.body!.pos.y - e.body!.half.y - e.walker!.lift;
+const feetOf = (e: Entity) => e.body.pos.y - e.body.half.y - e.walker!.lift;
 
 /** Metres to where someone could take hold of it, from above or from below. */
 export function holdOf(e: Entity, who: Entity) {
   const h = hanging(e),
     feet = feetOf(who);
   if (!h) return 99;
-  const at = (p: Vector3) => (feet > p.y - 2.2 && feet < p.y + 1.2 ? flat(p, who.body!.pos) : 99);
+  const at = (p: Vector3) => (feet > p.y - 2.2 && feet < p.y + 1.2 ? flat(p, who.body.pos) : 99);
   return Math.min(at(h.top), at(h.end));
 }
 
@@ -44,7 +44,7 @@ export function climbing(w: World, dt: number) {
       h = rope && hanging(rope),
       feet = feetOf(e);
     if (!h || s.state !== 'up' || e.item?.in || s.load.length || s.want.jump) {
-      s.climb = undefined; // it burned, somebody untied it, or a knock took them off
+      s.climb = undefined; // somebody untied it, or a knock took them off
       continue;
     }
     const i = s.want,
@@ -57,8 +57,8 @@ export function climbing(w: World, dt: number) {
       s.climb = undefined;
       continue;
     }
-    weight.set(rope, (weight.get(rope) ?? 0) + e.body!.mass);
-    const b = e.body!,
+    weight.set(rope, (weight.get(rope) ?? 0) + e.body.mass);
+    const b = e.body,
       k = Math.min(1, Math.max(0, (top.y - feet) / (top.y - end.y || 1))),
       over = feet > top.y + 0.1,
       side = over ? -1.2 : b.half.x + 0.12, // over the edge and in, or beside the wall
@@ -94,12 +94,12 @@ export function byRope(w: World, me: Entity, to: P2, walk: (to: P2) => void): bo
     return true;
   }
   if (Math.abs(high - feet) < CLIMB.least) return false;
-  const p = me.body!.pos,
+  const p = me.body.pos,
     far = flat(p, to);
   let best: { e: With<'rope'>; p: Vector3 } | null = null,
     least = far * 1.6 + 14;
   for (const e of ropes) {
-    const h = flat(e.body!.pos, p) < CLIMB.sees ? hanging(e) : null;
+    const h = flat(e.body.pos, p) < CLIMB.sees ? hanging(e) : null;
     if (!h) continue;
     const [from, there] = high > feet ? [h.end, h.top] : [h.top, h.end];
     if (Math.abs(from.y - feet) > 2.2 || Math.abs(there.y - high) > Math.abs(feet - high) * 0.6) continue;

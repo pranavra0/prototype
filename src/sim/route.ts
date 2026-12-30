@@ -1,17 +1,16 @@
-// The way round cliffs and walls, and up and down between floors: a coarse search over what there is to stand on between
+// The way round cliffs and deep water, and over whatever lies across them: a coarse search over what there is to stand on between
 // here and there. A square may have several floors over it.
 import type { P2 } from './parts';
 import { CELL, type Land } from './land';
 import { RULES } from './rules';
-import { type Deck, footAt, STEP, structure, under } from './decks';
+import { type Deck, footAt, STEP, under } from './decks';
 
 const C = CELL, // metres per cell
   MOST = 60, // cells across
   FLOORS = 7, // over one square, the ground included
   SLICE = 40, // how much is looked at in one go: squares, more or less
   HELD = 0.06, // of that, for holding one point against one slab
-  HOP = 0.32, // metres up that take a jump
-  HEAD = 1.4; // metres of room anyone needs
+  HOP = 0.32; // metres up that take a jump
 
 const flat = (a: P2, b: P2) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -19,7 +18,6 @@ const flat = (a: P2, b: P2) => Math.hypot(a.x - b.x, a.z - b.z);
 export interface Wade {
   deep: number;
   bold: boolean;
-  half?: number; // metres from their middle to their side
 }
 
 /** The same at once, for what is near. */
@@ -38,7 +36,7 @@ export function* seek(
   land: Land,
   from: P2,
   to: P2,
-  { deep, bold, half: girth = 0.4 }: Wade = { deep: 0.5, bold: false },
+  { deep, bold }: Wade = { deep: 0.5, bold: false },
   decks: Deck[] = [],
   high = -Infinity,
   round = 0,
@@ -61,22 +59,16 @@ export function* seek(
     M = n * n; // a floor over a square is that square, plus this much for each one below it
 
   // What is over each square.
-  const solid: Deck[] = [];
-  for (const b of land.boxesOver({ x: x0 + half, z: z0 + half }, half * 1.42)) solid.push(structure(b));
-  if (round)
-    for (const b of land.boxesNear({ x: x0 + half, z: z0 + half }, half * 1.5))
-      if (b.look === 'tree') lying = [...lying, b];
+  if (round) lying = [...lying, ...land.postsNear({ x: x0 + half, z: z0 + half }, half * 1.5)];
   let work = 0; // since it last let the rest of the world go on
   const over: Deck[][] = [];
-  for (const d of [...solid, ...decks.filter(d => !d.low)]) {
+  for (const d of decks) {
     const r = d.r + 0.8,
       i0 = Math.max(0, Math.floor((d.x - r - x0) / C)),
       i1 = Math.min(n - 1, Math.floor((d.x + r - x0) / C)),
       k0 = Math.max(0, Math.floor((d.z - r - z0) / C)),
       k1 = Math.min(n - 1, Math.floor((d.z + r - z0) / C));
-    for (let i = i0; i <= i1; i++)
-      for (let k = k0; k <= k1; k++)
-        if (!d.low || d.touches!(x0 + (i + 0.5) * C, z0 + (k + 0.5) * C, C)) (over[i + k * n] ??= []).push(d);
+    for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) (over[i + k * n] ??= []).push(d);
     if ((work += ((i1 - i0 + 1) * (k1 - k0 + 1)) / 8) > SLICE) {
       work = 0;
       yield;
@@ -98,8 +90,7 @@ export function* seek(
     looked[i] = 1;
     const all = over[i];
     if (!all) return;
-    const mid = centre(i),
-      small = all.some(d => d.r < 4);
+    const mid = centre(i);
     const sample = function* (dx: number, dz: number, off: number): Generator<void, void> {
       if (work > SLICE) {
         work = 0;
@@ -107,18 +98,16 @@ export function* seek(
       }
       const x = mid.x + dx,
         z = mid.z + dz,
-        ground = land.y(x, z),
-        by = all.filter(d => !d.touches || d.touches(x, z, 0.65)); // feet and all
+        ground = land.y(x, z);
       work += all.length * HELD;
-      for (const d of by) {
+      for (const d of all) {
         const top = d.top(x, z);
         if (top === null || top < ground + 0.2) continue; // no better than the ground
-        work += by.length * 6 * HELD; // every floor is held against all the others
-        if (by.some(o => o !== d && o.low && blocks(o, x, z, top))) continue;
-        if (footAt(land, by, x, z, top - STEP) !== top) continue; // something steps up from it, or it is too narrow
-        work += by.length * 20 * HELD;
-        let bad = d.off ? d.off(x, z) + off * 0.1 : off; // along the middle of a slab, wherever the squares are
-        for (const [a, b] of SIDES) if (footAt(land, by, x + a, z + b, top) === null) bad += 0.7;
+        work += all.length * 6 * HELD; // every floor is held against all the others
+        if (footAt(land, all, x, z, top - STEP) !== top) continue; // something steps up from it, or it is too narrow
+        work += all.length * 20 * HELD;
+        let bad = d.off(x, z) + off * 0.1; // along the middle of a slab, wherever the squares are
+        for (const [a, b] of SIDES) if (footAt(land, all, x + a, z + b, top) === null) bad += 0.7;
         let j = 1;
         while (j <= floors[i] && Math.abs(ups[i + j * M] - top) > 0.8) j++;
         if (j >= FLOORS) continue;
@@ -132,15 +121,7 @@ export function* seek(
       }
     };
     yield* sample(0, 0, 0);
-    if (!small) for (const [a, b] of SIDES) yield* sample(a * 2.8, b * 2.8, 0.7);
-    else
-      for (let a = -0.8; a < 0.9; a += 0.4) for (let b = -0.8; b < 0.9; b += 0.4) yield* sample(a, b, Math.hypot(a, b));
-    wall[i] ||= +[[0, 0], ...SIDES].some(([a, b]) => {
-      const x = mid.x + a * 4 * (girth + 0.2),
-        z = mid.z + b * 4 * (girth + 0.2),
-        y = land.y(x, z);
-      return all.some(o => o.low && blocks(o, x, z, y));
-    });
+    for (let a = -0.8; a < 0.9; a += 0.4) for (let b = -0.8; b < 0.9; b += 0.4) yield* sample(a, b, Math.hypot(a, b));
   };
   for (const o of lying)
     for (let x = o.x - round; x <= o.x + round; x += 1)
@@ -178,13 +159,6 @@ export function* seek(
         on = under(land, around(p), p.x, p.z, h);
       work += around(p).length * 7 * HELD;
       if (Math.abs(on.y - h) > STEP || on.deep > deep) return false;
-      if (around(p).some(o => o.low && blocks(o, p.x, p.z, on.y))) return false;
-      if (girth > 0.6)
-        for (const s of [-girth, girth]) {
-          const x = p.x + ((b.z - a.z) / d) * s,
-            z = p.z - ((b.x - a.x) / d) * s;
-          if (around({ x, z }).some(o => o.low && blocks(o, x, z, on.y))) return false;
-        }
       if (on.y - h > HOP && ++hops > 1) return false; // one step up, not a flight of them
       h = on.y;
     }
@@ -300,9 +274,3 @@ const SIDES = [
   [0, 0.25],
   [0, -0.25],
 ];
-
-/** Whether it is in the way of someone who stands there at that height. */
-function blocks(o: Deck, x: number, z: number, y: number) {
-  const top = o.top(x, z);
-  return top !== null && top > y + STEP && o.low!(x, z)! < y + HEAD;
-}

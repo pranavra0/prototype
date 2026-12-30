@@ -1,8 +1,8 @@
 // What somebody has in mind while they weigh things up, and how they come to want something.
-import { Vector3 } from 'three';
-import type { P2, Temper, What, Wish, Entity } from './parts';
-import { type World, flat } from './world';
-import { type Me, type Step, taken, shunned } from './planning';
+import type { Vector3 } from 'three';
+import type { Entity, P2, Temper, Wish } from './parts';
+import { type First, type Me, shunned, taken } from './planning';
+import { flat, type World } from './world';
 
 /** What someone has in mind while they weigh things up. */
 export interface Mull {
@@ -10,69 +10,24 @@ export interface Mull {
   me: Me;
   here: Vector3;
   temper: Temper;
-  held: Entity | null; // what is in their hands, or the cart they pull
-  all: Entity[]; // everything they know of
-  fires: Entity[];
+  held: Entity | null; // what is in their hands
   wishes: Wish[];
 }
 
 /** Wanting something that takes a first step. Worth less the longer it takes, and nothing if someone else is on it. */
-export function wish(
-  m: Mull,
-  key: string,
-  value: number,
-  step: Step | null,
-  say: string,
-  about: What | null = null,
-  run = false,
-) {
+export function wish(m: Mull, key: string, value: number, step: First | null, run = false) {
   if (!step || shunned(m.w, m.me, step.id, step.target)) return;
-  const own =
-    step.id === 'release' ||
-    step.id === 'grab' ||
-    step.id === 'untie' ||
-    step.id === 'putdown' ||
-    step.target === m.held;
+  const own = ['release', 'grab', 'untie', 'putdown'].includes(step.id) || step.target === m.held;
   if (!own && taken(m.w, step.target, m.me)) return;
-  m.wishes.push({
-    key,
-    id: step.id,
-    target: step.target,
-    point: step.point,
-    say,
-    run,
-    about,
-    score: value / (1 + step.cost / 14),
-  });
+  m.wishes.push({ key, id: step.id, target: step.target, point: step.point, run, score: value / (1 + step.cost / 14) });
 }
 
-export function goThere(
-  m: Mull,
-  key: string,
-  score: number,
-  point: P2,
-  say: string,
-  about: What | null = null,
-  run = false,
-  target: Entity | null = null,
-) {
-  m.wishes.push({ key, id: null, target, point, say, run, about, score });
+export function goThere(m: Mull, key: string, score: number, point: P2, run = false, target: Entity | null = null) {
+  m.wishes.push({ key, id: null, target, point, run, score });
 }
-
-export function hitOut(m: Mull, key: string, score: number, target: Entity, say: string) {
-  m.wishes.push({ key, id: 'shove', target, point: null, score, say, run: true, about: target });
-}
-
-/** A place may be up on a floor. Of a thing, only where it is matters. */
-export const floorOf = (p: P2) => (typeof p.on === 'number' ? p.on : undefined);
 
 /** The point r metres from p, on the side of someone standing at `from`. */
 export function beside(p: P2, from: P2, r: number): P2 {
   const d = flat(p, from) || 1;
-  return { x: p.x + ((from.x - p.x) / d) * r, z: p.z + ((from.z - p.z) / d) * r, on: floorOf(p) };
-}
-
-export function awayFrom(p: P2, from: P2, far: number): P2 {
-  const d = flat(p, from) || 1;
-  return { x: from.x + ((from.x - p.x) / d) * far, z: from.z + ((from.z - p.z) / d) * far };
+  return { x: p.x + ((from.x - p.x) / d) * r, z: p.z + ((from.z - p.z) / d) * r };
 }

@@ -1,4 +1,4 @@
-// What goes wrong without anyone noticing. node tests/world.mjs same spill 1, scenes 1 10, goals, or cost
+// What goes wrong without anyone noticing. node tests/world.mjs same 1, far, afloat, sled, or cost
 import { createHash } from 'node:crypto';
 import { open } from './load.mjs';
 
@@ -9,113 +9,115 @@ const ok = (name, pass, info = '') => {
   if (!pass) bad++;
   console.log(`${pass ? 'ok  ' : 'FAIL'} ${name}  ${info}`);
 };
-const put = (w, e, x, z, y = w.land.y(x, z) + 1) => {
+const put = (w, e, x, y, z) => {
   e.body.pos.set(x, y, z);
   w.put(e);
+  e.body.rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
 };
+/** Lies square, to see which way it goes from there. */
+const square = e => {
+  e.body.q.identity();
+  e.body.rb.setRotation(e.body.q, true);
+};
+/** Ties new ones to something, at these places of it. */
+const attach = (w, look, to, spots) =>
+  spots.map(([x, y, z]) => {
+    const e = L.thing(w, look, { x: to.body.pos.x + 6, z: to.body.pos.z }),
+      p = to.body.pos;
+    e.body.q.identity();
+    L.attach(w, L.thing(w, 'rope', to.body.pos), e, to, { x: p.x + x, y: p.y + y, z: p.z + z });
+    return e;
+  });
+const walk = w => () => Object.assign(w.me.walker.want, { x: Math.sin(w.t / 7), z: Math.cos(w.t / 7), hurry: 1 });
 
 const parts = {
   /** The same seed gives the same game. Tidying up must not change that. */
-  same(scene, seed) {
+  same(seed) {
     const play = () => {
-      const { w, step, free } = L.world(+seed, scene),
+      const { w, step, free } = L.world(+seed),
         hash = createHash('sha1');
       w.listeners.push(name => hash.update(name));
-      const walk = () => Object.assign(w.me.walker.want, { x: Math.sin(w.t / 7), z: Math.cos(w.t / 7), hurry: 1 });
       for (let i = 0; i < 12; i++) {
-        step(120, walk);
-        for (const e of w.entities.values()) {
-          const p = e.body?.pos;
-          hash.update(`${e.name} ${p ? [p.x, p.y, p.z].map(n => n.toFixed(4)) : ''} ${e.wet?.amount.toFixed(4) ?? ''}`);
-        }
+        step(120, walk(w));
+        for (const e of w.entities.values())
+          hash.update(e.name + [e.body.pos.x, e.body.pos.y, e.body.pos.z].map(n => n.toFixed(4)));
       }
       free();
       return hash.digest('hex').slice(0, 12);
     };
     const [a, b] = [play(), play()];
-    ok(`${scene} ${seed} goes the same way twice`, a === b, `${a} ${b}`);
+    ok(`${seed} goes the same way twice`, a === b, `${a} ${b}`);
   },
 
-  /** Whatever comes up holds together by itself, and is not over before it has begun. */
-  scenes(from, to) {
-    const all = [];
-    for (let seed = +from; seed <= +to; seed++) all.push(['random', seed]);
-    if (+from === 1) for (const name of Object.keys(L.SCENES)) all.push([name, 1]);
-    for (const [name, seed] of all) {
-      const { w, step, free } = L.world(seed, name);
-      step(120 * 6);
-      const astray = w
-        .with('body')
-        .filter(e => !e.item?.in && !(w.land.inside(e.body.pos, -2) && Math.abs(e.body.pos.y) < 40))
-        .map(e => e.name);
-      ok(`${name} ${seed}: everything is somewhere`, !astray.length, astray.join());
-      const over = w.goals.filter(g => g.verdict !== 'on').map(g => g.say);
-      ok(`${name} ${seed}: there is still something to do`, !over.length, over.join());
-      free();
+  /** However far they go there is land under them, no more of it than before, and it is the same when they come back. */
+  far() {
+    const { w, me, step } = L.world(1),
+      many = w.land.chunks.size,
+      { x, z } = w.load.body.pos,
+      high = w.land.y(x, z + 30);
+    for (const d of [60, 400, 5000, 30]) {
+      for (const e of [me, w.load, ...w.with('agent')]) put(w, e, x + e.id, w.land.shape(x + e.id, z + d) + 1.5, z + d);
+      step(120);
+      const p = w.load.body.pos;
+      ok(`${d} m on`, w.land.chunkAt(p.x, p.z) && p.y > w.land.y(p.x, p.z), `${w.land.chunks.size} squares`);
+      ok(
+        `${d} m on it is no bigger`,
+        w.land.chunks.size <= many + 9 && w.entities.size < 400,
+        `${w.entities.size} things`,
+      );
     }
+    ok('it is the same as before', w.land.y(x, z + 30) === high);
   },
 
-  /** Each goal is decided by how things are, and by nothing else. */
-  goals() {
-    const { w, me, step } = L.world(1, 'room'),
-      { bring, defeat, getOut, keepSafe, getTo, stop, wreck } = L,
-      tower = w.land.boxes.map(b => b.id),
-      top = { x: 9, z: 9, on: Math.max(...w.land.boxes.map(b => b.y + b.h / 2)) },
-      still = { tidy: 0, nosy: 0, greed: 0 },
-      crate = L.thing(w, 'crate', { x: -9, z: -9 }),
-      foe = L.hostile(w, L.stranger(w, { x: -16, z: 16 }, 'theirs', still)),
-      ward = L.stranger(w, { x: 16, z: -16 }, '', still),
-      goals = {
-        reach: getTo(top, 'the top'),
-        bring: bring(crate, { x: 0, z: -9 }, 'it', 'there'),
-        defeat: defeat([foe]),
-        keep: keepSafe(ward, 1e9),
-        stop: stop(ward, { x: 16, z: 0 }, 1e9),
-        out: getOut({ x: 0, z: 0 }, 22),
-        wreck: wreck(tower, top, 'it'),
+  /** The load sinks, and enough barrels hold it up. */
+  afloat() {
+    const { w, me, step } = L.world(1),
+      { x } = me.body.pos;
+    let { z } = me.body.pos;
+    while (w.land.depth(x, z) < 1.4) z++;
+    const deep = barrels => {
+      square(w.load);
+      put(w, w.load, x, w.land.level(x, z) + 0.8, z);
+      attach(w, 'drum', w.load, barrels);
+      step(360);
+      const p = w.load.body.pos;
+      return w.land.level(p.x, p.z) - p.y;
+    };
+    const [bare, held] = [deep([]), deep([-0.6, 0.6].flatMap(a => [-2, 2].map(b => [a, 0, b])))];
+    ok('it sinks', bare > 0.5, bare.toFixed(2));
+    ok('and with barrels it floats', held < 0.4, held.toFixed(2));
+  },
+
+  /** On logs it goes lengthwise, and hardly sideways. */
+  sled() {
+    const { w, step } = L.world(1);
+    square(w.load);
+    step(60);
+    attach(w, 'log', w.load, [
+      [0, -0.41, 0.3],
+      [0, -0.41, -0.3],
+    ]);
+    step(120);
+    const slide = (x, z) => {
+        const from = w.load.body.pos.clone();
+        for (const e of L.whole(w.load)) e.body.rb.setLinvel({ x, y: 0, z }, true);
+        step(180);
+        return from.distanceTo(w.load.body.pos);
       },
-      is = (name, verdict, when) => {
-        step(90);
-        ok(`${name} is ${verdict} ${when}`, goals[name].verdict === verdict, goals[name].verdict);
-      };
-    w.goals = Object.values(goals);
-    for (const name in goals) is(name, 'on', 'at first');
-    put(w, me, 9, 9, w.land.y(9, 9) + 1);
-    is('reach', 'on', 'below it');
-    put(w, me, 9, 9, top.on + 0.8);
-    is('reach', 'won', 'on top of it');
-    put(w, crate, 0, -9);
-    is('bring', 'won', 'once it is there');
-    foe.walker.out = 5;
-    is('defeat', 'won', 'when nobody is left standing');
-    put(w, ward, 16, 0);
-    is('stop', 'lost', 'when they get there');
-    ward.walker.out = 5;
-    is('keep', 'lost', 'when they are out');
-    put(w, me, 22, 8);
-    is('out', 'won', 'outside');
-    for (const id of tower.slice(0, 4)) w.land.uproot(id);
-    w.shaky = true;
-    is('wreck', 'won', 'when what held it up is gone');
+      [along, across] = [slide(4, 0), slide(0, 4)];
+    ok('a sled runs forwards', along > across * 3, `${along.toFixed(2)} m, and ${across.toFixed(2)} m sideways`);
   },
 
   /** A step has 8 ms. */
   cost() {
-    const { w, step } = L.world(1, 'room');
-    for (let i = 0; i < 40; i++) {
-      const d = 3 + Math.sqrt(i) * 2.6;
-      L.stranger(w, { x: Math.sin(i * 2.4) * d, z: Math.cos(i * 2.4) * d });
-    }
-    for (let i = 0; i < 40; i++)
-      L.ALL[Object.keys(L.THINGS)[i % 18]](w, { x: ((i % 8) - 4) * 4.5, z: (Math.floor(i / 8) - 2) * 7 });
-    for (let i = 0; i < 400; i++) w.pools.add({ x: (i % 20) * 0.4, z: Math.floor(i / 20) * 0.4 }, 'fuel', 0.2);
+    const { w, step } = L.world(1);
     step(240);
     const all = Array.from({ length: 960 }, () => {
       const t = performance.now();
-      step(1);
+      step(1, walk(w));
       return performance.now() - t;
     }).sort((a, b) => a - b);
-    ok('a crowd in a mess', all[480] < 4, `${all[480].toFixed(2)} ms, at most 4. Worst ${all.at(-1).toFixed(1)}`);
+    ok('on the way', all[480] < 5, `${all[480].toFixed(2)} ms, at most 5. Worst ${all.at(-1).toFixed(1)}`);
   },
 };
 parts[part](...args);

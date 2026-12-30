@@ -1,9 +1,7 @@
 // What things are made of. An entity is a bag of these parts; a rule looks for parts, never for a kind of thing.
-import type { Telling } from './talk';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import type { Vector3, Quaternion } from 'three';
-import type { Box } from './land';
-import type { Goal } from './goals';
+import type { Quaternion, Vector3 } from 'three';
+import type { Telling } from './talk';
 
 export type P2 = { x: number; z: number; on?: number }; // on: how high, if it is not on the ground there
 
@@ -22,106 +20,32 @@ export interface Body {
   out: Vector3; // the speed it should have after the physics step if nothing touches it
   jolt: Vector3; // the difference: a knock from outside
   sub: number; // share of it that is under water
+  round?: 'x' | 'y'; // about which of its axes
 }
 
-/** Which model it is drawn with, and which line of MATTER it follows. The first three are also what structures are made of. */
-export type Look =
-  | 'timber'
-  | 'stone'
-  | 'iron'
-  | 'crate'
-  | 'food'
-  | 'wheel'
-  | 'tarp'
-  | 'bucket'
-  | 'drum'
-  | 'bottle'
-  | 'rope'
-  | 'cord'
-  | 'wire'
-  | 'winch'
-  | 'lifter'
-  | 'fan'
-  | 'pad'
-  | 'horn'
-  | 'burner'
-  | 'hoist'
-  | 'battery'
-  | 'switch'
-  | 'person'
-  | 'guard'
-  | 'van'
-  | 'hauler'
-  | 'cart'
-  | 'tree'
-  | 'blaze'
-  | 'trunk'
-  | 'wet';
-
-/** What can be poured. See FLUIDS in matter.ts. */
-export type Fluid = 'water' | 'fuel' | 'glue';
+/** Which model it is drawn with, and which line of MATTER it follows. */
+export type Look = 'load' | 'log' | 'drum' | 'wheel' | 'rope' | 'brazier' | 'person';
 
 export type ActionId =
   | 'pickup'
   | 'putdown'
-  | 'load'
-  | 'enter'
   | 'grab'
   | 'release'
+  | 'set'
+  | 'light'
+  | 'bind'
   | 'tie'
   | 'peg'
   | 'untie'
-  | 'upright'
-  | 'topple'
-  | 'scoop'
-  | 'mop'
-  | 'douse'
-  | 'light'
-  | 'eat'
-  | 'open'
-  | 'drain'
   | 'give'
-  | 'help'
-  | 'switch'
-  | 'turn'
+  | 'throw'
   | 'climb';
-
-/** What a machine does while it runs. It runs off its own cell when it is switched on, or does as it is told through a wire if
- *  there is one on it. See power.ts. */
-export interface Gear {
-  on: boolean; // its own switch
-  runs: boolean; // whether it does what it does, now
-  cell: number; // seconds it has left by itself
-  lifts?: number; // kilos
-  blows?: number; // how hard, along its front
-  kicks?: number; // metres a second, up
-  loud?: number; // metres it is heard
-  heats?: number; // as big a fire
-  reels?: number; // metres of rope a second
-  rises?: number; // metres it goes up, with all that is on it
-  low?: number; // and how high it is when it is down
-  ready?: number; // when it can kick again
-}
-
-/** What closes a switch. */
-export type Sense = 'hand' | 'weight' | 'noise' | 'heat' | 'wet' | 'near';
-
-/** Gives power to whatever is wired to it: a battery always, a switch while it is closed. */
-export interface Source {
-  live: boolean;
-  charge: number; // seconds of one machine
-  sense?: Sense; // a switch
-  until?: number; // it stays closed a moment longer
-}
 
 export interface Item {
   kind: Look;
-  in: Entity | null;
-  slot: number;
+  in: Entity | null; // whoever has it on their back
   thrown: { by: Entity; t: number } | null;
-  last: Entity | null;
-  owner: Entity | null;
-} // last: who touched it, so they can be blamed. owner: who put it where it is
+}
 
 export interface Acting {
   id: ActionId;
@@ -130,15 +54,11 @@ export interface Acting {
   t: number;
 }
 
-/** What someone is like, 0 to 1. Everyone has these, guards too. All of them show in what they do. */
+/** What someone is like, 0 to 1. All of them show in what they do. */
 export interface Temper {
-  brave: number; // goes towards trouble, not away from it
-  nosy: number; // has to see what that was, and what this does
-  tidy: number; // cannot leave a mess
-  kind: number; // sees to whoever is in trouble
+  brave: number; // goes into deep water
   care: number; // looks where they are going
-  haste: number; // runs, and hits back
-  greed: number; // food, and what is not theirs
+  haste: number; // runs
   obey: number; // how well they take orders
 }
 
@@ -177,7 +97,6 @@ export interface Walker {
   tripped: number;
   acting: Acting | null; // carry: how many things at once
   temper: Temper;
-  mood: Map<number, number>; // mood: how cross they are with whom, by id
   poise: number; // how well they keep their balance
   named?: number; // the id of whoever they last called alone. The next order is theirs
   legs: {
@@ -192,53 +111,37 @@ export interface Walker {
     wait: boolean; // there is deep water in the way, and they will not go in
     lost: number; // how often they looked for a way up or down and found none
     moan: number;
-    scout?: number; // when whoever knows their way about looks for one again
     shut?: (P2 & { until: number })[]; // where there was no getting through
   };
   strength: number;
   whole: number;
-  out: number; // out: seconds left of being knocked out
   hitAt: number;
-  might: number; // how hard they hit for their weight
 }
 
 /** Where a rope is tied. Things by id, for they may be far away. Without one it is a point on the ground, or a tree. */
 export interface End {
   id: number | null;
   p: P3;
-  piece?: string;
 }
 
-/** The end that is not tied is wherever the rope itself is: on the ground, in a hand, in the back of a van. */
+/** The end that is not tied is wherever the rope itself is: on the ground, or in a hand. */
 export interface Rope {
   a: End | null;
   b: End | null;
-  give?: number; // how stiff it is, if it stretches
-  wire?: boolean; // power goes through it
   long: number;
   whole: number; // how long all of it is
   strain: number; // newtons
   line: Vector3[] | null; // where it runs: its ends, and the edge it lies over
+  holds?: Tie[]; // what it is wound round, if it is tight
 }
 
-export interface Van {
-  seats: number; // how many of the places in it are seats. The first one drives
-  charge: number;
-  near: boolean;
-  bursting: boolean;
-  throttle: number;
-  input: { go: number; turn: number; up: boolean };
-  wheels?: Wheel[]; // if it does not float
-}
-
-/** One wheel on the ground, or off it. */
-export interface Wheel {
-  spin: number; // radians a second, forwards
-  angle: number; // how far round it is
-  steer: number;
-  drop: number; // metres it hangs below where it is fixed
-  slip: number; // metres a second it moves over the ground instead of with it
-  weight: number; // newtons on it
+/** Two things that are one now. Both have it, and the rope that does it. See lashing.ts. */
+export interface Tie {
+  a: Entity;
+  b: Entity;
+  at: [Vector3, Vector3]; // the same place, as each of them sees it
+  joint: RAPIER.ImpulseJoint;
+  rope: Entity;
 }
 
 /** What things sound like they are made of. There is a set of recordings for each. */
@@ -254,112 +157,54 @@ export interface Made {
   mass: number;
 }
 
-export interface Matter {
-  sound: Material;
-  catches: number;
-  lasts: number;
-  size: number;
-  slow: number;
-  dense?: number; // weight for its size, next to water
-  machine?: boolean; // water shorts it, and too much heat ruins it
-  tough?: number; // blows it takes to break, for a metre of it
-  heft?: number; // kilos to a cubic metre, for what comes in any size
-  edible?: boolean;
-  splits?: boolean; // into two when it lands hard
-  holds?: boolean; // breaks open, and something falls out
-} // catches: heat it takes. lasts: seconds it burns. size: how big a fire it makes. slow: seconds to warm through
-
-export interface Stuff extends Matter {
-  heat: number;
-  burning: boolean;
-  left: number;
-  wet: number;
-  oiled?: number; // fuel on it: it catches sooner, whatever it is made of
-  by: Entity | null;
-  blown?: P2; // the wind on it, metres a second
-}
-
-/** Something lying about on the floor. */
-export interface Wet {
-  what: Fluid;
-  amount: number; // litres
-  by: Entity | null; // who spilled it
-}
-
-/** What something has in it. */
-export interface Liquid {
-  what: Fluid;
-  amount: number;
-  capacity: number;
-  dry: number; // what it weighs without
-  hole?: number; // litres a second it loses at the bottom
-}
-
 interface Seen {
   e: Entity;
   x: number;
   z: number;
 }
 
-/** What someone is after in the end: a thing, a fire, a noise, a mess, or part of a building. */
-export type What = Entity | 'fire' | 'noise' | 'wet' | 'piece';
-
-/** Something a person could do next. 'shove' is not an action on a thing, it is what fists are for. */
+/** Something a person could do next. */
 export interface Wish {
   key: string; // what it is for, so they can tell whether they are still doing the same thing
-  id: ActionId | 'shove' | null; // null: just go there. A shove without a target is at the point
+  id: ActionId | null; // null: just go there
   target: Entity | null;
   point: P2 | null;
   score: number;
-  say: string;
   run?: boolean;
-  about?: What | null; // what it is for
   carry?: Entity; // with the others who have hold of it
-  told?: boolean; // not their own idea
 }
 
 export interface Agent {
   next: number; // when they think again
   seen: Map<number, Seen>; // where they last saw things, which may no longer be true
   task: Wish | null;
-  options: Wish[]; // the best few, for showing
   avoid: Map<string, number>; // what just failed, and until when to leave it alone
   freeze: number; // startled, standing still until then
-  scared: number; // had a fright, and is not over it until then
   lost: number; // does not know how, until then
-  after: Map<string, number>; // what they have shown they want, and until when that is no news
-  even: number; // just hit someone who had it coming
-  home: P2;
-  dir: P2;
   sight: number; // metres
-  bond: Map<number, number>; // how much they like whom, by id. 0 a stranger, 1 a friend
-  boss: Entity | null; // who they go along with
+  boss: Entity; // who they go along with
   order: Order | null;
-  errand?: { to: P2; after: number }; // where they are going, whatever happens, and from when
-  heard: { p: P2; t: number; loud: number } | null; // what they have not looked into yet
 }
 
-/** What is being pointed at: a thing, a piece of something that stands there, or only a place. */
+/** What is being pointed at: a thing, or only a place. */
 export interface Aim {
   target: Entity | null;
-  piece: string | null;
-  point: P2;
+  point: P2; // of a thing, the spot on it
   level?: P2; // where the line of sight is as high as their feet, if it goes on down from there
 }
 
 /** One thing to do: take that, put what they have there, or whatever else there is to do with it. See chains.ts. */
 export interface Step extends Aim {
   kind?: Look; // to take: another of these does as well
-  out?: Entity; // and what it is taken out of
   put?: boolean; // to put what they have there
+  id?: ActionId; // the other thing there is to do with it, as when you hold the key
   lay?: Rest | null; // how something heavy would lie there
 }
 
 /** Something for a crew to do, by as many as it needs. See jobs.ts. */
 export interface Job extends Aim {
   why: 'sent' | 'copy'; // told to, or because the one they follow does
-  what: 'sent' | 'lift' | 'fight'; // sent: the target decides
-  since: number; // when it began, or was last seen to matter
+  since: number; // when it began
   by?: number; // who said so
   no: Set<number>; // who gave up on it, by id
   steps?: Step[]; // this, then that. The first is the target itself
@@ -386,21 +231,7 @@ export interface Order extends Aim {
   goal?: P2; // to where
   at?: number; // which step of the job they are on
   put?: boolean; // and it is to put what they have there
-}
-
-/** How a guard is. */
-export type Alert = 'idle' | 'look' | 'hunt' | 'dizzy';
-
-/** What a guard has besides what everyone has. */
-export interface Mind {
-  state: Alert;
-  until: number;
-  goal: P2 | null; // what they are having a look at
-  foe: Entity | null;
-  alarm: number; // 0 calm, 1 certain
-  seenAt: number;
-  last: P2; // where the foe was last seen
-  heard: number;
+  id?: ActionId; // and this is how
 }
 
 export interface Entity {
@@ -409,30 +240,15 @@ export interface Entity {
   look: Look;
   color?: string;
   dead?: boolean;
-  body?: Body;
+  body: Body;
   walker?: Walker;
-  side?: string; // whose they are. Those of nobody's are after nobody, and nobody is after them
   item?: Item;
-  gear?: Gear;
-  source?: Source;
-  sail?: number; // square metres of cloth
-  gas?: number; // seconds of it, under pressure
-  jet?: boolean; // it is getting out
-  glued?: number; // litres of glue on it
-  van?: Van;
-  bed?: { slots: [number, number, number][]; items: (Entity | null)[]; hold: number }; // hold: the knock it takes to throw the load off
-  cart?: { hitches: P3[]; spin: number };
   grips?: Entity[]; // everybody who has hold of it
+  ties?: Tie[]; // what it is one with
   rope?: Rope;
-  pail?: { rim: number; height: number };
-  liquid?: Liquid;
-  wet?: Wet;
-  home?: P2; // where it belongs
-  stuff?: Stuff; // what it is made of, and how hot that is
-  at?: Vector3; // where it is, if it has no body
-  piece?: Box[]; // something that stands there and is on fire
-  trunk?: { h: number; t: number }; // a tree on its way down
-  mind?: Mind;
+  fire?: { on: boolean; heat: number; left: number }; // it burns, or would. left: seconds
+  axle?: boolean; // it turns on whatever it is tied to
+  seed?: string; // where it lay when the land was made, if it did. See scatter.ts
   agent?: Agent;
   telling?: Telling; // while they tell others what to do
   jobs?: Job[]; // what there is to do for those who go along with them
@@ -449,43 +265,28 @@ export interface Events {
   rose: { who: Entity };
   jumped: { who: Entity };
   landed: { who: Entity; hard: number };
-  lit: { who: Entity };
-  out: { who: Entity };
-  ash: { who: Entity };
-  switched: { who: Entity | null; item: Entity };
-  shocked: { who: Entity };
-  boom: { at: Vector3; hot: boolean };
   startled: { who: Entity; hard: number };
   pleased: { who: Entity };
   kicked: { who: Entity };
-  shaken: { x: number; y: number; z: number };
   acted: { who: Entity; id: ActionId; target: Entity; outcome: 'started' | 'done' | 'interrupted' };
   splashed: { who: Entity; hard: number };
   balked: { who: Entity }; // will not go into the water
-  spilled: { from: Entity; at: Vector3; amount: number; what: Fluid };
-  leaks: { item: Entity };
-  stolen: { item: Entity; by: Entity; from: Entity };
-  cross: { who: Entity; with: Entity };
-  hurt: { who: Entity; by: Entity | null; amount: number };
-  died: { who: Entity };
+  hurt: { who: Entity; amount: number };
   taken: { item: Entity; by: Entity };
-  broke: { item: Entity };
-  gave: { p: P3; look: Look }; // part of something that stood
+  tied: { at: Vector3 }; // two things are one now
+  parted: { at: Vector3 }; // and that was too much for the knot
   snapped: { rope: Entity };
+  lit: { who: Entity };
+  out: { who: Entity }; // of a fire
+  ash: { at: Vector3 }; // nothing is left of it
   hoisted: { item: Entity }; // enough hands on it: it is off the ground
   swung: { who: Entity };
-  alarmed: { who: Entity };
-  frightened: { who: Entity; by: Entity };
-  wants: { who: Entity; what: What }; // has set off after something of their own accord
   crash: { who: Entity; hard: number };
-  lost: { item: Entity };
-  judged: { goal: Goal };
-  won: { who: Entity; to: Entity }; // they would come along if asked
-  joined: { who: Entity; to: Entity };
   called: { who: Entity };
   sent: { who: Entity; by: Entity };
   baffled: { who: Entity };
   failed: { by: Entity; step: Step; why: string }; // something that was told could not be done
+  reached: { light: number }; // the load is at the light
 }
 
 /** Name and data together, so checking the name tells the compiler what the data is. */

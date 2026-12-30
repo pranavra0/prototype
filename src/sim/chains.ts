@@ -1,68 +1,48 @@
-// This, then that. An order can go on: go there, take that, put it here, get in, drive off. Every step is what they would do if
+// This, then that. An order can go on: go there, take that, put it here. Every step is what they would do if
 // that were all they were told, with whatever they have in their hands by then. Those sent do it together: one has it, the rest go
 // along or lend a hand. Closed to a ring each goes round by themselves until they are called, with another of the same. A step
 // that cannot be done is skipped. What comes of putting one thing to another is up to the two of them, as it is for you: see
 // useOn() in actions.ts.
-import { against } from './bonds';
-import { wired } from './power';
 import { canLift, inHands } from './hands';
 import { on } from './jobs';
 import { known, type Me, taken } from './planning';
 import { useOn } from './actions';
 import type { Aim, Entity, Job, Order, P2, Rest, Step } from './parts';
 import { RULES } from './rules';
-import { at, cargo, driver, flat, riders, type World } from './world';
-
-/** Part of something, and there is a way to put it on or off by hand. */
-export const operated = (w: World, t: Entity) =>
-  !t.item?.in && (t.source?.sense === 'hand' || (!!t.rope && !!t.gear)) && (!!t.rope?.b || wired(w, t));
+import { at, flat, type World } from './world';
 
 /** Whether it is something to take, rather than somewhere to put it. */
-export const takes = (w: World, t: Entity | null) =>
-  !!t?.item && !t.walker && !t.bed && !t.stuff?.burning && !operated(w, t);
+export const takes = (t: Entity | null) => !!t?.item && !t.rope?.b;
 
-/** What stays in their hands when they have used it. */
-export const kept = (t: Entity | null) => !!(t?.pail || t?.rope || t?.stuff?.burning);
+export const same = (a: Aim, b: Aim) => (a.target || b.target ? a.target === b.target : flat(a.point, b.point) < 1.5);
 
-export const same = (a: Aim, b: Aim) =>
-  a.piece || b.piece
-    ? a.piece === b.piece
-    : a.target || b.target
-      ? a.target === b.target
-      : flat(a.point, b.point) < 1.5;
-
-/** Whether it is to get into. Not while somebody has hold of it, or drives it somewhere: then it wants a hand. */
-export const boards = (v: Entity) =>
-  !!v.van && !v.grips?.length && riders(v).includes(null) && (!driver(v) || driver(v)!.agent?.order?.target === v);
-
-/** What they have and what they sit in once they have done all that. held: what they begin with. */
-export function after(w: World, steps: Step[], held: Entity | null = null) {
-  let ride: Entity | null = null;
-  for (const s of steps) {
-    const t = s.target;
-    if (s.kind) held = t;
-    else if (s.piece) held = null;
-    else if (s.put && !(kept(held) && (t || w.land.depth(s.point.x, s.point.z) > 0.3))) held = null;
-    if (t || s.piece) ride = !s.put && t && boards(t) ? t : null;
-  }
-  return { held, ride };
+/** What they have once they have done all that. held: what they begin with. */
+export function after(steps: Step[], held: Entity | null = null) {
+  let ends = held?.rope?.a ? 1 : 0; // a rope stays in their hands until both are tied
+  for (const { kind, target: t, id, put } of steps)
+    if (kind) {
+      held = t;
+      ends = t?.rope?.a ? 1 : 0;
+    } else if (id === 'untie') {
+      held = t!.rope ? t : (t!.ties?.[0]?.rope ?? null);
+      ends = t!.rope ? 1 : 0;
+    } else if (put && !(held?.rope && (id ? id === 'peg' : t) && ++ends < 2)) held = null;
+  return held;
 }
 
 /** What pointing at that means for someone with that in hand. */
 export function stepOf(w: World, aim: Aim, held: Entity | null = null, lay?: Rest | null): Step {
   const t = aim.target;
-  if (aim.piece) return { ...aim };
-  if (takes(w, t) && !(kept(held) && useOn(w, w.me, held!, t!)))
-    return { ...aim, kind: t!.item!.kind, out: t!.item!.in?.bed ? t!.item!.in : undefined };
-  return held && !(t && foe(w.me, t) && !canLift(w.me, held)) ? { ...aim, put: true, lay } : { ...aim };
+  if (held && !(t && takes(t) && !useOn(w, w.me, held, t))) return { ...aim, put: true, lay };
+  return takes(t) ? { ...aim, kind: t!.item!.kind } : { ...aim };
 }
 
 export type Link = 'more' | 'ring';
 /** What saying that next would make of it: one more step, or round again. */
-export function link(steps: Step[], aim: Aim): Link | null {
+export function link(steps: Step[], s: Step): Link | null {
   const last = steps.at(-1);
-  if (last && same(last, aim)) return null;
-  return steps.length > 1 && same(steps[0], aim) ? 'ring' : 'more';
+  if (last && same(last, s) && last.id === s.id) return null;
+  return !s.id && steps.length > 1 && same(steps[0], s) ? 'ring' : 'more';
 }
 
 /** The step after the one they are at. */
@@ -86,7 +66,7 @@ export function whither(o: Order | null): { point: P2; into: Entity | null; lay:
 }
 
 /** How near something heavy has to come to that. */
-export const reach = (into: Entity, t: Entity) => 1 + t.body!.half.x + (into.body?.half.x ?? 0);
+export const reach = (into: Entity, t: Entity) => 1 + t.body.half.x + (into.body?.half.x ?? 0);
 
 /** Another of the same, unless it is where they are putting them. The nearest to them, or for something heavy the one they all think of. */
 function another(w: World, me: Me, job: Job, s: Step): Entity | null {
@@ -94,17 +74,18 @@ function another(w: World, me: Me, job: Job, s: Step): Entity | null {
     ok = (e: Entity | null) =>
       !!e &&
       !e.dead &&
-      takes(w, e) &&
+      takes(e) &&
+      !e.ties?.length &&
       e.item!.kind === s.kind &&
-      (!e.item!.in || e.item!.in === me || e.item!.in === s.out) &&
+      (!e.item!.in || e.item!.in === me) &&
       !(canLift(me, e) && taken(w, e, me)) &&
       job.over !== e &&
       (e.item!.in || !there.some(q => flat(q.point, at(e)) < RULES.pile));
   if (ok(s.target)) return s.target;
   const from = (e: Entity) => flat(at(e), canLift(me, e) ? me.body.pos : s.point);
   return (
-    (s.out ? cargo(s.out) : known(me))
-      .filter((e): e is Entity => ok(e) && (!!s.out || flat(at(e!), s.point) < RULES.astray))
+    known(me)
+      .filter(e => ok(e) && flat(at(e), s.point) < RULES.astray)
       .sort((a, b) => from(a) - from(b))[0] ?? null
   );
 }
@@ -122,8 +103,8 @@ function begin(w: World, me: Me, o: Order, i: number): boolean {
   else if (s.put) {
     if (!held) return false;
     if (t?.walker && (t.walker.state !== 'up' || t.item?.in)) return false;
-  } else if (s.piece && !w.land.pieces(s.piece).length) return false;
-  Object.assign(o, { at: i, put: !!s.put, target: t, piece: s.piece, point: s.point, had: false, stuck: 0 });
+  }
+  Object.assign(o, { at: i, put: !!s.put, id: s.id, target: t, point: s.point, had: false, stuck: 0 });
   o.since = w.t;
   o.far = undefined;
   return true;
@@ -137,22 +118,21 @@ export const shared = (job: Job) =>
 function skip(w: World, job: Job, s: Step) {
   if (s.put && !s.target?.dead) return;
   const by = w.entities.get(job.by!);
-  if (by)
-    w.emit('failed', { by, step: s, why: s.target?.dead ? 'gone' : s.target?.item?.in?.walker ? 'taken' : 'no way' });
+  if (by) w.emit('failed', { by, step: s, why: s.target?.dead ? 'gone' : s.target?.item?.in ? 'taken' : 'no way' });
 }
 
 /** Who does that step, if it is not for all of them. Nobody: it cannot be done. */
 function lead(w: World, job: Job, s: Step, i: number): Entity | 'all' | null {
   const who = on(w, w.entities.get(job.by!)!, job).filter(e => e.walker!.state === 'up' && !job.no.has(e.id));
   if (s.put) {
-    const had = job.steps!.slice(0, i).findLast(q => q.kind)?.target;
+    const had = after(job.steps!.slice(0, i));
     return who.find(e => (had ? inHands(e) === had : inHands(e)?.item)) ?? null;
   }
   if (!s.kind) return who.length ? 'all' : null;
   const t = s.target,
     by = t?.item?.in;
   if (!t || t.dead) return null;
-  if (by && !by.bed) return who.find(e => e === by) ?? null;
+  if (by) return who.find(e => e === by) ?? null;
   const can = who.filter(e => canLift(e, t));
   if (!can.length) return who.length ? 'all' : null;
   // Whoever is on it stays on it
@@ -180,7 +160,7 @@ function together(w: World, me: Me, o: Order, job: Job): 'go' | 'wait' | 'over' 
     if (by && begin(w, me, o, job.at)) return 'go';
     // Dropped on the way, by someone who is down now: another takes over
     const s = job.steps![job.at - 1],
-      late = on(w, me.agent.boss!, job).some(e => e.agent!.order!.at === job.at && e.walker!.state === 'up');
+      late = on(w, me.agent.boss, job).some(e => e.agent!.order!.at === job.at && e.walker!.state === 'up');
     if (
       !by &&
       !back &&
@@ -211,8 +191,5 @@ export function onward(w: World, me: Me, o: Order): 'go' | 'wait' | 'over' {
     if (begin(w, me, o, k % n)) return 'go';
     if (!job.ring) skip(w, job, job.steps![k]);
   }
-  return job.ring && !job.steps!.some(s => s.out) ? 'wait' : 'over'; // nothing more comes out of the back of something
+  return job.ring ? 'wait' : 'over';
 }
-
-/** Someone to throw it at, and not to give it to. */
-export const foe = (who: Entity, t: Entity) => !!t.walker && against(who, t);

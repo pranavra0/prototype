@@ -6,6 +6,7 @@ import { angleDiff, clamp } from '../math';
 import { type Deck, decksKnown, decksNear, topAt, under } from './decks';
 import { start } from './actions';
 import { burden, might } from './hands';
+import { whole } from './lashing';
 import type { Entity, P2, Rest } from './parts';
 import { type Me, known } from './planning';
 import { CARRY, RULES } from './rules';
@@ -18,8 +19,11 @@ const bearers = (t: Entity) =>
   (t.grips ?? []).filter(e => e.walker!.grounded && e.walker!.state === 'up' && !e.item?.in);
 
 /** How much of its weight they can lift between them. From 1 on they carry it, and over that they have hands to spare. */
-export const borne = (t: Entity) =>
-  !t.item || t.walker || t.item.in ? 0 : bearers(t).reduce((n, e) => n + might(e), 0) / burden(t) + 1e-6;
+export function borne(t: Entity) {
+  const hands = bearers(t);
+  if (t.walker || t.item!.in || hands.length < 2) return 0; // one alone lifts it where they hold it, and the rest hangs down
+  return hands.reduce((n, e) => n + might(e), 0) / burden(t) + 1e-6;
+}
 
 const up = new WeakSet<Entity>();
 
@@ -35,18 +39,18 @@ export function aloft(t: Entity) {
  *  it lengthwise: where they cannot walk on, they pass it along. */
 export function raise(w: World, t: Entity, dt: number) {
   const hands = bearers(t),
-    b = t.body!,
+    b = t.body,
     n = hands.length,
     mid = new Vector3(),
-    top = Math.max(...hands.map(e => e.body!.pos.y));
-  for (const e of hands) mid.addScaledVector(e.body!.pos, 1 / n);
+    top = Math.max(...hands.map(e => e.body.pos.y));
+  for (const e of hands) mid.addScaledVector(e.body.pos, 1 / n);
   let xx: number = CARRY.level,
     zz: number = CARRY.level,
     xz = 0,
     xy = 0,
     zy = 0;
   for (const e of hands) {
-    const d = e.body!.pos.clone().sub(mid);
+    const d = e.body.pos.clone().sub(mid);
     xx += d.x * d.x;
     zz += d.z * d.z;
     xz += d.x * d.z;
@@ -58,7 +62,7 @@ export function raise(w: World, t: Entity, dt: number) {
     gz = (zy * xx - xy * xz) / det,
     high =
       (mid.y + top) / 2 +
-      (hands.reduce((k, e) => k + e.body!.half.y, 0) / n) * CARRY.clear +
+      (hands.reduce((k, e) => k + e.body.half.y, 0) / n) * CARRY.clear +
       gx * (b.pos.x - mid.x) +
       gz * (b.pos.z - mid.z) +
       b.half.y,
@@ -67,7 +71,11 @@ export function raise(w: World, t: Entity, dt: number) {
     q = b.rb.rotation(),
     up = new Vector3(0, 1, 0).applyQuaternion(new Quaternion(q.x, q.y, q.z, q.w));
   if (up.y < 0) up.negate();
-  const lift = clamp(RULES.gravity + (high - b.pos.y) * CARRY.stiff - v.y * CARRY.firm, 0, RULES.gravity * 2.2),
+  const lift = clamp(
+      RULES.gravity + (high - b.pos.y) * CARRY.stiff - v.y * CARRY.firm,
+      0,
+      RULES.gravity * clamp(borne(t), 1, 1.5),
+    ),
     turn = up.cross(new Vector3(-gx, 1, -gz).normalize()).multiplyScalar(CARRY.stiff);
   const way = ways.get(t),
     goal = way?.yaw,
@@ -75,6 +83,9 @@ export function raise(w: World, t: Entity, dt: number) {
   const { x, z } = way && way.next > w.t - 0.5 ? way.dir : { x: 0, z: 0 }, // someone has it in mind now
     pass = Math.max(0, CARRY.pass * (way?.far ?? 0) - v.x * x - v.z * z) * CARRY.firm * dt;
   b.rb.setLinvel({ x: v.x + x * pass, y: v.y + lift * dt, z: v.z + z * pass }, true);
+  for (const o of whole(t))
+    if (o !== t && !o.walker?.grounded)
+      o.body.rb.applyImpulse({ x: 0, y: RULES.gravity * o.body.mass * dt, z: 0 }, true); // its share of the hands
   b.rb.setAngvel(
     {
       x: spin.x + (turn.x - spin.x * CARRY.firm) * dt,
@@ -92,17 +103,17 @@ interface Pose extends P2 {
 }
 
 const yawOf = (t: Entity) => {
-  const x = new Vector3(1, 0, 0).applyQuaternion(t.body!.q);
+  const x = new Vector3(1, 0, 0).applyQuaternion(t.body.q);
   return Math.atan2(-x.z, x.x);
 };
 
-export const poseOf = (t: Entity): Pose => ({ x: t.body!.pos.x, z: t.body!.pos.z, yaw: yawOf(t) });
+export const poseOf = (t: Entity): Pose => ({ x: t.body.pos.x, z: t.body.pos.z, yaw: yawOf(t) });
 
 /** Places round it for this many, on ground they can stand on, each to whoever is nearest.
  *  now: how it is at the moment, if the pose is where it will be next. Everyone keeps the place they have by it, and goes along with
  *  that. By where the places will be, someone beside it could be at the next one already, and stand there for good. */
 export function places(w: World, t: Entity, pose: Pose, hands: Entity[], now = pose): Map<number, P2> {
-  const { half } = t.body!,
+  const { half } = t.body,
     decks = decksNear(w, pose, half.x + 3, t),
     out = new Map<number, P2>(),
     left = [...hands];
@@ -121,7 +132,7 @@ export function places(w: World, t: Entity, pose: Pose, hands: Entity[], now = p
   };
   for (const row of [0, 1]) {
     if (!left.length) break;
-    const r = Math.max(...left.map(e => e.body!.half.x)),
+    const r = Math.max(...left.map(e => e.body.half.x)),
       off = CARRY.arm + r + row * CARRY.apart,
       free: ReturnType<typeof turned>[] = [];
     const line = (long: number, put: (k: number) => (typeof free)[0]) => {
@@ -133,9 +144,9 @@ export function places(w: World, t: Entity, pose: Pose, hands: Entity[], now = p
       line(half.z * 0.95, b => turned(k * (half.x + off), b));
     }
     // The furthest from any place chooses first
-    const far = (e: Entity) => Math.min(...free.map(({ was }) => flat(was, e.body!.pos)));
+    const far = (e: Entity) => Math.min(...free.map(({ was }) => flat(was, e.body.pos)));
     for (const e of [...left].sort((a, b) => far(b) - far(a) || a.id - b.id)) {
-      const b = e.body!,
+      const b = e.body,
         feet = b.pos.y - b.half.y - e.walker!.lift,
         high = b.half.y * 2 + e.walker!.lift;
       let best = -1,
@@ -197,7 +208,7 @@ const wayOf = (t: Entity) => {
 
 /** The same way, but down the middle of whatever is narrow, so that there is room for them on both sides. */
 function roomy(w: World, t: Entity, path: P2[], from: P2, feet: number): P2[] {
-  const out = t.body!.half.z + CARRY.arm + 0.3;
+  const out = t.body.half.z + CARRY.arm + 0.3;
   return path.map((q, i) => {
     const a = path[i - 1] ?? from,
       b = path[i + 1] ?? q,
@@ -222,25 +233,25 @@ function roomy(w: World, t: Entity, path: P2[], from: P2, feet: number): P2[] {
 
 /** With room for all of it if there is any such way, or else squeezing through. */
 function overland(w: World, me: Me, t: Entity, to: P2, feet: number): P2[] {
-  const p = t.body!.pos,
-    decks = decksKnown(w, me, p, 60, t),
+  const p = t.body.pos,
+    decks = decksKnown(me, t),
     careful = { ...wade(me), bold: false },
     lying = known(me)
       .filter(
         e => e !== t && e.body && !e.dead && !e.item?.in && !e.walker && e.body.mass > 20 && flat(e.body.pos, to) > 3,
       )
-      .filter(e => e.body!.pos.y - e.body!.half.y < w.land.y(e.body!.pos.x, e.body!.pos.z) + 0.6) // else it may be the way over
-      .map(e => e.body!.pos);
-  const roomy = route(w.land, p, to, careful, decks, feet, t.body!.half.z + CARRY.arm + 1.2, lying);
+      .filter(e => e.body.pos.y - e.body.half.y < w.land.y(e.body.pos.x, e.body.pos.z) + 0.6) // else it may be the way over
+      .map(e => e.body.pos);
+  const roomy = route(w.land, p, to, careful, decks, feet, t.body.half.z + CARRY.arm + 1.2, lying);
   return roomy.length ? roomy : route(w.land, p, to, careful, decks, feet);
 }
 
 /** Which way it has to go now. With something heavy it pays to know the way before setting out. */
 function heading(w: World, me: Me, t: Entity, c: Way, to: P2): P2 {
-  const p = t.body!.pos;
+  const p = t.body.pos;
   if (w.t >= c.look || flat(c.to, to) > 1.5) {
     const had = flat(c.to, to) > 1.5 ? [] : c.path,
-      feet = Math.max(...bearers(t).map(e => e.body!.pos.y - e.body!.half.y - e.walker!.lift)); // whoever is up on it already
+      feet = Math.max(...bearers(t).map(e => e.body.pos.y - e.body.half.y - e.walker!.lift)); // whoever is up on it already
     c.to = { x: to.x, z: to.z };
     c.look = w.t + 4;
     if (flat(p, to) < 3) c.path = [];
@@ -261,7 +272,7 @@ function heading(w: World, me: Me, t: Entity, c: Way, to: P2): P2 {
 /** Everyone walks to where their place will be in a moment, and it comes along between them. True once it is there. */
 export function march(w: World, me: Me, t: Entity, to: P2, near: number, lay: Rest | null): boolean {
   const c = wayOf(t),
-    p = t.body!.pos,
+    p = t.body.pos,
     hands = bearers(t),
     boss = [me.agent.boss, w.me].find(e => !!e && hands.includes(e)) ?? null, // you lead, if you have hold of it
     led = !!boss,
@@ -351,7 +362,7 @@ export function march(w: World, me: Me, t: Entity, to: P2, near: number, lay: Re
 
 /** Whether it is where it was to lie, or as good as. slack: metres along it. */
 export function inPlace(t: Entity, lay: Rest, slack = 0.35) {
-  const p = t.body!.pos,
+  const p = t.body.pos,
     c = Math.cos(lay.yaw),
     s = -Math.sin(lay.yaw),
     [x, z] = [p.x - lay.x, p.z - lay.z];
@@ -369,7 +380,7 @@ const half = (a: number) => (a > Math.PI / 2 ? a - Math.PI : a < -Math.PI / 2 ? 
 
 /** Long things go lengthwise, so that they fit between other things. */
 const along = (yaw: number, x: number, z: number, t: Entity) =>
-  t.body!.half.x < t.body!.half.z * 1.3 || (!x && !z)
+  t.body.half.x < t.body.half.z * 1.3 || (!x && !z)
     ? yaw
     : yaw + clamp(half(angleDiff(yaw, Math.atan2(-z, x))), -0.4, 0.4);
 
@@ -383,7 +394,7 @@ export function setDown(w: World, t: Entity) {
 
 /** How something would come to rest there: with an end on either side, if there is a gap it reaches over, else as it is. */
 export function restAt(w: World, t: Entity, spots: P2[]): Rest {
-  const { half } = t.body!;
+  const { half } = t.body;
   if (half.x > half.z * 1.3)
     for (const p of spots) {
       const r = over(w, t, p);
@@ -399,7 +410,7 @@ const standing = (w: World, t: Entity, p: P2, decks: Deck[] = decksNear(w, p, 1,
 const CELL = 0.25;
 
 function over(w: World, t: Entity, p: P2): Rest | null {
-  const { half, pos } = t.body!,
+  const { half, pos } = t.body,
     R = CARRY.reach,
     n = Math.ceil((R + half.x + half.z) / CELL),
     decks = decksNear(w, p, R + half.x + half.z + 1, t),

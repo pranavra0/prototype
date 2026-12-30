@@ -17,7 +17,7 @@ export const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1400);
 export const hud = document.createElement('canvas').getContext('2d')!;
 
 scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, 70, 260);
+scene.fog = new THREE.Fog(SKY, 50, 142);
 const sun = new THREE.DirectionalLight('#ffffff', 1.6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -25,15 +25,6 @@ sun.shadow.normalBias = 0.04;
 Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 160 });
 const ambient = new THREE.HemisphereLight('#ffffff', '#b9bec4', 2);
 scene.add(sun, sun.target, ambient, camera);
-const DAY = new THREE.Color(SKY),
-  NIGHT = new THREE.Color('#14171c');
-/** 1 is day, 0 is night. */
-export function daylight(k: number) {
-  sun.intensity = 1.6 * k;
-  ambient.intensity = 0.22 + 1.78 * k;
-  (scene.background as THREE.Color).lerpColors(NIGHT, DAY, k);
-  scene.fog!.color.copy(scene.background as THREE.Color);
-}
 /** Height of the ground the player is on, so shadows are cast around it. */
 export const focus = { y: 0 };
 
@@ -41,8 +32,6 @@ export const focus = { y: 0 };
 const keys: Record<string, boolean> = {},
   presses: Record<string, number> = {},
   look = { dx: 0, dy: 0 };
-/** Where the pointer is while it is free. */
-export const mouse = { x: 0, y: 0 };
 let clock = 0;
 export const held = (...codes: string[]) => codes.some(k => keys[k]);
 /** True once per press, for a press up to `window` seconds ago. */
@@ -80,12 +69,7 @@ addEventListener('keydown', e => {
   if (!e.repeat) down(e.code);
 });
 addEventListener('keyup', e => up(e.code));
-const point = (e: MouseEvent) => {
-  mouse.x = e.clientX;
-  mouse.y = e.clientY;
-};
 addEventListener('mousemove', e => {
-  point(e);
   if (captured() || held('KeyQ', 'Mouse1')) {
     look.dx += e.movementX;
     look.dy += e.movementY;
@@ -100,7 +84,6 @@ export const capture = () => {
   }
 };
 addEventListener('mousedown', e => {
-  point(e);
   if (captured() || e.target === hud.canvas) down(button(e));
 });
 addEventListener('mouseup', e => up(button(e)));
@@ -180,8 +163,6 @@ export interface Game {
   init(): void;
   /** One fixed step, 120 a second. The physics step follows straight after. */
   update(dt: number): void;
-  /** How fast time goes: 0 it stands still. */
-  pace(): number;
   draw(dt: number): void;
   hud(): void;
 }
@@ -217,8 +198,7 @@ export async function start(game: Game) {
     const dt = Math.max(0, Math.min((now - last) / 1000, 0.1));
     last = now;
     if (manual) return;
-    for (left += dt * game.pace(); left >= STEP; left -= STEP) step();
-    if (!game.pace()) clock += dt; // keys still count
+    for (left += dt; left >= STEP; left -= STEP) step();
     draw(dt);
   });
   // For the console and for tests: game.step(120) stops real time and moves one second on.

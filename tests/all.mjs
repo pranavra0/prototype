@@ -19,10 +19,11 @@ const part = (name, ...more) => run([name, ...more].join(' '), 'tests/world.mjs'
 await Promise.all([
   run('types', 'node_modules/typescript/bin/tsc', '--noEmit'),
   run('format', 'node_modules/prettier/bin/prettier.cjs', '--check', '.'),
-  part('goals'),
-  ...['random', 'spill', 'siege'].map(scene => part('same', scene, 1)),
-  part('scenes', 1, 6),
-  part('scenes', 7, 18),
+  part('same', 1),
+  part('same', 2),
+  part('far'),
+  part('afloat'),
+  part('sled'),
 ]);
 await part('cost');
 console.log(`${failed ? `${failed} failed` : 'all passed'} in ${Math.round((Date.now() - started) / 1000)} s`);

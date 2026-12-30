@@ -1,8 +1,6 @@
 // Plays what the simulation says made a noise. Harder is louder and heavier is deeper. It reads and never changes.
 import { camera, THREE } from './engine';
 import { clamp } from './math';
-import { airAt } from './sim/air';
-import { crackle } from './sim/heat';
 import type { ActionId, Events, Ground, Material, P2 } from './sim/parts';
 import { at, flat, type World } from './sim/world';
 
@@ -26,10 +24,11 @@ const BUTTONS = {
   call: { file: 'call', rate: 1, loud: 0.35 },
   send: { file: 'send', rate: 1.1, loud: 0.35 },
   everyone: { file: 'send', rate: 0.88, loud: 0.45 },
+  tied: { file: 'use', rate: 0.75, loud: 0.5 },
   nothing: { file: 'grab', rate: 0.6, loud: 0.12 }, // there was nothing to do
 };
-const TAKES: ActionId[] = ['pickup', 'grab', 'enter'],
-  PUTS: ActionId[] = ['putdown', 'release', 'load', 'give'];
+const TAKES: ActionId[] = ['pickup', 'grab'],
+  PUTS: ActionId[] = ['putdown', 'release', 'give'];
 
 const FULL = 12, // metres a noise carries that is played as loud as it was recorded
   AGAIN = 0.09, // seconds before the same thing is heard again, unless it hits harder
@@ -37,13 +36,8 @@ const FULL = 12, // metres a noise carries that is played as loud as it was reco
 
 const FILES = import.meta.glob<string>('./sounds/*.ogg', { eager: true, query: '?url', import: 'default' });
 
-/** How loud something is from there. It fades just as it does for a guard, see hears() in senses.ts. */
+/** How loud something is from there. */
 const loudness = (r: number, d: number) => (d >= r ? 0 : (1 - d / r) * Math.min(1.6, (r / FULL) ** 0.8));
-
-interface Loop {
-  gain: GainNode;
-  pan: StereoPannerNode;
-}
 
 export class Sounds {
   private ctx = new AudioContext();
@@ -53,8 +47,7 @@ export class Sounds {
   private lately = new Map<string, { t: number; r: number }>();
   private playing = 0;
   private right = new THREE.Vector3();
-  private fire: Loop | null = null;
-  private wind: Loop | null = null;
+  private fire: GainNode | null = null;
   private w!: World;
   constructor() {
     this.out.connect(this.ctx.destination);
@@ -68,6 +61,8 @@ export class Sounds {
     this.w = w;
     w.listeners.push((name, d) => {
       if (name === 'sound') this.hear(d);
+      if (name === 'tied') this.button('tied');
+      if (name === 'reached') this.button('everyone');
       if (name === 'called' && d.who === w.me) this.button('call');
       if (name === 'acted' && d.who === w.me && d.outcome === 'started')
         this.button(TAKES.includes(d.id) ? 'take' : PUTS.includes(d.id) ? 'put' : 'use');
@@ -81,19 +76,18 @@ export class Sounds {
         this.takes.set(name, [...(this.takes.get(name) ?? []), b]);
       }),
     );
+    this.loop('wind').gain.value = 0.1;
     this.fire = this.loop('fire');
-    this.wind = this.loop('wind');
   }
-  private loop(name: string): Loop {
+  private loop(name: string) {
     const source = this.ctx.createBufferSource(),
-      gain = this.ctx.createGain(),
-      pan = this.ctx.createStereoPanner();
+      gain = this.ctx.createGain();
     source.buffer = this.takes.get(name)![0];
     source.loop = true;
     gain.gain.value = 0;
-    source.connect(gain).connect(pan).connect(this.out);
+    source.connect(gain).connect(this.out);
     source.start();
-    return { gain, pan };
+    return gain;
   }
   /** Any of them but the last one. */
   private take(name: string) {
@@ -147,23 +141,10 @@ export class Sounds {
     source.onended = () => this.playing--;
     source.start();
   }
-  /** What goes on all the time: every fire in reach, and the wind, or whatever else moves the air where you are. Once a frame. */
+  /** Which way you listen, and the fires in reach. Once a frame. */
   draw() {
     this.right.setFromMatrixColumn(camera.matrixWorld, 0);
-    if (!this.fire || !this.wind) return;
-    const { w, ctx } = this,
-      me = at(w.me);
-    let all = 0,
-      side = 0;
-    for (const e of w.burning()) {
-      const loud = loudness(crackle(e.stuff) * (w.sky.dark ? 1.35 : 1), flat(at(e), me));
-      if (!loud) continue;
-      all += loud;
-      side += loud * this.side(at(e));
-    }
-    this.fire.gain.gain.setTargetAtTime(Math.min(1.2, all), ctx.currentTime, 0.15);
-    this.fire.pan.pan.setTargetAtTime(all ? side / all : 0, ctx.currentTime, 0.15);
-    const air = 0.04 + 0.5 * clamp(airAt(w, me).length() / 16, 0, 1);
-    this.wind.gain.gain.setTargetAtTime(air, ctx.currentTime, 0.4);
+    const all = this.w.with('fire').reduce((n, e) => n + (e.fire.on ? loudness(9, flat(at(e), at(this.w.me))) : 0), 0);
+    this.fire?.gain.setTargetAtTime(Math.min(1, all), this.ctx.currentTime, 0.15);
   }
 }

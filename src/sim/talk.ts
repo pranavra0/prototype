@@ -1,11 +1,10 @@
 // Telling them what to do, one by one or with a plan. A plan is for as many as you say. Pointing at someone picks that one, and
 // what they are at goes on from there. Whoever was at it with them carries on, unless you count them in.
 // Those who listen stop and look at you, and nobody begins before you are done. Whoever listens goes.
-import { useOn } from './actions';
-import { crew } from './bonds';
+import { otherUse, useOn } from './actions';
 import { after, link, type Link, same, stepOf, takes } from './chains';
 import { canLift, inHands } from './hands';
-import { on, tied } from './jobs';
+import { crew, on, tied } from './jobs';
 import { restFor, send } from './orders';
 import type { Aim, Entity, Job, P2, Step } from './parts';
 import { RULES } from './rules';
@@ -25,14 +24,14 @@ export const told = (e: Entity): Job | null => {
   return job?.why === 'sent' ? job : null;
 };
 
-/** Everyone at that, and then everyone who has nothing to do, near enough to hear it. Whoever was picked comes first, wherever
- *  they sit, then the nearest. */
+/** Everyone at that, and then everyone who has nothing to do, near enough to hear it. Whoever was picked comes first, then
+ *  the nearest. */
 export function group(w: World, boss: Entity, job: Job | null): Entity[] {
   const { named } = boss.walker!,
     far = (e: Entity) => flat(at(e), at(boss)) - (e.id === named ? 2e3 : 0) - (job && told(e) === job ? 1e3 : 0),
     free = (e: Entity) => {
       const why = tied(boss, e);
-      return !why || ((why === 'riding' || why === 'busy') && (told(e) ? told(e) === job : e.id === named));
+      return !why || (why === 'busy' && told(e) === job);
     };
   return crew(w, boss)
     .filter(free)
@@ -47,7 +46,9 @@ export const hush = (boss: Entity) => void (boss.telling = undefined);
 /** Whoever listens now, and would go. Order: the same for as long as you talk. */
 export function listeners(w: World, boss: Entity): Entity[] {
   const t = boss.telling;
-  return t ? group(w, boss, t.group).slice(0, t.few) : [];
+  if (!t) return [];
+  const all = group(w, boss, t.group).filter(e => !t.steps.some(s => s.target === e)); // but for whom it is done to
+  return all.slice(0, t.few);
 }
 
 /** One more of them, or one fewer. Fewer than one is everybody. */
@@ -62,7 +63,7 @@ export function count(w: World, boss: Entity, by: number) {
 export function attend(w: World, boss: Entity) {
   for (const e of listeners(w, boss)) {
     const A = e.agent!;
-    if (e.walker!.acting || /^(flee|fight)/.test(A.task?.key ?? '')) continue;
+    if (e.walker!.acting || A.task?.key === 'flee') continue;
     A.freeze = Math.max(A.freeze, w.t + 0.1);
     e.walker!.gaze = at(boss).clone();
     e.walker!.gazeUntil = w.t + 0.1;
@@ -72,32 +73,53 @@ export function attend(w: World, boss: Entity) {
 /** What whoever listens has in hand to begin with. */
 const begins = (w: World, boss: Entity) => {
   const [e] = boss.telling?.group ? [] : listeners(w, boss);
-  return e ? holds(w, e) : null;
+  return e ? holds(e) : null;
 };
-const holds = (w: World, e: Entity) => {
+const holds = (e: Entity) => {
   const t = inHands(e);
-  return takes(w, t) ? t : null;
+  return takes(t) ? t : null;
 };
 
-/** What they will have and sit in by the time they get to that step, or to the next one you say. */
-export const by = (w: World, boss: Entity, i = Infinity) => after(w, boss.telling!.steps.slice(0, i), begins(w, boss));
+/** What they will have by the time they get to that step, or to the next one you say. */
+export const by = (w: World, boss: Entity, i = Infinity) => after(boss.telling!.steps.slice(0, i), begins(w, boss));
 
-/** What saying that would do. 'who': talk to that one instead. */
-export function means(w: World, boss: Entity, aim: Aim): Link | 'who' | null {
-  const t = boss.telling!,
-    e = aim.target;
-  if (e?.agent?.boss === boss) {
-    const { held } = by(w, boss);
-    if (!t.new) return e.id === boss.walker!.named || flat(at(e), at(boss)) >= RULES.heard ? null : 'who';
-    if (!held || !useOn(w, boss, held, e)) return null;
+/** The step that would be, for whoever listens. hold: the other thing there is to do there. Null: nothing. */
+export function says(w: World, boss: Entity, aim: Aim, hold = false): Step | null {
+  const held = by(w, boss),
+    { target: t } = aim,
+    can = (o: Entity) => listeners(w, boss).some(e => e !== o && canLift(e, o));
+  if (hold) {
+    const id = otherUse(held, t);
+    return !id || (id === 'throw' && !can(held!)) ? null : { ...aim, id, put: !!held };
   }
-  return t.ring || !listeners(w, boss).length ? null : link(t.steps, aim);
+  if (t?.walker && !(held ? useOn(w, boss, held, t) : can(t))) return null;
+  return stepOf(w, aim, held);
+}
+
+/** What saying that would do. 'who': talk to that one instead. Once you picked someone, the others are there to be taken. */
+export function means(w: World, boss: Entity, aim: Aim, hold = false): Link | 'who' | null {
+  const t = boss.telling!,
+    e = aim.target,
+    { named } = boss.walker!,
+    s = says(w, boss, aim, hold);
+  if (e?.agent?.boss === boss && !t.new && !(s && listeners(w, boss)[0]?.id === named))
+    return hold || e.id === named || flat(at(e), at(boss)) >= RULES.heard ? null : 'who';
+  return !s || t.ring || !listeners(w, boss).length ? null : link(t.steps, s);
+}
+
+/** Whether pointing at that one of yours would mean anything. A single order can only be for whoever you called. */
+export function matters(w: World, boss: Entity, e: Entity) {
+  const aim = { target: e, point: at(e) };
+  if (boss.telling) return !!(means(w, boss, aim) || means(w, boss, aim, true));
+  const one = crew(w, boss).find(o => o.id === boss.walker!.named),
+    held = one && inHands(one);
+  return !!one && one !== e && (held ? !!useOn(w, one, held, e) : canLift(one, e));
 }
 
 /** This, or there. Gives back whether it meant anything. */
-export function mention(w: World, boss: Entity, aim: Aim): ReturnType<typeof means> {
+export function mention(w: World, boss: Entity, aim: Aim, hold = false): ReturnType<typeof means> {
   const t = boss.telling!,
-    how = means(w, boss, aim);
+    how = means(w, boss, aim, hold);
   if (how === 'who') {
     const job = told(aim.target!);
     boss.walker!.named = aim.target!.id;
@@ -108,9 +130,10 @@ export function mention(w: World, boss: Entity, aim: Aim): ReturnType<typeof mea
       ring: !!job?.ring,
     });
   } else if (how) {
-    const { held } = by(w, boss);
+    const held = by(w, boss),
+      s = says(w, boss, aim, hold)!;
     if (how === 'ring') t.ring = true;
-    else t.steps.push(stepOf(w, aim, held, held && !canLift(boss, held) ? restFor(w, held, aim) : null));
+    else t.steps.push(!hold && held && !canLift(boss, held) ? { ...s, lay: restFor(w, held, aim) } : s);
     t.new = true;
   }
   return how;
@@ -143,10 +166,10 @@ export function tell(w: World, boss: Entity, who: Entity[], steps: Step[], ring 
     for (const e of who) if (told(e) !== was) send(w, boss, e, was, was);
     return who;
   }
-  const { target, piece, point }: Partial<Step> = steps[0] ?? {},
+  const { target, point }: Partial<Step> = steps[0] ?? {},
     job: Job = {
-      ...{ why: 'sent', what: 'sent', by: boss.id, since: w.t, no: new Set<number>(), steps, ring },
-      ...{ target: target ?? null, piece: piece ?? null, point: point ?? (at(boss) as P2) },
+      ...{ why: 'sent', by: boss.id, since: w.t, no: new Set<number>(), steps, ring },
+      ...{ target: target ?? null, point: point ?? (at(boss) as P2) },
     },
     kept = (i: number | undefined) => i !== undefined && !!steps[i] && steps[i] === was?.steps?.[i];
   if (!ring && !was?.ring) job.at = was?.at;
@@ -173,7 +196,7 @@ export function next(w: World, boss: Entity, aim: Aim): { who: Entity | null; wi
   const now = (j: Job) => (j.ring ? null : j.steps![j.at ?? 0]),
     job = plans(w, boss).find(j => now(j) && !now(j)!.put && same(now(j)!, aim)) ?? null,
     t = aim.target;
-  if (job && takes(w, t) && on(w, boss, job).some(e => canLift(e, t!))) return { who: null, with: job };
+  if (job && takes(t) && on(w, boss, job).some(e => canLift(e, t!))) return { who: null, with: job };
   return { who: group(w, boss, null).find(e => e !== t) ?? null, with: job };
 }
 
@@ -185,7 +208,7 @@ export const plans = (w: World, boss: Entity) =>
 export function point(w: World, boss: Entity, aim: Aim): Entity[] {
   const { who, with: job } = next(w, boss, aim);
   if (!who) return [];
-  if (!job) return tell(w, boss, [who], [stepOf(w, aim, holds(w, who))]);
+  if (!job) return tell(w, boss, [who], [stepOf(w, aim, holds(who))]);
   send(w, boss, who, aim, job);
   return [who];
 }

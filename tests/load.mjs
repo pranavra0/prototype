@@ -17,10 +17,10 @@ export async function open() {
     Object.assign(all, await vite.ssrLoadModule(`/src/sim/${f}`));
   const R = (await import('@dimforge/rapier3d-compat')).default;
   await R.init();
-  const world = (seed, scene) => {
+  const world = seed => {
     const p = new R.World({ x: 0, y: -22, z: 0 });
     p.timestep = 1 / 120;
-    const w = all.scene(scene, p, R, seed);
+    const w = all.setOut(p, R, seed);
     return {
       w,
       me: w.me,

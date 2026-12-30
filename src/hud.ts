@@ -3,7 +3,7 @@ import { INK } from './blocks';
 import { camera, hud, THREE } from './engine';
 import { clamp } from './math';
 import { colorOf } from './puppet';
-import type { Entity, Look, P3, What } from './sim/parts';
+import type { Entity, Look, P3 } from './sim/parts';
 import { RULES } from './sim/rules';
 
 const PAPER = '#ffffff',
@@ -93,28 +93,25 @@ export function corners({ x, y, w, h }: Frame, lit = false) {
   }
 }
 
-/** The outline of something that will lie there. */
-export function lying({ x, y, z, yaw }: { x: number; y: number; z: number; yaw: number }, half: P3, lit = false) {
-  const c = Math.cos(yaw),
-    s = Math.sin(yaw),
-    points = [];
-  for (const [a, b] of [
-    [-1, -1],
-    [1, -1],
-    [1, 1],
-    [-1, 1],
-  ]) {
-    const u = a * half.x,
-      v = b * half.z,
-      q = project({ x: x + u * c + v * s, y: y + half.y * 2, z: z - u * s + v * c });
-    if (!q) return;
-    points.push(q);
-  }
+/** The edges of something as it would be there. */
+export function ghost(at: P3, q: THREE.Quaternion, half: P3, lit = false) {
+  const p = Array.from({ length: 8 }, (_, i) =>
+    project(
+      new THREE.Vector3(i & 1 ? half.x : -half.x, i & 2 ? half.y : -half.y, i & 4 ? half.z : -half.z)
+        .applyQuaternion(q)
+        .add(at as THREE.Vector3),
+    ),
+  );
   hud.beginPath();
-  for (const q of points) hud.lineTo(q.x, q.y);
-  hud.closePath();
+  for (let i = 0; i < 8; i++)
+    for (const bit of [1, 2, 4]) {
+      const [a, b] = [p[i], p[i | bit]];
+      if (i & bit || !a || !b) continue;
+      hud.moveTo(a.x, a.y);
+      hud.lineTo(b.x, b.y);
+    }
   hud.lineWidth = 2;
-  hud.strokeStyle = lit ? LIT : 'rgba(255,255,255,.7)';
+  hud.strokeStyle = lit ? LIT : 'rgba(255,255,255,.85)';
   hud.stroke();
 }
 
@@ -277,7 +274,7 @@ export function cube(e: Entity, x: number, y: number, size: number, was?: number
   const s = e.walker!,
     k = clamp(s.strength / s.whole, 0, 1),
     weak = k < RULES.weak,
-    shut = s.out > 0;
+    shut = s.state === 'down';
   rect(x - 3, y - 3, size + 6, size + 6, INK);
   rect(x - 2, y - 2, size + 4, size + 4, PAPER);
   rect(x, y, size, size, EMPTY);
@@ -293,36 +290,15 @@ export function cube(e: Entity, x: number, y: number, size: number, was?: number
 
 /** Colour, width and height of each thing, made very small. */
 const SMALL: Partial<Record<Look, [string, number, number]>> = {
-  timber: ['#a37d54', 18, 5],
-  stone: ['#949ba3', 18, 6],
-  iron: ['#66757f', 18, 4],
-  trunk: ['#8a6a48', 20, 6],
-  drum: ['#56636e', 9, 13],
-  bottle: ['#d9534a', 14, 6],
-  tarp: ['#4a86b8', 18, 4],
-  lifter: ['#e8e6df', 14, 6],
-  fan: ['#7d8a99', 12, 12],
-  pad: ['#ffc933', 15, 4],
-  horn: ['#b07cd8', 10, 10],
-  burner: ['#ff6a2a', 11, 7],
-  battery: ['#3d6b52', 13, 9],
-  switch: ['#ffffff', 11, 4],
-  hoist: ['#77838f', 16, 6],
-  winch: ['#5f7f78', 13, 8],
+  load: ['#ff8a2a', 18, 9],
+  log: ['#9a7650', 20, 5],
+  drum: ['#3f8fb0', 9, 13],
   wheel: ['#5b6670', 12, 12],
-  crate: ['#c79a62', 11, 11],
-  food: ['#e3bd37', 11, 8],
-  bucket: ['#9aa7b0', 10, 10],
   rope: ['#d0b277', 11, 7],
-  cord: ['#e0563f', 11, 7],
-  wire: ['#3d4650', 11, 7],
-  cart: ['#c3c8cd', 18, 6],
-  van: ['#e8e6df', 18, 9],
-  hauler: ['#8fa3b5', 20, 8],
-  wet: ['#5fa9d8', 14, 4],
+  brazier: ['#ff6a2a', 10, 10],
 };
 /** What somebody is at. x: its middle, y: its foot. Null is only a place. */
-export function icon(what: What | null, x: number, y: number) {
+export function icon(what: Entity | null, x: number, y: number) {
   const box = (dx: number, dy: number, w: number, h: number, color: string) =>
     rect(x + dx - w / 2, y - dy - h, w, h, color);
   const solid = (w: number, h: number, color: string) => {
@@ -330,18 +306,9 @@ export function icon(what: What | null, x: number, y: number) {
     box(0, -1, w + 2, h + 2, PAPER);
     box(0, 0, w, h, color);
   };
-  if (what === null) {
-    solid(10, 3, PAPER);
-  } else if (what === 'fire' || (typeof what !== 'string' && what.look === 'blaze')) {
-    solid(11, 9, '#ff7a2a');
-    box(0, 0, 5, 6, '#ffe08a');
-  } else if (typeof what !== 'string' && what.walker) solid(10, 10, colorOf(what));
-  else {
-    const [color, w, h] = SMALL[
-      what === 'piece' ? 'timber' : what === 'noise' ? 'horn' : what === 'wet' ? what : what.look
-    ] ?? [PAPER, 10, 10];
-    solid(w, h, color);
-  }
+  if (!what) solid(10, 3, PAPER);
+  else if (what.walker) solid(10, 10, colorOf(what));
+  else solid(...(([color, w, h]) => [w, h, color] as const)(SMALL[what.look]!));
 }
 
 export interface Row {
@@ -350,7 +317,6 @@ export interface Row {
   down?: boolean;
   ring?: number | null; // see key()
   who?: Entity[]; // whoever it is about
-  empty?: number; // and how many more it would take
   no?: boolean; // it cannot be done, and the word is why
   also?: Row; // on the same line
 }
@@ -367,7 +333,7 @@ function clear(f: Frame) {
 /** Rows of keys over something, moved up where there are some already. */
 export function rows(p: { x: number; y: number }, list: Row[]) {
   const width = (r: Row): number => {
-    const faces = Math.min(MOST, r.who?.length ?? 0) + (r.empty ?? 0);
+    const faces = Math.min(MOST, r.who?.length ?? 0);
     font(14);
     return (
       keyWide(r.key) +
@@ -396,14 +362,6 @@ export function rows(p: { x: number; y: number }, list: Row[]) {
       word(`+${r.who.length - MOST}`, at, top + 16, 'left', 13);
       at += 26;
     }
-    for (let k = 0; k < (r.empty ?? 0); k++) {
-      hud.setLineDash([3, 3]);
-      hud.lineWidth = 2;
-      hud.strokeStyle = PAPER;
-      hud.strokeRect(at, top + 3, FACE, FACE);
-      hud.setLineDash([]);
-      at += FACE + 7;
-    }
     if (r.word) word(r.word, at, top + 16);
     hud.globalAlpha = 1;
     if (r.also) line(r.also, x + width(r) - width(r.also), top);
@@ -418,64 +376,6 @@ export function pip(p: { x: number; y: number }, k: number, lit = false) {
   rect(p.x - s / 2 - 2, p.y - s / 2 - 2, s + 4, s + 4, INK);
   rect(p.x - s / 2, p.y - s / 2, s, s, lit ? LIT : PAPER);
   hud.globalAlpha = 1;
-}
-
-/** Upright and narrow, for what a vehicle has left. */
-export function gauge(x: number, y: number, h: number, k: number, color: string) {
-  rect(x - 3, y - 3, 13, h + 6, INK);
-  rect(x - 2, y - 2, 11, h + 4, PAPER);
-  rect(x, y, 7, h, EMPTY);
-  rect(x, y + h * (1 - clamp(k, 0, 1)), 7, h * clamp(k, 0, 1), color);
-}
-
-/** Points out something that may be out of sight: over it, or at the edge of the picture on that side. */
-export function towards(p: P3, text: string, color = '#ffd23f') {
-  const v = new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(camera.matrixWorldInverse),
-    s = v.z < 0 ? project(p) : null,
-    edge = 60;
-  let x = s?.x ?? 0,
-    y = s?.y ?? 0,
-    turn: number | null = null;
-  if (!s || x < edge || x > innerWidth - edge || y < edge || y > innerHeight - 90) {
-    turn = Math.atan2(v.z > 0 ? Math.max(0.2 * v.length(), -v.y) : -v.y, v.x);
-    const k = Math.min(
-      (innerWidth / 2 - edge) / Math.max(1e-3, Math.abs(Math.cos(turn))),
-      (innerHeight / 2 - 90) / Math.max(1e-3, Math.abs(Math.sin(turn))),
-    );
-    x = innerWidth / 2 + Math.cos(turn) * k;
-    y = innerHeight / 2 + Math.sin(turn) * k;
-    hud.save();
-    hud.translate(x, y);
-    hud.rotate(turn);
-    hud.beginPath();
-    hud.moveTo(38, 0);
-    hud.lineTo(27, -8);
-    hud.lineTo(27, 8);
-    hud.closePath();
-    hud.lineWidth = 4;
-    hud.strokeStyle = INK;
-    hud.stroke();
-    hud.fillStyle = PAPER;
-    hud.fill();
-    hud.restore();
-  }
-  for (const [r, c] of [
-    [11, INK],
-    [8.5, PAPER],
-    [6, color],
-  ] as const) {
-    hud.beginPath();
-    for (const [a, b] of [
-      [0, -r],
-      [r, 0],
-      [0, r],
-      [-r, 0],
-    ])
-      hud.lineTo(x + a, y + b);
-    hud.fillStyle = c;
-    hud.fill();
-  }
-  word(text, x, y + 26, 'center', 12);
 }
 
 /** What is over it belongs together. */

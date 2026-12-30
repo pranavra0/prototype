@@ -3,14 +3,15 @@
 import { shove } from './harm';
 import { rnd } from '../math';
 import type { ActionId, Entity, P2, Wish, With } from './parts';
-import { type World, at, flat, footing, speed, local, loadOf, driver, seat } from './world';
+import { type World, at, flat, footing, speed, local, loadOf, driver, riders, seat } from './world';
 import { byRope } from './climbing';
 import { hub, hubNear } from './hubs';
 import { drop, leave, footloose, inHands, nearestHitch, wriggle } from './hands';
 import { RULES } from './rules';
 import { trusts, warmTo } from './bonds';
 import { grudge } from './grudges';
-import { whither } from './chains';
+import { on } from './jobs';
+import { more, onward, reach, shared, whither } from './chains';
 import { campFor, send } from './orders';
 import { go, mindEdge } from './steering';
 import { march, setDown } from './carrying';
@@ -152,15 +153,31 @@ function aboard(w: World, me: Me, v: Entity) {
   const A = me.agent,
     { boss, order: o } = A,
     drives = driver(v) === me,
-    there = o?.target ? at(o.target) : o?.point;
+    job = o?.job;
+  if (o && job?.steps && w.t > A.next) {
+    // Told to get in and then more: off they go once everyone who is coming is in
+    A.next = w.t + 0.3;
+    const all = () =>
+      !riders(v).includes(null) ||
+      w.t - o.since > RULES.board ||
+      on(w, boss!, job).every(e => seat(e) === v || e.walker!.state !== 'up');
+    if (o.at === undefined || (shared(job) && o.at !== job.at) || (o.target === v && more(o) && all())) {
+      o.at = shared(job) && o.at !== job.at ? undefined : o.at;
+      if (onward(w, me, o) === 'over') A.order = null;
+    }
+  }
+  const there = o?.target ? at(o.target) : o?.point;
   if (v.stuff!.burning || !boss || (o?.tree && flat(o.point, at(v)) < 9)) {
     leave(w, me);
     return;
   }
   if (o && there && o.target !== v) {
     // somewhere to go. If there is something to do there, they get out and do it
-    const near = o.target ? 4 + Math.max(o.target.body?.half.x ?? 0, o.target.body?.half.z ?? 0) : 2.5;
-    if (!drives || (driveTo(w, me, there, near) && o.target && speed(v) < 1.5)) leave(w, me);
+    const near = o.target ? 4 + Math.max(o.target.body?.half.x ?? 0, o.target.body?.half.z ?? 0) : 2.5,
+      along = !!o.job && driver(v)?.agent?.order?.job === o.job; // whoever drives was told the same
+    if (drives ? !driveTo(w, me, there, near) : along && (!o.target || flat(at(v), there) > near + 2)) return;
+    if (!drives || (o.target && speed(v) < 1.5)) leave(w, me);
+    else if (!o.target && more(o) && onward(w, me, o) !== 'go') A.order = null;
     return;
   }
   if (o || seat(boss) === v) {
@@ -262,21 +279,7 @@ function bring(w: World, me: Me, t: Entity, to: P2) {
     fire = !said && w.camps.some(c => flat(c.p, to) < 0.1),
     size = t.body!.half.x;
   if (me.walker.towing !== t) return void (me.agent.next = 0);
-  if (
-    !march(
-      w,
-      me,
-      t,
-      to,
-      said?.into
-        ? said.into.maker || (said.into.van && t.kilos)
-          ? 0.9
-          : 1 + size + (said.into.body?.half.x ?? 0)
-        : 3.5 + size,
-      said?.lay ?? null,
-    )
-  )
-    return;
+  if (!march(w, me, t, to, said?.into ? reach(said.into, t) : 3.5 + size, said?.lay ?? null)) return;
   if (!said && !fire) return; // they stay by you with it
   if (job) job.over = t;
   setDown(w, t);

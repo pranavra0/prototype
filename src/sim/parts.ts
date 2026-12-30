@@ -315,9 +315,11 @@ export interface Aim {
   level?: P2; // where the line of sight is as high as their feet, if it goes on down from there
 }
 
-/** One thing to take, or where to put what they have. See chains.ts. */
+/** One thing to do: take that, put what they have there, or whatever else there is to do with it. See chains.ts. */
 export interface Step extends Aim {
   kind?: ItemKind; // to take: another of these does as well
+  out?: Entity; // and what it is taken out of
+  put?: boolean; // to put what they have there
   lay?: Rest | null; // how something heavy would lie there
 }
 
@@ -329,10 +331,9 @@ export interface Job extends Aim {
   by?: number; // who said so
   kind?: ItemKind; // what to gather
   put?: Set<number>; // which of it has been brought already, by id
-  slots?: Map<number, number>; // where each thing they unload goes, by id
   into?: Entity; // and what it is loaded into
   no: Set<number>; // who gave up on it, by id
-  steps?: Step[]; // this, there, that, there. The first is the target itself
+  steps?: Step[]; // this, then that. The first is the target itself
   ring?: boolean; // and round again, until they are called
   at?: number; // which step they are on, if they do it together
   over?: Entity; // something heavy that is where it should be
@@ -456,6 +457,7 @@ export interface Events {
   called: { who: Entity };
   sent: { who: Entity; by: Entity };
   baffled: { who: Entity };
+  failed: { by: Entity; step: Step; why: string }; // something that was told could not be done
   perished: Record<string, never>;
 }
 

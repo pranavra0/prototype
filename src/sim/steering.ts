@@ -239,6 +239,16 @@ export function lookAgain(w: World, e: Entity) {
       Object.assign(walker!.legs, { path: [], lost: 0, round: 0, since: w.t });
 }
 
+/** Whether a vehicle stands there. Whoever thought of the way did not know. */
+const parked = (w: World, me: Entity, p: P2) =>
+  w.near(p, 7).some(o => {
+    if (!o.van || o === me.walker!.towing) return false;
+    const { pos, half, q } = o.body!,
+      d = new Vector3(p.x, pos.y, p.z).sub(pos).applyQuaternion(q.clone().invert()),
+      r = me.body!.half.x;
+    return Math.abs(d.x) < half.x + r && Math.abs(d.z) < half.z + r;
+  });
+
 /** No closer for a while: something is in the way. Look for the way round it, and follow that for a time. */
 function wayRound(w: World, me: Entity, to: P2, d: number, floors: boolean): P2 {
   const m = me.walker!.legs,
@@ -264,6 +274,7 @@ function wayRound(w: World, me: Entity, to: P2, d: number, floors: boolean): P2 
       m.path.splice(0, k + 1);
       break;
     }
+    while (m.path.length && m.path[0].on === undefined && parked(w, me, m.path[0])) m.path.shift();
     const [next] = m.path,
       off = next?.on !== undefined && (flat(p, next) > 5 || Math.abs(next.on - feet) > 3); // they fell, or went past
     if (next && !off && !(floors && m.still > 3)) return next;

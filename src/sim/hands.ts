@@ -8,9 +8,13 @@ import { RULES } from './rules';
 import { lookAgain } from './steering';
 import { cargo, flat, local, riders, seat, weak, type World } from './world';
 
+/** How many kilos someone can hold up. */
+export const might = (who: Entity) => who.body!.mass * RULES.lift;
+/** How many it takes to get something off the ground, or a vehicle to move. */
+export const burden = (t: Entity) => t.body!.mass * (t.van ? RULES.dragged : 1);
+
 /** Anyone can pick up what is light enough for them. Whether it is alive does not come into it. */
-export const canLift = (who: Entity, t: Entity) =>
-  t.body!.mass <= who.body!.mass * RULES.lift * (weak(who) ? RULES.limp : 1);
+export const canLift = (who: Entity, t: Entity) => t.body!.mass <= might(who) * (weak(who) ? RULES.limp : 1);
 
 export const inHands = (who: Entity) => who.walker!.load.at(-1) ?? who.walker!.towing;
 
@@ -126,7 +130,7 @@ export function letGo(who: Entity) {
   if (lost < 5 || aloft(t)) return; // the rest can manage
   for (const e of t.grips) {
     const d = flat(t.body!.pos, e.body!.pos) || 1,
-      k = Math.min(0.9, (lost / t.grips.length / (e.body!.mass * RULES.lift)) * 0.9); // each a share of it
+      k = Math.min(0.9, (lost / t.grips.length / might(e)) * 0.9); // each a share of it
     e.walker!.lean.x += ((t.body!.pos.x - e.body!.pos.x) / d) * k;
     e.walker!.lean.z += ((t.body!.pos.z - e.body!.pos.z) / d) * k;
   }

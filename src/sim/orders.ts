@@ -1,18 +1,19 @@
 // Call and send. Whoever gives an order only says who and where. What to do there is up to the target, and how is up to them.
 import { Quaternion, Vector3 } from 'three';
-import type { Aim, Entity, Job, P2, P3 } from './parts';
+import type { Aim, Entity, Job, P2, P3, Step } from './parts';
 import { RULES } from './rules';
-import { type World, at, flat, seat, driver } from './world';
+import { type World, at, driver, flat, riders, seat } from './world';
 import { join, trusts, warmTo } from './bonds';
 import { pleads } from './missions';
-import { drop, inHands } from './hands';
+import { burden, canLift, drop, leave, might } from './hands';
+import { tell } from './talk';
 import { ACTIONS, interrupt, useOn } from './actions';
-import { canLift } from './hands';
 import { close, on } from './jobs';
-import { fits, foe } from './chains';
+import { after, boards, foe } from './chains';
 import { restAt } from './carrying';
 
-/** Shout for one of them, or for everybody. It is a noise like any other. Gives back who came. */
+/** Shout for one of them, or for everybody. It is a noise like any other. One alone comes on foot: out of whatever they sit in,
+ *  where the rest wait. Everybody comes as they are. Gives back who came. */
 export function call(w: World, who: Entity, one: Entity | null = null) {
   w.noise(at(who), one ? 12 : 22, who);
   w.emit('called', { who });
@@ -30,6 +31,13 @@ export function call(w: World, who: Entity, one: Entity | null = null) {
     interrupt(w, e);
     dismiss(w, who, e);
     join(w, e, who);
+    const v = seat(e);
+    if (one && v && v !== seat(who)) {
+      const rest = driver(v) === e ? riders(v).filter(o => o !== e && o?.agent?.boss === who) : [];
+      leave(w, e);
+      tell(w, who, rest as Entity[], [{ target: v, tree: null, point: { x: at(v).x, z: at(v).z } }]);
+      who.walker!.named = e.id;
+    }
     came.push(e);
   }
   return came;
@@ -63,25 +71,27 @@ export function send(w: World, boss: Entity, e: Entity, aim: Aim, job?: Job) {
   w.emit('sent', { who: e, by: boss });
 }
 
-/** What someone would do there with that, in a word or two. What it is done to is marked on screen. */
-export function job(w: World, e: Entity, { target: t, tree, point: at_ }: Aim, held: Entity | null = null) {
-  if (held?.item && !tree) {
+/** How much of what it takes to move that they are good for between them. From 1 on they carry it. */
+export const share = (who: Entity[], t: Entity) => who.reduce((n, e) => n + might(e), 0) / burden(t);
+
+/** What they would do there, in a word or two. held, ride: what they have and what they sit in by then. */
+export function job(w: World, who: Entity[], s: Step, held: Entity | null, ride: Entity | null = null) {
+  const { target: t, tree, point } = s,
+    [e] = who;
+  if (s.put && held) {
     if (t && foe(e, t)) return 'throw at';
-    const id = t && useOn(w, e, held, t);
-    if (!t && held.pail && w.land.depth(at_.x, at_.z) > 0.3) return 'fill it';
+    if (!t && held.pail && w.land.depth(point.x, point.z) > 0.3) return 'fill it';
+    const id = t && canLift(e, held) && useOn(w, e, held, t);
     return id ? ACTIONS[id].label : 'put it there';
   }
-  const v = seat(e);
-  if (v && t !== v && !tree) return 'drive';
   if (tree) return 'knock down';
-  if (!t) return 'stay';
-  if (t.stuff?.burning && !(t.stuff.kindling && t.item)) return 'put out';
-  if (t.stuff?.burning) return 'feed';
-  if (t.walker) return inHands(e)?.item ? 'give' : 'hit';
-  if (inHands(e)?.rope && !(t.item && canLift(e, t))) return 'tie';
-  if (t.van && !inHands(e)?.item) return driver(t) || t.grips?.length ? 'help' : 'get in';
-  if (t.bed) return inHands(e)?.item ? 'load' : 'bring';
-  return t.item ? (canLift(e, t) ? 'fetch' : 'haul') : 'stay';
+  const v = seat(e);
+  if (!t) return (v ? who.includes(driver(v)!) : ride) ? 'drive' : 'go there';
+  if (s.kind) return who.some(o => canLift(o, t)) ? 'fetch' : share(who, t) < 1 ? 'drag' : 'carry';
+  if (t.stuff?.burning) return t.stuff.kindling && t.item ? 'feed' : 'put out';
+  if (t.walker) return 'hit';
+  if (t.van) return boards(t) ? 'get in' : 'help';
+  return t.bed ? 'bring' : 'go there';
 }
 
 /** What the line of sight runs into: the ground, or anything else that never moves. */
@@ -107,7 +117,8 @@ function offLine(e: Entity, from: P3, dir: P3) {
   return { along, off };
 }
 
-/** The one someone looks straight at, near enough to hear them. Nobody, if it is only close. */
+/** The one someone looks straight at, near enough to hear them. Nobody, if it is only close. At a vehicle: whoever sits in it and
+ *  goes along with them, as near as can be to the line of sight. */
 export function lookedAt(w: World, who: Entity, from: P3, dir: P3): Entity | null {
   const far = wall(w, who, from, dir, 45)?.timeOfImpact ?? 45;
   let best: Entity | null = null,
@@ -119,7 +130,24 @@ export function lookedAt(w: World, who: Entity, from: P3, dir: P3): Entity | nul
     near = along;
     best = e;
   }
-  return best;
+  const v = best
+    ? seat(best)
+    : w.near(at(who), RULES.heard).find(e => {
+        const m = e.van && e !== seat(who) ? meets(e, from, dir) : null;
+        return m && !m.off && m.along > 1 && m.along < far;
+      });
+  if (!v) return best;
+  const aside = (e: Entity) =>
+    new Vector3()
+      .copy(at(e))
+      .sub(from as Vector3)
+      .normalize()
+      .distanceTo(dir as Vector3);
+  return (
+    riders(v)
+      .filter((e): e is Entity => e?.agent?.boss === who)
+      .sort((a, b) => aside(a) - aside(b))[0] ?? best
+  );
 }
 
 const back = new Quaternion(),
@@ -153,20 +181,20 @@ function meets(e: Entity, from: P3, dir: P3) {
 export function aimAt(w: World, who: Entity, from: P3, dir: P3, range = 45): Aim | null {
   const hit = wall(w, who, from, dir, range),
     far = hit ? hit.timeOfImpact : range,
-    said = who.telling?.steps ?? [];
+    { telling } = who,
+    held = telling ? after(w, telling.steps).held : null;
   let target: Entity | null = null,
-    best = 0.09, // about five degrees
+    best = telling ? 0.015 : 0.09, // about five degrees, or one with a pointer
     near = Infinity;
   for (const e of w.entities.values()) {
-    if (e === who || !e.body || e.item?.in || e.trunk) continue;
-    const m = meets(e, from, dir),
-      fit = !!fits(w, e, said),
-      { along } = m,
-      off = said.length && !fit ? m.off * 3 : m.off; // what makes sense is easier to hit
+    if (e === who || !e.body || e.trunk) continue;
+    const picks = !!telling && !telling.new && e.agent?.boss === who; // to talk to, wherever they sit
+    if (e.item?.in && !(picks && seat(e)) && (e.walker || !e.item.in.bed || held)) continue; // hands full: into the back, not out of it
+    const { along, off } = meets(e, from, dir);
     if (along < 1 || along > far + 1.5) continue;
     if (e.agent?.boss === who) {
       // One of yours: to talk to, or to be given something
-      if (!who.telling || (said.length && !fit)) continue;
+      if (!picks && !(telling && held && useOn(w, who, held, e))) continue;
     }
     if (off < best || (!off && !best && along < near)) {
       best = off;

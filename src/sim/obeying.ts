@@ -4,11 +4,11 @@ import { at, flat, seat, driver, riders, speed } from './world';
 import { first, openFloor } from './planning';
 import { crew, likes } from './bonds';
 import { canLift } from './hands';
-import { foe as enemy, helped, unloads, kept, onward, shared } from './chains';
+import { boards, foe as enemy, helped, kept, onward, shared } from './chains';
 import { dipped, space, useOn } from './actions';
-import { bold, campOf, claim, close, stands } from './jobs';
+import { bold, campOf, claim, close, on, stands } from './jobs';
 import { beside, goThere, hitOut, type Mull, wish, awayFrom } from './wishes';
-import { baffled, fetch, feed, cook, gather, unload, haul, knockDown, watch, stay } from './tasks';
+import { baffled, fetch, feed, cook, gather, haul, knockDown, watch, stay } from './tasks';
 
 /** What there is to do for whoever they go along with, or else keeping up with them. */
 export function ordered(m: Mull) {
@@ -48,22 +48,23 @@ export function ordered(m: Mull) {
               ? watch(m, o, value)
               : o.job?.what === 'cook'
                 ? cook(m, o, value)
-                : o.job && unloads(o.job)
-                  ? unload(m, o.job!, value)
-                  : o.target
-                    ? doTo(m, o, o.target, value)
-                    : o.tree
-                      ? knockDown(m, o, o.tree, value)
-                      : stay(m, o, value);
+                : o.target
+                  ? doTo(m, o, o.target, value)
+                  : o.tree
+                    ? knockDown(m, o, o.tree, value)
+                    : stay(m, o, value);
     const behind = !!o.job && shared(o.job) && o.at !== o.job.at; // the others are on to something else
     if (behind) o.at = undefined;
-    let next = o.job?.steps && !unloads(o.job) && o.at === undefined ? onward(w, me, o) : 'go',
+    let next = o.job?.steps && o.at === undefined ? onward(w, me, o) : 'go',
       done = next === 'over' || (next === 'go' && now());
     if (m.wishes.length > before) o.stuck = 0;
     else if (!done && next === 'go' && (o.stuck += 0.33) > 5) baffled(w, me);
     // This step is done, or cannot be: on to the next
-    for (let i = 0; (done || o.stuck > 5) && next === 'go' && o.job?.steps && !unloads(o.job) && i < 4; i++) {
-      if (!done && shared(o.job)) break; // not for me, but the others may know how
+    for (let i = 0; (done || o.stuck > 5) && next === 'go' && o.job?.steps && i < 4; i++) {
+      if (!done) {
+        if (on(w, boss, o.job).length > 1) break; // not for me, but the others may know how
+        w.emit('failed', { by: boss, step: o.job.steps[o.at!], why: 'no way' });
+      }
       next = onward(w, me, o);
       if (next === 'go') done = now();
     }
@@ -73,8 +74,9 @@ export function ordered(m: Mull) {
       return goThere(m, 'order', value, beside(o.job!.steps![0].point, here, 2), 'wait for more', held);
     if (done || o.stuck > 5) {
       A.order = null;
-      if (o.job && done && why !== 'copy') close(boss, o.job);
-      else o.job?.no.add(me.id); // somebody else may know how
+      if (o.job && done && why !== 'copy') {
+        if (!on(w, boss, o.job).length) close(boss, o.job);
+      } else o.job?.no.add(me.id); // somebody else may know how
       m.wishes.length = before;
     } else return;
   }
@@ -200,7 +202,8 @@ function doTo(m: Mull, o: Order, t: Entity, value: number): boolean {
   if (t.van) {
     // Get in. Once someone is at the wheel, or you have hold of it, it wants pulling
     const by = driver(t);
-    if (t.grips?.includes(boss) || (by && seat(boss) !== t) || me.body.half.x > 0.6) return haul(m, o, t, value);
+    if (t.grips?.includes(boss) || (by && !boards(t) && seat(boss) !== t) || me.body.half.x > 0.6)
+      return haul(m, o, t, value);
     if (riders(t).includes(null)) {
       wish(m, 'order', value, first(w, me, 'enter', t), `get in the ${t.name}`, t);
       return false;

@@ -1,7 +1,8 @@
-// This, then there. An order can go on: take that, put it there, then that, there. Those sent do it together: one has it, the
-// rest go along or lend a hand. Closed to a ring each goes round by themselves until they are called, with another of the
-// same. A step that cannot be done is skipped, and if none can, they wait. What comes of putting one thing to another is up to
-// the two of them, as it is for you: see useOn() in actions.ts.
+// This, then that. An order can go on: go there, take that, put it here, get in, drive off. Every step is what they would do if
+// that were all they were told, with whatever they have in their hands by then. Those sent do it together: one has it, the rest go
+// along or lend a hand. Closed to a ring each goes round by themselves until they are called, with another of the same. A step
+// that cannot be done is skipped. What comes of putting one thing to another is up to the two of them, as it is for you: see
+// useOn() in actions.ts.
 import { against } from './bonds';
 import { mouth } from './maker';
 import { intake } from './fuelling';
@@ -9,9 +10,9 @@ import { canLift, inHands } from './hands';
 import { on } from './jobs';
 import { known, type Me, taken } from './planning';
 import { useOn } from './actions';
-import type { ActionId, Aim, Entity, Job, Order, P2, Rest, Step } from './parts';
+import type { Aim, Entity, Job, Order, P2, Rest, Step } from './parts';
 import { RULES } from './rules';
-import { at, cargo, flat, type World } from './world';
+import { at, cargo, driver, flat, riders, type World } from './world';
 
 /** Whether it is something to take, rather than somewhere to put it. */
 export const takes = (t: Entity | null) => !!t?.item && !t.walker && !t.bed && !t.stuff?.burning;
@@ -22,88 +23,54 @@ export const kept = (t: Entity | null) => !!(t?.pail || t?.rope);
 /** A fire to sit by. */
 const alight = (t: Entity | null) => !!t?.stuff?.burning && !!t.stuff.kindling && !t.walker && !t.item?.in;
 
-const ground = (a: Aim) => !a.target && !a.tree;
 export const same = (a: Aim, b: Aim) =>
   a.tree || b.tree ? a.tree === b.tree : a.target || b.target ? a.target === b.target : flat(a.point, b.point) < 1.5;
 
-type Said = { steps?: Step[]; ring?: boolean; stay?: boolean };
-/** What they were last told to take. */
-export const inHand = ({ steps }: Said) => steps?.findLast(s => s.kind)?.target ?? null;
+/** Whether it is to get into. Not while somebody has hold of it, or drives it somewhere: then it wants a hand. */
+export const boards = (v: Entity) =>
+  !!v.van && !v.grips?.length && riders(v).includes(null) && (!driver(v) || driver(v)!.agent?.order?.target === v);
 
-/** What putting what they have to that would do, if it is more than putting it down there. */
-export function fits(w: World, t: Entity, steps: Step[]): ActionId | 'throw' | null {
-  const held = inHand({ steps }),
-    last = steps.at(-1);
-  if (!held || held === t || (!last!.kind && !kept(held))) return null;
-  const who = w.me,
-    heavy = !canLift(who, held);
-  if (t.walker && t.walker.state !== 'up') return null;
-  if (foe(who, t)) return heavy ? null : 'throw';
-  const id = useOn(w, who, held, t);
-  return heavy && id !== 'stoke' && id !== 'refuel' ? null : id;
-}
-
-export type Link = 'more' | 'other' | 'ring' | 'stay';
-/** Told to take out what is in the back of something, and where to. */
-export const unloads = (job?: Job | null) =>
-  !!job &&
-  job.steps?.length === 2 &&
-  !job.ring &&
-  !job.steps[0].kind &&
-  !!job.steps[0].target?.van &&
-  ground(job.steps[1]);
-const empties = (s?: Step) => !!s && !s.kind && !!s.target?.van && !s.target.dead && cargo(s.target).some(Boolean);
-
-/** What saying that next would make of it: more, a ring, or something else for the last step. Nothing: no difference. */
-export function link({ steps = [], ring, stay }: Said, aim: Aim): Link | null {
-  const [one] = steps,
-    last = steps.at(-1),
-    t = aim.target;
-  if (!last) return 'more';
-  if (stay) return null;
-  if (steps.length === 1 && alight(t) && last.target === t) return 'stay'; // that fire, and that fire again: be there
-  if (ring || (same(last, aim) && !ground(aim))) return null;
-  if (steps.length === 1 && ground(aim) && empties(one)) return 'more';
-  if (!one.kind || aim.tree) return 'other';
-  if (last.kind) return !takes(t) || (kept(last.target) && !kept(t)) ? 'more' : 'other';
-  if (t && takes(t)) return t === one.target || t.item!.kind === one.kind ? 'ring' : 'more';
-  if (ground(aim) && ground(last) && flat(aim.point, last.point) < 1.5) return null;
-  if (ground(aim) && flat(aim.point, one.point) < 2) return 'ring';
-  return kept(inHand({ steps })) ? 'more' : 'other'; // more: they still have it
-}
-
-export const stepOf = (aim: Aim, lay?: Rest | null): Step => ({
-  ...aim,
-  kind: takes(aim.target) ? aim.target!.item!.kind : undefined,
-  lay,
-});
-
-export function add(said: { steps: Step[]; ring: boolean; stay?: boolean }, aim: Aim, how: Link, lay: Rest | null) {
-  const { steps } = said;
-  if (how === 'stay') said.stay = true;
-  else if (how === 'ring') said.ring = true;
-  else {
-    if (how === 'other') steps.pop();
-    const step = stepOf(aim, lay);
-    if (steps.at(-1)?.kind || (steps.length && kept(inHand(said)))) step.kind = undefined; // somewhere to put it, whatever it is
-    steps.push(step);
+/** What they have and what they sit in once they have done all that. held: what they begin with. */
+export function after(w: World, steps: Step[], held: Entity | null = null) {
+  let ride: Entity | null = null;
+  for (const s of steps) {
+    const t = s.target;
+    if (s.kind) held = t;
+    else if (s.tree) held = null;
+    else if (s.put && !(kept(held) && (t || w.land.depth(s.point.x, s.point.z) > 0.3))) held = null;
+    if (t || s.tree) ride = !s.put && t && boards(t) ? t : null;
   }
+  return { held, ride };
 }
 
-export function undo(said: { steps: Step[]; ring: boolean; stay?: boolean }) {
-  if (said.stay) said.stay = false;
-  else if (said.ring) said.ring = false;
-  else said.steps.pop();
+/** What pointing at that means for someone with that in hand. */
+export function stepOf(w: World, aim: Aim, held: Entity | null = null, lay?: Rest | null): Step {
+  const t = aim.target;
+  if (aim.tree) return { ...aim };
+  if (takes(t) && !(kept(held) && useOn(w, w.me, held!, t!)))
+    return { ...aim, kind: t!.item!.kind, out: t!.item!.in?.bed ? t!.item!.in : undefined };
+  return held && !(t && foe(w.me, t) && !canLift(w.me, held)) ? { ...aim, put: true, lay } : { ...aim };
+}
+
+export type Link = 'more' | 'ring' | 'stay';
+/** What saying that next would make of it: one more step, or round again. That fire, and that fire again: live there. */
+export function link(steps: Step[], aim: Aim): Link | null {
+  const last = steps.at(-1);
+  if (last && same(last, aim)) return steps.length === 1 && alight(aim.target) ? 'stay' : null;
+  return steps.length > 1 && same(steps[0], aim) ? 'ring' : 'more';
 }
 
 /** The step after the one they are at. */
 const following = ({ steps, ring }: Job, i: number): Step | null =>
   steps?.[i + 1] ?? (ring && i + 1 === steps?.length ? steps[0] : null);
 
+/** Whether there is something to do after this. */
+export const more = (o: Order) => !!o.job && o.at !== undefined && !!following(o.job, o.at);
+
 /** Where what they have hold of goes, if they were told. */
 export function whither(o: Order | null): { point: P2; into: Entity | null; lay: Rest | null } | null {
   const s = o?.job?.why === 'sent' && !o.put ? following(o.job, o.at ?? 0) : null;
-  if (!s || s.kind) return null;
+  if (!s?.put) return null;
   const { target: t } = s,
     held = o!.target;
   return {
@@ -113,23 +80,27 @@ export function whither(o: Order | null): { point: P2; into: Entity | null; lay:
   };
 }
 
+/** How near something heavy has to come to that. */
+export const reach = (into: Entity, t: Entity) =>
+  into.maker || (into.van && t.kilos) ? 0.9 : 1 + t.body!.half.x + (into.body?.half.x ?? 0);
+
 /** Another of the same, unless it is where they are putting them. The nearest to them, or for something heavy the one they all think of. */
 function another(w: World, me: Me, job: Job, s: Step): Entity | null {
-  const there = job.steps!.filter(q => !q.kind && !q.target),
+  const there = job.steps!.filter(q => q.put && !q.target),
     ok = (e: Entity | null) =>
       !!e &&
       !e.dead &&
       takes(e) &&
       e.item!.kind === s.kind &&
-      (!e.item!.in || e.item!.in === me) &&
+      (!e.item!.in || e.item!.in === me || e.item!.in === s.out) &&
       !(canLift(me, e) && taken(w, e, me)) &&
       job.over !== e &&
-      !there.some(q => flat(q.point, at(e)) < RULES.pile);
+      (e.item!.in || !there.some(q => flat(q.point, at(e)) < RULES.pile));
   if (ok(s.target)) return s.target;
   const from = (e: Entity) => flat(at(e), canLift(me, e) ? me.body.pos : s.point);
   return (
-    known(me)
-      .filter(e => ok(e) && flat(at(e), s.point) < RULES.astray)
+    (s.out ? cargo(s.out) : known(me))
+      .filter((e): e is Entity => ok(e) && (!!s.out || flat(at(e!), s.point) < RULES.astray))
       .sort((a, b) => from(a) - from(b))[0] ?? null
   );
 }
@@ -143,30 +114,41 @@ function begin(w: World, me: Me, o: Order, i: number): boolean {
   if (s.kind) {
     t = held?.item?.kind === s.kind ? held : shared(job) ? s.target : another(w, me, job, s);
     if (!t) return false;
-  } else if (i || job.steps!.length > 1) {
-    if (!held || t === me || t?.dead || (t?.maker && !t.maker.holds)) return false;
+  } else if (t?.dead || t === me) return false;
+  else if (s.put) {
+    if (!held || (t?.maker && !t.maker.holds)) return false;
     if (t?.walker && (t.walker.state !== 'up' || t.item?.in)) return false;
-  }
-  Object.assign(o, { at: i, put: !s.kind && i > 0, target: t, tree: s.tree, point: s.point, had: false, stuck: 0 });
+  } else if (s.tree && !w.land.boxesNear(s.point, 1).some(b => b.tree === s.tree)) return false;
+  Object.assign(o, { at: i, put: !!s.put, target: t, tree: s.tree, point: s.point, had: false, stuck: 0 });
   o.since = w.t;
   o.far = undefined;
   return true;
 }
 
 /** Whether they take it one step at a time, all together. */
-export const shared = (job: Job) => job.why === 'sent' && !job.ring && !!job.steps?.[0]?.kind;
+export const shared = (job: Job) =>
+  job.why === 'sent' && !job.ring && !!job.steps && (job.steps.length > 1 || !!job.steps[0].kind);
+
+/** It could not be done, and whoever asked can see it. What there was to put there is no news: that failed before. */
+function skip(w: World, job: Job, s: Step) {
+  if (s.put && !s.target?.dead) return;
+  const by = w.entities.get(job.by!);
+  if (by)
+    w.emit('failed', { by, step: s, why: s.target?.dead ? 'gone' : s.target?.item?.in?.walker ? 'taken' : 'no way' });
+}
 
 /** Who does that step, if it is not for all of them. Nobody: it cannot be done. */
 function lead(w: World, job: Job, s: Step, i: number): Entity | 'all' | null {
   const who = on(w, w.entities.get(job.by!)!, job).filter(e => e.walker!.state === 'up' && !job.no.has(e.id));
-  if (!s.kind) {
+  if (s.put) {
     const had = job.steps!.slice(0, i).findLast(q => q.kind)?.target;
-    return who.find(e => inHands(e) === had) ?? null;
+    return who.find(e => (had ? inHands(e) === had : inHands(e)?.item)) ?? null;
   }
+  if (!s.kind) return who.length ? 'all' : null;
   const t = s.target,
     by = t?.item?.in;
   if (!t || t.dead) return null;
-  if (by) return who.find(e => e === by) ?? null;
+  if (by && !by.bed) return who.find(e => e === by) ?? null;
   const can = who.filter(e => canLift(e, t));
   if (!can.length) return who.length ? 'all' : null;
   // Whoever is on it stays on it
@@ -199,7 +181,7 @@ function together(w: World, me: Me, o: Order, job: Job): 'go' | 'wait' | 'over' 
       !by &&
       !back &&
       s?.kind &&
-      !job.steps![job.at].kind &&
+      job.steps![job.at].put &&
       !late &&
       s.target &&
       !s.target.item!.in &&
@@ -207,7 +189,7 @@ function together(w: World, me: Me, o: Order, job: Job): 'go' | 'wait' | 'over' 
     ) {
       job.at -= 2;
       back = true;
-    }
+    } else skip(w, job, job.steps![job.at]);
   }
   return 'over';
 }
@@ -223,8 +205,9 @@ export function onward(w: World, me: Me, o: Order): 'go' | 'wait' | 'over' {
   for (let k = from; k < from + n; k++) {
     if (k >= n && !job.ring) return 'over';
     if (begin(w, me, o, k % n)) return 'go';
+    if (!job.ring) skip(w, job, job.steps![k]);
   }
-  return job.ring ? 'wait' : 'over';
+  return job.ring && !job.steps!.some(s => s.out) ? 'wait' : 'over'; // nothing more comes out of the back of something
 }
 
 /** Someone to throw it at, and not to give it to. */

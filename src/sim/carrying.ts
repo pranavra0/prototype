@@ -5,6 +5,7 @@ import { Quaternion, Vector3 } from 'three';
 import { angleDiff, clamp } from '../math';
 import { type Deck, decksKnown, decksNear, topAt, under } from './decks';
 import { start } from './actions';
+import { burden, might } from './hands';
 import type { Entity, P2, Rest } from './parts';
 import { type Me, known } from './planning';
 import { CARRY, RULES } from './rules';
@@ -18,9 +19,7 @@ const bearers = (t: Entity) =>
 
 /** How much of its weight they can lift between them. From 1 on they carry it, and over that they have hands to spare. */
 export const borne = (t: Entity) =>
-  !t.item || t.walker || t.item.in
-    ? 0
-    : bearers(t).reduce((n, e) => n + e.body!.mass * RULES.lift, 0) / t.body!.mass + 1e-6;
+  !t.item || t.walker || t.item.in ? 0 : bearers(t).reduce((n, e) => n + might(e), 0) / burden(t) + 1e-6;
 
 const up = new WeakSet<Entity>();
 

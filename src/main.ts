@@ -2,6 +2,7 @@
 import { axis, camera, captured, held, hud, pressed, RAPIER, scene, start as launch, takeLook, THREE } from './engine';
 import {
   arrow,
+  badge,
   berths,
   clean,
   corners,
@@ -16,29 +17,31 @@ import {
   rows,
   sky,
   lying,
+  path,
   spot,
-  thread,
+  strength,
   towards,
   word,
 } from './hud';
-import type { Row } from './hud';
+import type { Frame, Row } from './hud';
 import { clamp, damp, lerp } from './math';
 import { ACTIONS, available, blocked, handy, interrupt, reachOf, start, type Offer } from './sim/actions';
 import { crew } from './sim/bonds';
-import { tied } from './sim/jobs';
-import { inHands, leave, wriggle } from './sim/hands';
-import { inHand } from './sim/chains';
+import { on, tied } from './sim/jobs';
+import { burden, canLift, inHands, leave, might, wriggle } from './sim/hands';
+import { boards, after, stepOf, takes } from './sim/chains';
 import {
   attend,
+  by,
   count,
   done,
-  fitting,
-  group,
   hush,
   listen,
   listeners,
   means,
   mention,
+  next as nextTo,
+  plans,
   point,
   told as toldTo,
   unsay,
@@ -53,9 +56,8 @@ import { again, outside, yard } from './sim/scenes';
 import { resting } from './sim/camping';
 import { Storage } from './storage';
 import { update } from './sim/update';
-import type { ActionId, Aim, Entity, Job, Rest } from './sim/parts';
+import type { ActionId, Aim, Entity, Job, Rest, Step } from './sim/parts';
 import { at, cargo, flat, riders, speed, type World, heldUp, driver, seat, weak } from './sim/world';
-import { errand } from './sim/showing';
 import { thoughts } from './labels';
 import { Sounds } from './sound';
 import { View } from './view';
@@ -76,6 +78,9 @@ let w: World,
   talk: { t: number; aim: Aim | null; x: number; y: number; open: boolean } | null = null, // while G is down: where the pointer is, and what a tap is for
   drawn = 0, // how far the camera is drawn back to talk
   told: { t: number; aim: Aim | null; who: Entity[] } | null = null, // the last order, to show that it was heard
+  failed: { t: number; step: Step; why: string }[] = [], // what they could not do, for a moment
+  faces: (Frame & { e: Entity })[] = [], // those with you in the corner, to point at
+  start1: Frame | null = null, // where the first step of what you say is shown: pointing at its number is as good
   message = { text: '', until: 0 };
 const press = new Press();
 const cam = { yaw: Math.PI, pitch: 0.3, dist: 6, arm: 6, at: new THREE.Vector3(), fresh: true };
@@ -156,34 +161,54 @@ function pointing() {
     .normalize();
 }
 
-/** A tap of R calls the one you look straight at, or everybody. A tap of G sends everyone with you where you look.
- *  Holding it is talking: see talk.ts. */
+/** Whether the pointer is there. */
+const upon = (f: Frame | null | undefined) =>
+  !!f && !!talk?.open && talk.x > f.x && talk.x < f.x + f.w && talk.y > f.y && talk.y < f.y + f.h;
+
+/** Whom a call would be for alone: the one pointed at, or the one picked to be told something. */
+function called(me: Entity) {
+  const one = faces.find(upon)?.e ?? lookedAt(w, me, camera.position, pointing());
+  return one ?? (talk?.open ? (listeners(w, me).find(e => e.id === me.walker!.named) ?? null) : null);
+}
+
+/** A tap of R calls the one you look straight at, or everybody. In a vehicle, that one gets out. A tap of G sends one more of those with you where you look.
+ *  Holding it is making a plan: see talk.ts. */
 function company(me: Entity) {
   if (pressed('KeyR')) calling = w.t;
   if (calling >= 0 && !held('KeyR')) {
-    if (w.t - calling < RULES.hold)
-      for (const e of call(w, me, lookedAt(w, me, camera.position, pointing()))) view.nod(e);
+    if (w.t - calling < RULES.hold) {
+      const one = called(me),
+        told = !!one && listeners(w, me).includes(one);
+      for (const e of call(w, me, one)) view.nod(e);
+      if (told) listen(me); // what they were to do is off
+    }
     calling = -1;
   }
   asking = calling >= 0 && w.t - calling >= RULES.hold;
   const ride = seat(me),
-    by = driver(ride);
-  if (ride ? by?.agent?.boss !== me : !crew(w, me).length) {
+    pilot = driver(ride);
+  if (ride ? pilot?.agent?.boss !== me : !crew(w, me).length) {
     talk = null;
     return hush(me);
   }
-  aim = aimAt(w, me, camera.position, pointing());
+  const face = faces.find(upon)?.e;
+  aim = face
+    ? { target: face, tree: null, point: at(face) }
+    : me.telling?.steps.length && upon(start1 && { ...start1, w: start1.h })
+      ? me.telling.steps[0]
+      : aimAt(w, me, camera.position, pointing());
   if (ride) {
     // from the next seat you say where to
-    next = [by!];
+    next = [pilot!];
     if (!pressed('KeyG') || !aim) return;
-    send(w, me, by!, aim);
+    send(w, me, pilot!, aim);
     told = { t: w.t, aim, who: next };
     return sounds.button('send');
   }
   if (!talk && pressed('KeyG')) talk = { t: w.t, aim, x: innerWidth / 2, y: innerHeight / 2, open: false };
   if (!talk) {
-    next = group(w, me, null).filter(e => e !== aim?.target);
+    const { who } = aim ? nextTo(w, me, aim) : { who: null };
+    next = who ? [who] : [];
     return;
   }
   const click = pressed('Mouse');
@@ -264,7 +289,6 @@ function moveCamera(dt: number) {
   camera.position.y = Math.max(camera.position.y, w.land.y(x, z) + 0.3, w.land.level(x, z) + 0.25);
   camera.lookAt(cam.at.clone().add(scene.position)); // see centre() in engine.ts
 }
-const HEAVY = 60 * RULES.lift; // what you cannot pick up
 /** What an aim takes up on screen. */
 const outline = ({ target: t, tree, point: p }: Aim) =>
   t ? framed(t) : tree ? frame({ x: p.x, y: w.land.y(p.x, p.z) + 1.2, z: p.z }, { x: 0.35, y: 1.2, z: 0.35 }) : null;
@@ -278,44 +302,91 @@ const shake = (since: number) => (w.t - since < 0.3 ? Math.sin((w.t - since) * 6
 const stand = ({ target: t, point: p }: Aim) =>
   t && !t.dead && !t.item?.in ? { ...at(t) } : { x: p.x, y: w.land.y(p.x, p.z), z: p.z };
 
-/** While you talk: who listens, what was said, and what would make sense next. */
+/** Those of yours who pull at that, or are on their way to, and you if you do. */
+const pullers = (me: Entity, t: Entity | null) =>
+  t
+    ? [
+        ...new Set([
+          ...crew(w, me).filter(e => e.agent.order?.target === t && seat(e) !== t && !boards(t)),
+          ...(t.grips ?? []),
+        ]),
+      ]
+    : [];
+
+/** Under something too heavy for any one of them: how far they get with it between them. */
+function bar(t: Entity, who: Entity[], next: Entity | null = null) {
+  const b = framed(t);
+  if (!b || t.walker || who.some(e => canLift(e, t))) return;
+  strength(
+    b.x + b.w / 2,
+    b.y + b.h + 8,
+    who.map(e => ({ e, k: might(e) / burden(t) })),
+    next,
+  );
+}
+
+/** Over a step, or where it is. */
+function over(s: Aim) {
+  const b = outline(s) ?? (s.target ? framed(s.target) : null),
+    p = b ? { x: b.x + b.w / 2, y: b.y - 6 } : project(stand(s));
+  return p && p.x > 0 && p.x < innerWidth && p.y > 0 && p.y < innerHeight ? { x: p.x, y: b ? p.y : p.y - 12 } : null;
+}
+
+/** What someone was told, from where they are to the end of it. */
+function plan(job: Job, faint = false) {
+  const who = on(w, w.me, job);
+  if (who.every(e => seat(e) && seat(e) === job.steps!.at(-1)!.target)) return; // they sit where they were sent
+  steps(job.steps!, job.ring ? 0 : (job.at ?? 0), !!job.ring, who, null, faint);
+}
+
+/** Every step from one on, each with its number, and arrows from whoever does it to the last. held: what they begin with. */
+function steps(all: Step[], from: number, ring: boolean, who: Entity[], held: Entity | null, faint = false) {
+  const left = all.slice(from),
+    places = left.map(stand),
+    boxes: (Frame | null)[] = [];
+  if (!left.length) return boxes;
+  if (who.length) path([at(who[0]), places[0]], false, faint);
+  path(places, ring, faint);
+  left.forEach((s, i) => {
+    const has = after(w, all.slice(0, from + i), held),
+      p = over(s);
+    if (!s.target && !s.tree) spot(s.point, (x, z) => w.land.y(x, z));
+    if (s.kind && s.target && !s.target.dead) bar(s.target, [...new Set([...who, ...(s.target.grips ?? [])])]);
+    const what = who.length ? job(w, who, s, has.held, has.ride) : '';
+    boxes.push(
+      p && badge(String(from + i + 1), i || !ring ? what : what + ', and again', p.x, p.y, faint ? 'faint' : undefined),
+    );
+  });
+  return boxes;
+}
+
+/** What they could not do, and why. */
+function failures() {
+  failed = failed.filter(f => w.t - f.t < 4);
+  for (const { step, why } of failed) {
+    const p = over(step);
+    if (p) badge('×', why, p.x, p.y, 'no');
+  }
+}
+
+/** While you make a plan: who listens, what you said, and what pointing there would add. */
 function talking(me: Entity) {
-  const { steps, ring, stay } = me.telling!,
+  const t = me.telling!,
     who = listeners(w, me),
-    has = inHand({ steps }),
-    how = aim && means(w, me, aim);
+    has = by(w, me),
+    how = aim && means(w, me, aim),
+    from = t.ring ? 0 : (t.group?.at ?? 0);
+  for (const job of plans(w, me)) if (job !== t.group) plan(job, true);
   for (const e of who) {
     const b = framed(e);
     if (b) pip({ x: b.x + b.w / 2, y: b.y - 9 }, 1, true);
   }
-  const path = steps.map(stand);
-  if (how === 'more' && steps.length) path.push(stand(aim!));
-  thread(path, ring);
-
-  // What would make something of what they have
-  const label = (e: Aim) =>
-      steps.length === 1 && !steps[0].kind && how === 'more' ? 'unload it here' : job(w, who[0], e, has),
-    far = (b: { x: number; y: number; w: number; h: number }) =>
-      Math.hypot(b.x + b.w / 2 - talk!.x, b.y + b.h / 2 - talk!.y);
-  if (who.length)
-    fitting(w, me)
-      .flatMap(e => (e === aim?.target ? [] : [{ e, b: framed(e)! }]))
-      .filter(({ b }) => b && b.x > 0 && b.y > 0 && b.x + b.w < innerWidth && b.y + b.h < innerHeight)
-      .sort((p, q) => +!!p.e.agent - +!!q.e.agent || far(p.b) - far(q.b))
-      .filter(({ e }, i, all) => e.agent?.boss !== me || i === all.findIndex(q => q.e.agent?.boss === me)) // one of yours will do
-      .slice(0, 6)
-      .forEach(({ e, b }) => {
-        corners(b);
-        word(label({ target: e, tree: null, point: at(e) }), b.x + b.w / 2, b.y - 8, 'center', 13);
-      });
-
-  if (stay) {
-    const b = outline(steps[0]);
-    if (b) corners(b, true);
-    if (b) rows({ x: b.x + b.w / 2, y: b.y - 6 }, [{ key: 'G', word: 'stay here', who }]);
-  } else if (aim && how) {
-    const b = outline(aim),
-      heavy = has && has.body!.mass > HEAVY && !aim.target && how !== 'ring' ? has : null;
+  start1 = steps(t.steps, from, t.ring, who, by(w, me, 0).held)[0] ?? null;
+  if (from) start1 = null;
+  if (aim && how) {
+    const s = stepOf(w, aim, has.held),
+      b = outline(aim),
+      heavy = has.held && s.put && !aim.target && !canLift(me, has.held) ? has.held : null;
     if (heavy && w.t > restAt) {
       restAt = w.t + 0.12; // often enough
       rest = restFor(w, heavy, aim);
@@ -323,16 +394,36 @@ function talking(me: Entity) {
     if (b) corners(b, true);
     else if (heavy && rest) lying(rest, heavy.body!.half, true);
     else spot(aim.point, (x, z) => w.land.y(x, z), true);
-    const p = b ? { x: b.x + b.w / 2, y: b.y - 6 } : { x: talk!.x, y: talk!.y - 14 };
-    rows(p, [
-      {
-        key: 'left',
-        word:
-          how === 'who' ? 'talk to them' : how === 'stay' ? 'stay here' : how === 'ring' ? 'keep going' : label(aim),
-        down: held('Mouse'),
-      },
-    ]);
+    if (how === 'more') {
+      const last = t.steps.at(-1);
+      path([last ? stand(last) : at(who[0]), stand(aim)], false, true);
+      if (s.kind) bar(aim.target!, who);
+    }
+    const p = over(aim) ?? { x: talk!.x, y: talk!.y - 14 };
+    badge(
+      how === 'more' ? String(t.steps.length + 1) : how === 'ring' ? '↻' : how === 'who' ? '?' : '•',
+      how === 'who'
+        ? 'tell them'
+        : how === 'stay'
+          ? 'live here'
+          : how === 'ring'
+            ? 'and again'
+            : job(w, who, s, has.held, has.ride),
+      p.x,
+      p.y,
+      'lit',
+    );
+  } else if (t.stay) {
+    const p = over(t.steps[0]);
+    if (p) badge('•', 'live here', p.x, p.y, 'lit');
   }
+  word(
+    'click: add     right click: take back     wheel: how many     R: call back     let go: off they go',
+    innerWidth / 2,
+    innerHeight - 24,
+    'center',
+    13,
+  );
   arrow(talk!.x, talk!.y, who.length, who[0]);
 }
 
@@ -363,9 +454,14 @@ function prompts(me: Entity) {
     if (who.length) {
       if (bare) spot(where.point, (x, z) => w.land.y(x, z), lit);
       else if (b) corners(b, lit);
+      const at = pullers(me, where.target),
+        has = inHands(who[0]),
+        first = stepOf(w, where, takes(has) ? has : null);
       if (!bare || lit || named)
-        row = { key: 'G', who, word: lit ? '' : job(w, who[0], where, inHands(who[0])), down: held('KeyG') };
-    } else if (fresh) {
+        row = { key: 'G', who, word: lit ? '' : job(w, [...who, ...at], first, has), down: held('KeyG') };
+      if (first.kind || at.length) bar(where.target!, [...at, ...who], lit ? null : who[0]);
+    } else if (fresh && nextTo(w, me, where).with) row = { key: 'G', word: 'on it already', no: true };
+    else if (fresh) {
       const r: Row = { key: 'R', word: 'call back', down: held('KeyR') };
       row = { key: 'G', word: 'nobody is free', no: true, also: r };
     }
@@ -375,10 +471,12 @@ function prompts(me: Entity) {
 
   // Whoever a call would be for alone, and what they were told, from one thing to the next
   const one = lookedAt(w, me, camera.position, pointing()),
+    out = !!one && !!seat(one) && seat(one) !== ride, // of what they sit in
     said =
       (one?.agent?.boss === me && toldTo(one)) || (lit && !where && toldTo(told!.who[0])) || (named && toldTo(named));
-  if (said && said.steps!.length > 1) thread(said.steps!.map(stand), !!said.ring);
-  if (one && !asking && one !== named) add(one, { key: 'R', word: 'call', down: held('KeyR') });
+  if (said) plan(said);
+  if (one && !asking && (out || one !== named))
+    add(one, { key: 'R', word: out ? 'get out' : 'call', down: held('KeyR') });
 
   // Your hands
   const doing = s.acting && ACTIONS[s.acting.id].hold ? s.acting : null;
@@ -534,6 +632,7 @@ function people(me: Entity) {
       cube(e, x, y, size, old);
     };
   shown = w.t;
+  faces = [];
   face(me, 23, y, 36);
   let x = 76;
   const van = seat(me)?.van;
@@ -559,6 +658,7 @@ function people(me: Entity) {
   for (const [job, list] of groups) {
     if (!list.length) continue;
     const from = x,
+      left = job ? (job.ring ? job.steps! : job.steps!.slice(job.at ?? 0)) : [],
       why = (e: Entity) => {
         const t = tied(me, e);
         return t === 'busy' ? null : t;
@@ -574,6 +674,7 @@ function people(me: Entity) {
       hud.globalAlpha = why(e) || (listening && !listening.has(e)) ? 0.4 : 1;
       face(e, x, top, size);
       hud.globalAlpha = 1;
+      faces.push({ e, x: x - 4, y: top - 4, w: size + 8, h: size + 8 });
       if (why(e) && !job) word(why(e)!, x + size / 2, y + 40, 'center', 11);
       if (e.id === me.walker!.named) corners({ x: x - 7, y: top - 7, w: size + 14, h: size + 14 });
       x += size + 9;
@@ -590,9 +691,16 @@ function people(me: Entity) {
       x += lit && lit < list.length ? 46 : 24;
     }
     if (job) {
-      const doing = list.map(errand).find(q => q) ?? (job.tree ? 'tree' : job.target);
+      // What is left of their plan, from left to right
+      const some = left.slice(0, 5);
+      x = Math.max(x, from + some.length * 30 + (left.length > some.length ? 26 : 0));
       line(from - 2, x - 7, y + 26);
-      icon(doing ?? null, (from + x - 9) / 2, y + 44);
+      some.forEach((s, i) => {
+        icon(s.target ?? (s.tree ? 'tree' : null), from + 10 + i * 30, y + 44);
+        if (i) word('›', from - 5 + i * 30, y + 43, 'center', 13);
+      });
+      if (left.length > some.length)
+        word('+' + (left.length - some.length), from + some.length * 30, y + 44, 'left', 12);
     }
     x += 18;
   }
@@ -667,6 +775,8 @@ launch({
       if (name === 'say') say(d.text);
       if (name === 'perished') say('You died', 5);
       if (name === 'lost' && seat(w.me)) say('Cargo fell off', 2);
+      if (name === 'failed' && d.by === w.me && !failed.some(f => f.step === d.step))
+        failed.push({ t: w.t, step: d.step, why: d.why });
     });
   },
   update(dt) {
@@ -694,6 +804,7 @@ launch({
       if (!seat(me) && !talk?.open) dot();
       if (talk?.open && me.telling) talking(me);
       else prompts(me);
+      failures();
       if (asking) around(me);
     }
     people(me);

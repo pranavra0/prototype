@@ -5,7 +5,7 @@ import { type World, at, driver, flat, seat } from './world';
 import { BURNT, COOKED } from './matter';
 import { RULES } from './rules';
 import { crew, trusts } from './bonds';
-import { canLift, inHands } from './hands';
+import { burden, canLift, inHands, might } from './hands';
 import { same } from './chains';
 
 const FEED = 25; // seconds of fire left at which it wants feeding
@@ -26,9 +26,8 @@ export function short(aim: Aim, hands: Entity[]): boolean {
   if (t.cart || t.stuff?.burning) return false;
   if (t.van && !t.grips?.length && !driver(t)) return false; // to get in
   if (!t.item && !t.van) return false;
-  const all = new Set([...hands, ...(t.grips ?? [])]),
-    weight = t.body!.mass * (t.van ? RULES.dragged : 1);
-  return all.size < 12 && [...all].reduce((n, e) => n + e.body!.mass * RULES.lift, 0) < weight;
+  const all = new Set([...hands, ...(t.grips ?? [])]);
+  return all.size < 12 && [...all].reduce((n, e) => n + might(e), 0) < burden(t);
 }
 
 /** Whether this one could be any use there. */

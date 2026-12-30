@@ -8,10 +8,10 @@ import { inHands, canLift } from './hands';
 import { type Me, type Step, taken, first, nearest, openFloor } from './planning';
 import { crew } from './bonds';
 import { campFor, patience } from './orders';
-import { whither } from './chains';
+import { more, reach, whither } from './chains';
 import { on, suppers } from './jobs';
 import { aloft, borne, inPlace, places, poseOf } from './carrying';
-import { beside, goThere, type Mull, wish, floorOf, pile, use } from './wishes';
+import { beside, goThere, type Mull, wish, pile, use } from './wishes';
 
 /** They do not know how, and it shows. */
 export function baffled(w: World, me: Me) {
@@ -40,7 +40,7 @@ export function feed(m: Mull, o: Order, fire: Entity, value: number): boolean {
   const { w, me, here, held } = m,
     pile = m.fires.filter(f => f.stuff!.kindling && f.item && !f.item.in && flat(at(f), at(fire)) < 3),
     edge = at(pile.sort((a, b) => flat(at(a), here) - flat(at(b), here))[0] ?? fire); // no need to reach over the rest of it
-  if (o.job?.what === 'feed' && o.had && !held) return true; // one will do for now
+  if ((o.job?.what === 'feed' || more(o)) && o.had && !held) return true; // one will do for now
   const log = held?.stuff?.kindling
     ? held
     : nearest(
@@ -156,33 +156,6 @@ export function gather(m: Mull, job: Job, value: number): boolean {
   return false;
 }
 
-/** Out of the back, one thing each, and onto the ground where you pointed. Those who ride stay where they are. */
-export function unload(m: Mull, job: Job, value: number): boolean {
-  const { w, me, held } = m,
-    [{ target: v }, { point }] = job.steps!,
-    slots = (job.slots ??= new Map()),
-    place = (n: number): P2 => {
-      const r = 0.85 * Math.sqrt(n), // round and round, further and further out
-        a = n * 2.4;
-      return { x: point.x + Math.sin(a) * r, z: point.z + Math.cos(a) * r, on: floorOf(point) };
-    };
-  if (held?.item && !held.walker && held !== me.walker.towing) {
-    let n = slots.get(held.id);
-    if (n === undefined) {
-      n = 0;
-      while ([...slots.values()].includes(n)) n++;
-      slots.set(held.id, n);
-    }
-    wish(m, 'order', value, first(w, me, 'putdown', held, place(n)), 'unload it', held);
-    return false;
-  }
-  if (!v || v.dead || held) return true;
-  const next = cargo(v).filter((e): e is Entity => !!e && canLift(me, e) && !taken(w, e, me))[0];
-  if (!next) return true;
-  wish(m, 'order', value, first(w, me, 'pickup', next), `unload the ${v.name}`, next);
-  return false;
-}
-
 /** Too heavy to pick up: take hold, and pull it along. Whoever else is sent helps, and so do you if you have hold of it too. */
 export function haul(m: Mull, o: Order, t: Entity, value: number): boolean {
   const { w, me, here, held } = m,
@@ -222,20 +195,22 @@ export function haul(m: Mull, o: Order, t: Entity, value: number): boolean {
     return false;
   }
   const rest = job ? on(w, boss, job).filter(e => e.walker!.towing !== t) : [];
-  if (held === t && t.item && !t.grips!.includes(boss) && rest.length && w.t - o.since < 15) {
-    goThere(m, 'order', value, { x: here.x, z: here.z }, 'wait for the others', t);
-    return false;
-  }
   if (held === t && t.grips!.includes(boss)) {
     const { vel } = boss.body!;
     o.since = w.t;
     goThere(m, 'order', value, { x: here.x + vel.x * 1.5, z: here.z + vel.z * 1.5 }, `carry the ${t.name}`, t);
     return false;
   }
-  const home = campFor(w, me),
-    d = flat(at(t), home);
-  if (d < 3.5 + size && !to && (!t.item || camp) && !t.grips?.includes(boss)) {
+  // Over a gap it has to be carried. Till then, as far as the edge
+  const goal = to ? (to.lay?.over ? to.lay.from : to.point) : campFor(w, me),
+    d = flat(at(t), goal);
+  if (
+    to
+      ? !to.lay?.over && d < (to.into ? reach(to.into, t) : CARRY.there)
+      : d < 3.5 + size && (!t.item || camp) && !t.grips?.includes(boss)
+  ) {
     if (held === t) wish(m, 'order', value, first(w, me, 'release', t), 'here will do');
+    else if (to && job) job.over = t;
     return held !== t;
   }
   if (held !== t && aloft(t) && borne(t) > CARRY.enough) {
@@ -248,7 +223,7 @@ export function haul(m: Mull, o: Order, t: Entity, value: number): boolean {
       m,
       'order',
       value,
-      first(w, me, 'grab', t, t.cart ? null : ((t.item && holdAt(w, me, t, rest)) ?? handle(me, t, home))),
+      first(w, me, 'grab', t, t.cart ? null : ((t.item && holdAt(w, me, t, rest)) ?? handle(me, t, goal))),
       `take hold of the ${t.name}`,
       t,
     );
@@ -259,15 +234,16 @@ export function haul(m: Mull, o: Order, t: Entity, value: number): boolean {
   if (d < (o.far ?? d) - 0.4) {
     o.far = d;
     o.since = w.t;
-  } else if (w.t - o.since > 15) {
+  } else if (w.t - o.since > CARRY.tries) {
     baffled(w, me); // it will not budge
+    if (job) w.emit('failed', { by: boss, step: job.steps![o.at ?? 0], why: 'too heavy' });
     return true;
   }
   wish(
     m,
     'order',
     value,
-    { id: 'release', target: t, point: beside(home, here, 1.6), cost: 0 },
+    { id: 'release', target: t, point: to ? beside(goal, at(t), -size - 1) : beside(goal, here, 1.6), cost: 0 }, // it comes along behind them
     `bring the ${t.name}`,
     t,
   );
@@ -317,6 +293,7 @@ export function knockDown(m: Mull, o: Order, tree: string, value: number): boole
     o.since = w.t;
     return false;
   }
+  if (more(o)) return true;
   const log = held?.stuff?.kindling
     ? held
     : m.all
@@ -343,7 +320,7 @@ export function watch(m: Mull, o: Order, value: number): boolean {
 export function stay(m: Mull, o: Order, value: number): boolean {
   const { w, me } = m,
     bored = (w.t - o.since) / patience(me);
-  if (bored > 1) return true;
+  if (bored > 1 || (more(o) && flat(m.here, o.point) < 1.5)) return true;
   const lit = !w.night || lampAt(w, o.point, 12) || w.camps.some(c => flat(c.p, o.point) < 9),
     uneasy = me.agent.fears === 'dark' && !lit ? 1 : 0;
   goThere(m, 'stay', value - bored * 0.6 - uneasy, o.point, uneasy ? 'stay, in the dark' : 'stay there');

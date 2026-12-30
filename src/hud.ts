@@ -43,7 +43,7 @@ export function project(p: P3) {
   return v.z > 1 ? null : { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight };
 }
 
-interface Frame {
+export interface Frame {
   x: number;
   y: number;
   w: number;
@@ -119,25 +119,81 @@ export function lying({ x, y, z, yaw }: { x: number; y: number; z: number; yaw: 
 }
 
 /** From one thing to the next, and back to the first if it goes round. */
-export function thread(points: P3[], ring: boolean) {
+export function path(points: P3[], ring: boolean, faint = false) {
   const all = ring ? [...points, points[0]] : points;
-  hud.beginPath();
+  hud.globalAlpha = faint ? 0.45 : 1;
   for (let i = 1; i < all.length; i++) {
     const a = project(all[i - 1]),
       b = project(all[i]);
     if (!a || !b) continue; // behind you
-    // Out of each other's way, there and back
-    const x = (a.x + b.x) / 2 + (a.y - b.y) * 0.12,
-      y = (a.y + b.y) / 2 + (b.x - a.x) * 0.12;
-    hud.moveTo(a.x, a.y);
-    hud.quadraticCurveTo(x, y, b.x, b.y);
+    const d = Math.hypot(b.x - a.x, b.y - a.y);
+    if (d < 40) continue;
+    // Out of each other's way, there and back, and clear of what it goes between
+    const mx = (a.x + b.x) / 2 + (a.y - b.y) * 0.12,
+      my = (a.y + b.y) / 2 + (b.x - a.x) * 0.12,
+      on = (k: number) => ({
+        x: a.x * (1 - k) ** 2 + 2 * mx * k * (1 - k) + b.x * k * k,
+        y: a.y * (1 - k) ** 2 + 2 * my * k * (1 - k) + b.y * k * k,
+      }),
+      gap = Math.min(0.3, 14 / d),
+      end = on(1 - gap),
+      turn = Math.atan2(end.y - on(0.9 - gap).y, end.x - on(0.9 - gap).x);
+    hud.lineCap = 'round';
+    hud.lineJoin = 'round';
+    for (const [wide, color] of [
+      [6, INK],
+      [2.5, PAPER],
+    ] as const) {
+      hud.beginPath();
+      for (let k = gap; k < 1 - gap + 1e-3; k += (1 - 2 * gap) / 12) hud.lineTo(on(k).x, on(k).y);
+      for (const s of [-1, 1]) {
+        hud.moveTo(end.x, end.y);
+        hud.lineTo(end.x - Math.cos(turn + s * 0.5) * 11, end.y - Math.sin(turn + s * 0.5) * 11);
+      }
+      hud.lineWidth = wide;
+      hud.strokeStyle = color;
+      hud.stroke();
+    }
   }
-  hud.lineWidth = 2;
-  hud.setLineDash([2, 7]);
-  hud.lineCap = 'round';
-  hud.strokeStyle = 'rgba(255,255,255,.75)';
-  hud.stroke();
-  hud.setLineDash([]);
+  hud.globalAlpha = 1;
+}
+
+/** A step, with its number and what they do there. Moved up where there is something already. Gives back where it is. */
+export function badge(n: string, text: string, x: number, y: number, how?: 'lit' | 'no' | 'faint'): Frame {
+  font(13);
+  const w = hud.measureText(text).width + 38,
+    h = 24,
+    f = { x: clamp(x - w / 2, 12, innerWidth - w - 12), y: clamp(y - h, 12, innerHeight - 100), w, h };
+  clear(f);
+  hud.globalAlpha = how === 'faint' ? 0.55 : 1;
+  rect(f.x, f.y, w, h, INK);
+  rect(f.x + 2, f.y + 2, 20, 20, how === 'lit' ? LIT : how === 'no' ? LOW : PAPER);
+  hud.fillStyle = INK;
+  hud.textAlign = 'center';
+  hud.fillText(n, f.x + 12, f.y + 17);
+  hud.fillStyle = PAPER;
+  hud.textAlign = 'left';
+  hud.fillText(text, f.x + 29, f.y + 17);
+  hud.globalAlpha = 1;
+  return f;
+}
+
+/** How much of what it takes to lift something they are good for, each as wide as they are strong. next: who would come. */
+export function strength(x: number, y: number, all: { e: Entity; k: number }[], next: Entity | null) {
+  const W = 96;
+  let from = x - W / 2;
+  rect(from - 3, y - 3, W + 6, 14, INK);
+  rect(from - 2, y - 2, W + 4, 12, PAPER);
+  rect(from, y, W, 8, EMPTY);
+  for (const { e, k } of all) {
+    const w = Math.min(k * W, x + W / 2 - from);
+    if (w <= 0) break;
+    hud.globalAlpha = e === next ? 0.45 : 1;
+    rect(from, y, w, 8, colorOf(e));
+    hud.globalAlpha = 1;
+    from += w;
+    if (from < x + W / 2 - 1) rect(from - 1, y, 1, 8, INK);
+  }
 }
 
 /** A mark on bare ground. y: how high the ground is. */
@@ -299,6 +355,12 @@ export interface Row {
 let taken: Frame[] = []; // by other rows, this time round
 /** Forget where rows were put. Once for every picture. */
 export const clean = () => void (taken = []);
+/** Moves something up until it is in nobody's way. */
+function clear(f: Frame) {
+  for (const o of taken)
+    if (f.x < o.x + o.w && o.x < f.x + f.w && f.y < o.y + o.h && o.y < f.y + f.h) f.y = Math.max(12, o.y - f.h);
+  taken.push(f);
+}
 
 /** Rows of keys over something, moved up where there are some already. */
 export function rows(p: { x: number; y: number }, list: Row[]) {
@@ -318,8 +380,9 @@ export function rows(p: { x: number; y: number }, list: Row[]) {
     h = list.length * ROW,
     x = clamp(p.x - w / 2, 12, innerWidth - w - 12);
   let y = clamp(p.y - h, 12, innerHeight - h - 70);
-  for (const o of taken) if (x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h) y = Math.max(12, o.y - h);
-  taken.push({ x, y, w, h });
+  const f = { x, y, w, h };
+  clear(f);
+  y = f.y;
   const line = (r: Row, x: number, top: number) => {
     hud.globalAlpha = r.no ? 0.6 : 1;
     let at = x + key(r.key, x, top, r.down, r.ring ?? null) + 10;

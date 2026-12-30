@@ -50,6 +50,7 @@ export const RULES = {
   footsteps: 60, // how many of yours they can follow, most of a metre each
   parted: 70, // metres before a follower loses you
   patience: 40, // seconds the least obedient will stand where they were put
+  board: 20, // seconds a vehicle waits for the rest of those told to get in
   heard: 24, // metres a call or an order carries
   witness: 30, // metres from which somebody can tell what is going on
   mends: 30, // metres from home to a vehicle that is theirs to mend
@@ -104,6 +105,8 @@ export const RULES = {
 /** Carrying something together, and laying it down. */
 export const CARRY = {
   enough: 1.05, // share of its weight held up at which nobody else needs to take hold
+  there: 1, // metres from where it should be that will do, if they can only drag it
+  tries: 40, // seconds they pull at something that does not come
   keep: 0.4, // share of the hands it takes to lift it that will do to keep it up
   clear: 0.7, // how high they hold it: 0 by the middle, 1 over their heads
   stiff: 90, // how firmly they hold it there

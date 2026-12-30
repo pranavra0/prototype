@@ -9,9 +9,6 @@ const SHAPES = {
   '!': ['#', '#', '#', ' ', '#'],
   '?': ['###', '  #', ' ##', '   ', ' # '],
   '…': ['# # #'],
-  '=': ['###', '   ', '###'],
-  there: ['  #  ', '   # ', '#####', '   # ', '  #  '],
-  here: ['  #  ', '  #  ', '# # #', ' ### ', '  #  '],
 };
 export type Glyph = keyof typeof SHAPES;
 export const isGlyph = (o: unknown): o is Glyph => typeof o === 'string' && o in SHAPES;
@@ -60,24 +57,6 @@ export function glyph(what: Glyph, size: number): Icon {
   return { g, wide: across * size, high: rows.length * size };
 }
 
-/** A spanner: to be mended. */
-export function spanner(size: number): Icon {
-  const g = new THREE.Group(),
-    s = size;
-  flat(g, INK, 0, -0.18 * s, 0, 0.2 * s, 0.75 * s);
-  flat(g, INK, 0, 0.22 * s, 0, 0.56 * s, 0.2 * s);
-  for (const x of [-0.19, 0.19]) flat(g, INK, x * s, 0.4 * s, 0, 0.18 * s, 0.26 * s);
-  g.rotation.z = -Math.PI / 5;
-  return { g, wide: 0.8 * s, high: s };
-}
-
-/** Struck out: gone, for good. */
-export function cross(size: number): THREE.Object3D {
-  const g = new THREE.Group();
-  for (const s of [-1, 1]) flat(g, '#c8342b', 0, 0, 0, size * 1.3, size * 0.16, (s * Math.PI) / 4);
-  return g;
-}
-
 const glows = new Map<string, THREE.MeshStandardMaterial>();
 /** The same colour, but to be seen at night as well. */
 function glow(m: THREE.MeshStandardMaterial) {
@@ -97,11 +76,10 @@ function flames(g: THREE.Object3D, y: number, k: number) {
   part(g, '#ffe08a', [0, y + 0.55 * k, 0], [0.26 * k, 0.5 * k, 0.26 * k]);
 }
 
-export type Shape = What | Look | 'way';
+export type Shape = What | Look;
 /** Enough of a body to draw one that is nowhere near. */
 const LIKE: Partial<Record<Look, [number, number, number, number]>> = {
   person: [0.28, 0.42, 0.23, 0.26],
-  little: [0.2, 0.22, 0.18, 0.16],
   guard: [0.38, 0.62, 0.32, 0.26],
 };
 function standIn(look: Look): Entity {
@@ -116,22 +94,13 @@ function shape(what: Shape): THREE.Object3D {
     part(g, '#8a6a48', [0, 0.1, 0], [1, 0.2, 0.22]);
     part(g, '#8a6a48', [0, 0.12, 0], [0.22, 0.2, 1]);
     flames(g, 0.2, 1);
-  } else if (what === 'tree') {
-    part(g, '#8a6a48', [0, 0.6, 0], [0.4, 1.2, 0.4]);
-    part(g, '#7f9a72', [0, 2, 0], [1.7, 1.9, 1.7]);
-  } else if (what === 'tower') {
-    part(g, '#6f767e', [0, 1, 0], [0.8, 2, 0.8]);
-    part(g, '#9aa1a9', [0.05, 2.6, 0], [0.55, 1.3, 0.55]);
-  } else if (what === 'way') {
-    // a bridge with nothing in the middle
-    for (const s of [-1, 1]) {
-      part(g, '#8d7a63', [s * 1.1, 0, 0], [1.3, 0.22, 0.9]);
-      part(g, '#5c4d3e', [s * 1.4, -0.6, 0], [0.3, 1, 0.5]);
-    }
-    part(g, '#5fa9d8', [0, -1.05, 0], [3.6, 0.14, 0.9]);
+  } else if (what === 'noise') g.add(MODELS.horn(standIn('horn')).root);
+  else if (what === 'piece' || what === 'tree') {
+    for (const x of [-0.5, 0.5]) part(g, '#8a6a48', [x, 0, 0], [0.2, 1.2, 0.2]);
+    part(g, '#a37d54', [0, 0.7, 0], [1.6, 0.2, 0.6]);
   } else if (what === 'wet') part(g, '#5fa9d8', [0, 0, 0], [1, 0.12, 0.8]);
   else if (typeof what === 'string') g.add(MODELS[what](standIn(what)).root);
-  else if (what.look === 'wet') part(g, '#5fa9d8', [0, 0, 0], [1, 0.12, 0.8]);
+  else if (what.look === 'wet' || what.look === 'tree') part(g, '#5fa9d8', [0, 0, 0], [1, 0.12, 0.8]);
   else {
     const m = MODELS[what.look](what);
     if (what.rope) m.root.children.slice(3).forEach(c => (c.visible = false)); // only the coil

@@ -64,7 +64,8 @@ export function* seek(
   const solid: Deck[] = [];
   for (const b of land.boxesOver({ x: x0 + half, z: z0 + half }, half * 1.42)) solid.push(structure(b));
   if (round)
-    for (const b of land.boxesNear({ x: x0 + half, z: z0 + half }, half * 1.5)) if (b.tree) lying = [...lying, b];
+    for (const b of land.boxesNear({ x: x0 + half, z: z0 + half }, half * 1.5))
+      if (b.look === 'tree') lying = [...lying, b];
   let work = 0; // since it last let the rest of the world go on
   const over: Deck[][] = [];
   for (const d of [...solid, ...decks.filter(d => !d.low)]) {

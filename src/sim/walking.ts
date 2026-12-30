@@ -1,11 +1,11 @@
-// Footing. Everyone who walks obeys this: the player, people, little ones and guards.
+// Footing. Everyone who walks obeys this: the player, people and guards.
 // There is one quantity to manage, lean: how far off balance you are. Bad ground, loads, slopes, sudden turns and knocks add to it.
 // Being careful, or stepping into the way you are falling, takes it off. Past 1 you go over, and so does everything you carry.
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { rnd, clamp, damp, lerp, angleDiff } from '../math';
 import type { Body, Entity, P2, With } from './parts';
-import { RULES } from './rules';
+import { GLUE, RULES } from './rules';
 import { type World, flat, yawQ, leanQ, loadOf, weak } from './world';
 import { blame, grudge } from './grudges';
 import { drop, letGo } from './hands';
@@ -34,7 +34,7 @@ interface Stride {
   d: number; // how far off the ground the body should be, and is
   grip: number;
   rough: number;
-  wet: number;
+  wet: number; // how slippery: 0 dry, 1 like ice. Below 0 it holds on to them
   firm: boolean; // on top of something, and not on the ground
   sub: number; // share of them under water
   held: number; // share of their weight it holds up
@@ -79,19 +79,7 @@ function edge(w: World, b: Body, reach: number) {
   const thin = 0.02,
     foot = new w.R.Cuboid(b.half.x * 0.9, thin, b.half.z * 0.9),
     down = { x: 0, y: -1, z: 0 },
-    hit = w.phys.castShape(
-      w.inner(b.pos),
-      b.q,
-      down,
-      foot,
-      0,
-      reach - thin,
-      true,
-      undefined,
-      undefined,
-      undefined,
-      b.rb,
-    );
+    hit = w.phys.castShape(b.pos, b.q, down, foot, 0, reach - thin, true, undefined, undefined, undefined, b.rb);
   if (!hit?.time_of_impact) return null; // or already inside something
   return { timeOfImpact: hit.time_of_impact + thin, normal: { x: 0, y: 1, z: 0 }, collider: hit.collider };
 }
@@ -140,11 +128,11 @@ function footing(w: World, e: With<'walker'>): Stride {
     run = w.land.current(b.pos.x, b.pos.z);
     plunge(w, e, had);
   }
-  const wet = !onLand ? 0 : sub ? 0.35 : w.water.at(b.pos);
-  const grip = (onLand ? land.grip : 0.85) * (1 - wet * 0.55) * (s.want.careful ? RULES.carefulGrip : 1);
+  const wet = sub ? 0.35 : d < rest + 0.3 && (onLand || b.pos.y - d < land.y + 1) ? w.pools.slick(b.pos) : 0;
+  const grip = (onLand ? land.grip : 0.85) * (1 - Math.max(0, wet) * 0.85) * (s.want.careful ? RULES.carefulGrip : 1);
   s.grounded = s.state !== 'down' && d < rest + sticky && w.t - s.jumped > 0.12 && held < 0.98;
   if (!s.grounded) on = run;
-  else if (hit && !onLand) on = afloat(w, e, hit.collider.parent()?.handle, d) ?? on;
+  else if (hit && !onLand) on = bearing(w, e, hit.collider.parent()?.handle, d) ?? on;
   const v = b.rb.linvel(); // including any shove since the last step
   return {
     load: (loadOf(e) * 60) / b.mass,
@@ -167,14 +155,14 @@ function footing(w: World, e: With<'walker'>): Stride {
   };
 }
 
-/** Standing on something in the water: it carries them along, and has to carry them. */
-function afloat(w: World, e: With<'walker'>, handle: number | undefined, d: number): P2 | null {
+/** Standing on something loose: it carries them along, and has to carry them. */
+function bearing(w: World, e: With<'walker'>, handle: number | undefined, d: number): P2 | null {
   const b = e.body!,
-    o = w.near(b.pos, 3.5).find(o => o !== e && o.body!.sub > 0 && o.body!.rb.handle === handle);
+    o = w.near(b.pos, 6).find(o => o !== e && !o.walker && o.body!.rb.handle === handle);
   if (!o) return null;
-  const at = w.inner({ x: b.pos.x, y: b.pos.y - d, z: b.pos.z }),
+  const at = { x: b.pos.x, y: b.pos.y - d, z: b.pos.z },
     { x, z } = o.body!.rb.velocityAtPoint(at);
-  o.body!.rb.applyImpulseAtPoint({ x: 0, y: (-(b.mass + loadOf(e)) * g) / 120, z: 0 }, at, true);
+  if (!o.gear?.rises) o.body!.rb.applyImpulseAtPoint({ x: 0, y: (-(b.mass + loadOf(e)) * g) / 120, z: 0 }, at, true);
   return { x, z };
 }
 
@@ -259,6 +247,7 @@ function pushOff(w: World, e: With<'walker'>, step: Stride, dt: number) {
     (lerp(legsOnly, Math.min(legsOnly, swim), Math.min(1, step.sub * 1.15)) / (1 + load / 160)) *
     (s.towing ? 0.8 : 1) *
     (weak(e) ? RULES.limp : 1) *
+    (step.wet < 0 ? lerp(1, GLUE.slow, -step.wet) : 1) *
     busy;
   const rate = 13 / (1 + load / 28),
     legs = (s.grounded ? 24 : 6) / (1 + load / 60);
@@ -285,7 +274,7 @@ function pushOff(w: World, e: With<'walker'>, step: Stride, dt: number) {
   s.accel.z = pz + sz;
   step.vx += s.accel.x * dt;
   step.vz += s.accel.z * dt;
-  if (i.jump && s.air < 0.1 && step.sub < 0.6 && w.t - s.jumped > 0.4) {
+  if (i.jump && step.wet > -0.5 && s.air < 0.1 && step.sub < 0.6 && w.t - s.jumped > 0.4) {
     s.jumped = w.t;
     s.grounded = false;
     step.vy = RULES.jump / (1 + load / 110);
@@ -353,7 +342,7 @@ function footfall(w: World, e: With<'walker'>, step: Stride, v: number, heavy: n
   if (v > 1.7) kick(w, e, vx, vz, v);
   if (wet > 0.25 && v > 2) {
     // the feet run away from under the body
-    const k = wet * clamp((v - 1.9) / 3, 0, 1) * 0.85 * (0.6 + s.temper.haste * 0.6) * heavy ** 0.4;
+    const k = (wet * clamp((v - 1.9) / 3, 0, 1) * 1.35 * (0.6 + s.temper.haste * 0.6) * heavy ** 0.4) / s.poise;
     L.x -= x * k + rnd(-0.1, 0.1);
     L.z -= z * k + rnd(-0.1, 0.1);
     s.phase += 0.12;
@@ -424,7 +413,8 @@ function balance(w: World, e: With<'walker'>, step: Stride, dt: number) {
     m = Math.hypot(i.x, i.z);
   if (l > 0.001) {
     const into = m > 0.1 && l > 0.08 ? (i.x * L.x + i.z * L.z) / (l * m) : 0; // walking the way you are falling
-    const effort = RULES.recover * (i.careful ? RULES.carefulRecover : 1) * clamp(1 + into * RULES.catching, 0.35, 3);
+    const effort =
+      RULES.recover * s.poise * (i.careful ? RULES.carefulRecover : 1) * clamp(1 + into * RULES.catching, 0.35, 3);
     const keep = Math.exp((-effort / (s.grounded || step.sub > 0.5 ? (1 + step.load / 32) ** 0.75 : 4)) * dt);
     L.x *= keep;
     L.z *= keep;
@@ -485,8 +475,8 @@ export function fall(w: World, e: With<'walker'>, x: number, z: number) {
     );
   w.noise(b.pos, 10, e, hit(w, e));
   w.emit('fell', { who: e });
-  const wet = w.water.get(b.pos);
-  if (wet?.wet.by && wet.wet.by !== e) grudge(w, e, wet.wet.by, 0.6);
+  const by = w.pools.spilledBy(b.pos);
+  if (by && by !== e) grudge(w, e, by, 0.6);
   const over = w
     .near(b.pos, b.half.x + 1.2)
     .find(o => o.item?.last && !o.walker && !o.item.in && o.item.last !== e && touches(e, o));

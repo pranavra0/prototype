@@ -3,7 +3,7 @@ import { Vector3, Quaternion } from 'three';
 import { rnd } from '../math';
 import { type World, yawQ, leanQ, local, seat, cargo, driver } from './world';
 import { drop } from './hands';
-import { fell } from './harm';
+import { ram } from './harm';
 import { hit } from './sounds';
 import { ACTIONS, dipped } from './actions';
 
@@ -49,7 +49,7 @@ export function carried(w: World) {
         b.q.slerp(yawQ(s.yaw), 0.3);
         return;
       }
-      if ((i.stuff!.burning || i.pail || i.gear?.shines) && i === s.load.at(-1) && s.state === 'up') {
+      if ((i.stuff!.burning || i.pail) && i === s.load.at(-1) && s.state === 'up') {
         // held at the side, or a burning log at arm's length
         const torch = i.stuff!.burning && !i.pail,
           goal = local(
@@ -62,7 +62,7 @@ export function carried(w: World) {
         const far = goal.distanceTo(b.pos) > 0.25 ? 0.3 : 1;
         b.pos.lerp(goal, far);
         const q = s.q.clone();
-        if (i.item!.kind === 'wood')
+        if (i.item!.kind === 'timber')
           q.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2 - 0.25));
         b.q.slerp(q, far);
         return;
@@ -85,11 +85,7 @@ export function riding(w: World) {
     if (hard > 3) {
       w.emit('crash', { who: e, hard });
       w.noise(b.pos, 12 + hard * 2, driver(e), hit(w, e));
-      const v = Math.hypot(b.out.x, b.out.z) || 1,
-        d = { x: b.out.x / v, z: b.out.z / v };
-      if (v > 4)
-        for (const t of w.land.boxesNear({ x: b.pos.x + d.x * 2, z: b.pos.z + d.z * 2 }, 1.8))
-          if (t.tree) fell(w, t.tree, d, false);
+      ram(w, e, driver(e));
     }
     const over = new Vector3(0, 1, 0).applyQuaternion(b.q).y < 0.35;
     for (const c of [...cargo(e)])

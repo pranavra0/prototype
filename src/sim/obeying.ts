@@ -4,11 +4,11 @@ import { at, flat, seat, driver, riders, speed } from './world';
 import { first, openFloor } from './planning';
 import { crew, likes } from './bonds';
 import { canLift } from './hands';
-import { boards, foe as enemy, helped, kept, onward, shared } from './chains';
+import { boards, foe as enemy, helped, kept, onward, operated, shared } from './chains';
 import { dipped, space, useOn } from './actions';
-import { bold, campOf, claim, close, on, stands } from './jobs';
+import { bold, claim, close, on, stands } from './jobs';
 import { beside, goThere, hitOut, type Mull, wish, awayFrom } from './wishes';
-import { baffled, fetch, feed, cook, gather, haul, knockDown, watch, stay } from './tasks';
+import { baffled, fetch, haul, knockDown, stay } from './tasks';
 
 /** What there is to do for whoever they go along with, or else keeping up with them. */
 export function ordered(m: Mull) {
@@ -18,41 +18,28 @@ export function ordered(m: Mull) {
   if (!boss) return;
   const had = A.order?.job;
   if (had && had.why !== 'sent' && !stands(w, boss, had)) A.order = null;
-  if ((!A.order || A.order.job?.why === 'habit') && !me.walker.acting && !seat(me)) {
+  if (!A.order && !me.walker.acting && !seat(me)) {
     const job = claim(w, me);
     if (job) {
-      const { target, tree, point } = job;
-      A.order = { target, tree, point, since: w.t, stuck: 0, had: false, job };
-      if (job.why !== 'habit') A.freeze = Math.max(A.freeze, w.t + 0.1 + (1 - temper.obey) * 0.6);
+      const { target, piece, point } = job;
+      A.order = { target, piece, point, since: w.t, stuck: 0, had: false, job };
+      A.freeze = Math.max(A.freeze, w.t + 0.1 + (1 - temper.obey) * 0.6);
     }
   }
   const o = A.order;
   if (o) {
     const keen = temper.obey * 1.2 + likes(me, boss) * 0.4,
       why = o.job?.why ?? 'sent',
-      value =
-        why === 'sent'
-          ? 1.1 + keen
-          : why === 'copy'
-            ? 0.9 + keen * 0.7
-            : /feed|cook/.test(o.job?.what ?? '')
-              ? 1.2
-              : 0.8,
+      value = why === 'sent' ? 1.1 + keen : 0.9 + keen * 0.7,
       before = m.wishes.length,
       now = () =>
         o.put
           ? putTo(m, o, value)
-          : o.job?.what === 'gather'
-            ? gather(m, o.job, value)
-            : o.job?.what === 'watch'
-              ? watch(m, o, value)
-              : o.job?.what === 'cook'
-                ? cook(m, o, value)
-                : o.target
-                  ? doTo(m, o, o.target, value)
-                  : o.tree
-                    ? knockDown(m, o, o.tree, value)
-                    : stay(m, o, value);
+          : o.target
+            ? doTo(m, o, o.target, value)
+            : o.piece
+              ? knockDown(m, o, o.piece, value)
+              : stay(m, o, value);
     const behind = !!o.job && shared(o.job) && o.at !== o.job.at; // the others are on to something else
     if (behind) o.at = undefined;
     let next = o.job?.steps && o.at === undefined ? onward(w, me, o) : 'go',
@@ -85,8 +72,7 @@ export function ordered(m: Mull) {
   const p = at(boss),
     d = flat(p, here),
     foe = boss.jobs?.find(j => j.what === 'fight')?.target,
-    settled = !!campOf(w, boss),
-    room = settled ? 11 : 3.5; // round a fire they do as they please
+    room = 4.5 + (1 - temper.obey) * 3;
   const ride = seat(boss);
   // Whoever was told to get in goes first
   const sent = ride ? crew(w, boss).filter(e => e.agent.order?.target === ride && !seat(e)).length : 0;
@@ -169,16 +155,26 @@ function doTo(m: Mull, o: Order, t: Entity, value: number): boolean {
     boss = me.agent.boss!,
     run = temper.haste > 0.6;
   if (t.dead) return true;
-  if (t.stuff?.burning && !(t.stuff.kindling && t.item)) {
+  if (operated(w, t)) {
+    // Something that is part of something: put it on, or off
+    const now = +(t.gear?.on ?? t.source!.live);
+    if ((o.far ??= now) !== now) return true;
+    wish(m, 'order', value, first(w, me, 'switch', t), `switch the ${t.name}`, t);
+    return false;
+  }
+  if (t.stuff?.burning && !held?.stuff?.burning) {
     o.had = true;
     wish(m, 'order', value, first(w, me, 'douse', t), 'put it out', t, true);
     return false;
   }
-  if (t.stuff?.burning && !t.item?.in) return feed(m, o, t, value);
   if (t.walker) {
     if (held?.item && !held.walker && t.agent) {
       o.had = true;
       wish(m, 'order', value, first(w, me, 'give', t), `give it to ${t.name}`, t);
+      return false;
+    }
+    if (t.walker.out > 0 && !enemy(me, t)) {
+      wish(m, 'order', value, first(w, me, 'help', t), `help ${t.name} up`, t, true);
       return false;
     }
     if (o.had || t.walker.out > 0 || t.item?.in) return true;

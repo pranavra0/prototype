@@ -5,13 +5,16 @@ import { clamp, damp } from './math';
 import type { Entity } from './sim/parts';
 import { at, type World } from './sim/world';
 
+/** Always there: when the number of lights changes, everything on screen has to be prepared again. */
+const lights = [0, 1, 2, 3].map(() => {
+  const l = new THREE.PointLight('#ff9a3c', 0, 24, 1.6);
+  scene.add(l);
+  return l;
+});
+
 export class Flames {
   private sets = new Map<number, THREE.Mesh[]>();
-  private lights = [0, 1, 2, 3].map(() => {
-    const l = new THREE.PointLight('#ff9a3c', 0, 24, 1.6);
-    scene.add(l);
-    return l;
-  });
+  constructor(private stage: THREE.Group) {}
   private skins = ['#ff7a2a', '#ffab3d', '#ffe08a'].map(color => new THREE.MeshBasicMaterial({ color }));
   draw(w: World, dt: number, where: (e: Entity) => THREE.Vector3) {
     const on = [...w.burning()],
@@ -19,7 +22,7 @@ export class Flames {
       me = at(w.me);
     for (const [id, s] of this.sets)
       if (!ids.has(id)) {
-        for (const m of s) scene.remove(m);
+        for (const m of s) this.stage.remove(m);
         this.sets.delete(id);
       }
     for (const e of on) {
@@ -27,7 +30,7 @@ export class Flames {
       if (!set) {
         set = this.skins.map(m => {
           const c = new THREE.Mesh(cube, m);
-          scene.add(c);
+          this.stage.add(c);
           return c;
         });
         this.sets.set(e.id, set);
@@ -47,23 +50,15 @@ export class Flames {
       if (Math.random() < dt * 3 * s.size)
         burst({ x: p.x, y: p.y + 0.5 * big, z: p.z }, 1, 2.6, Math.random() < 0.6 ? '#ffab3d' : '#4a4643');
     }
-    const near = [...on, ...w.with('gear').filter(e => e.gear.on && e.gear.shines)].sort(
-      (a, b) => at(a).distanceTo(me) - at(b).distanceTo(me),
-    );
-    this.lights.forEach((l, i) => {
+    const near = on.sort((a, b) => at(a).distanceTo(me) - at(b).distanceTo(me));
+    lights.forEach((l, i) => {
       const e = near[i];
       if (!e) {
         l.intensity = damp(l.intensity, 0, 8, dt);
         return;
       }
-      const p = where(e),
-        lamp = !e.stuff!.burning;
-      l.color.set(lamp ? '#eaf4ff' : '#ff9a3c');
+      const p = where(e);
       l.position.set(p.x, p.y + 1, p.z);
-      if (lamp) {
-        l.intensity = 34 / (1 + i * 0.35);
-        return;
-      }
       l.intensity =
         ((30 * Math.min(2.2, e.stuff!.size)) / (1 + i * 0.35)) *
         (0.86 + Math.sin(w.t * 13 + i) * 0.08 + Math.sin(w.t * 31) * 0.06);

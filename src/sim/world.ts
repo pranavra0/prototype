@@ -4,58 +4,37 @@ import { Vector3, Quaternion } from 'three';
 import type { P2, P3, Look, Entity, With, Events, EventArgs, Made } from './parts';
 import { RULES } from './rules';
 import { stuff } from './matter';
-import type { Water } from './water';
-import { CHUNK, type Land, regionOf } from './land';
-import type { Note } from './regions';
-import type { Rec } from './records';
+import type { Pools } from './pools';
+import type { Land } from './land';
+import type { Goal } from './goals';
 
-/** Fires close together, seen from far away as one. */
-export interface Camp {
-  p: P2;
-  size: number;
-  seen: number; // metres it is noticed from
-  by: Entity | null; // whose fire it is
+/** What it is like out there. All of it can be changed at any time. */
+export interface Sky {
+  dark: boolean;
+  rain: boolean;
+  ice: boolean; // the ground is frozen over
+  gale: P2; // metres a second
 }
 
 const SQUARE = 6, // metres
   square = (x: number, z: number) => ((x & 0x3fff) << 14) | (z & 0x3fff); // far apart may share one: near() checks
 
-/** Numbers from here on belong to what the seed made. The rest are handed out as things appear. */
-const SEEDED = 2 ** 50;
-
 export class World {
   t = 0;
-  clock = 0.04; // share of the day gone. 0 is dawn
-  days = 1;
   entities = new Map<number, Entity>();
   listeners: ((...event: EventArgs) => void)[] = [];
   land!: Land;
-  water!: Water;
+  pools!: Pools;
   me!: Entity;
-  van: Entity | null = null; // the one you last drove
+  goals: Goal[] = [];
+  sky: Sky = { dark: false, rain: false, ice: false, gale: { x: 0, z: 0 } };
   noises: { p: P2; r: number; by: Entity | null; t: number }[] = [];
-  camps: Camp[] = [];
-  shaken = new Map<string, number>();
-  treeHeat = new Map<string, number>();
-  burningTrees = new Set<string>();
-  /** Where physics counts from. It works in small numbers and would lose its footing far out, so this moves along with you. */
-  base: P2 = { x: 0, z: 0 };
-  live = new Set<string>(); // regions that are real now
-  notes = new Map<string, Note>(); // and what is written down about the others
-  written = new Map<number, Rec>(); // everyone and everything in those notes, by id
-  filed = new Set<number>(); // those of them that are not in something else
-  dirty = new Set<number>(); // which of those came, went or changed since the last save
-  dirtyWater = new Set<string>(); // and in which regions water did
-  gone = new Set<number>(); // what the seed makes that has been changed or destroyed, by id
-  fading: { rec: Rec; until: number }[] = [];
+  worn = new Map<string, number>(); // the blows each standing piece has taken
+  hot = new Map<string, number>(); // and how hot it is
+  shaky = false; // something that held other things up has gone
   seeks: { who: Entity; way: Generator<void, P2[]>; then: (path: P2[]) => void }[] = []; // who is looking for a way somewhere
   warmth = 0;
-  blackout = 0; // seconds until you wake up
-  hearth: P2 = { x: 0, z: 0 }; // where that will be: the last fire you sat by
-  sat = 0; // seconds you have been sitting by one
-  calm = 0; // and in peace
   next = 1;
-  private naming: ((look: Look) => number) | null = null;
   private lists = new Map<string, Entity[]>();
   private squares = new Map<number, Entity[]>();
   constructor(
@@ -63,65 +42,11 @@ export class World {
     public R: typeof RAPIER,
   ) {}
   add(name: string, look: Look, parts: Partial<Entity>): Entity {
-    const id = this.naming?.(look) ?? this.next++,
-      e: Entity = { id, name, look, stuff: stuff(look), ...parts };
-    if (this.entities.has(id) || this.written.has(id) || (this.naming && this.sowing && this.gone.has(id))) {
-      this.spare.push(e);
-      return e;
-    }
+    const e: Entity = { id: this.next++, name, look, stuff: stuff(look), ...parts };
     this.entities.set(e.id, e);
     this.changed();
     if (e.body) this.place(e);
     return e;
-  }
-  private sowing = false;
-  private spare: Entity[] = []; // made by the seed, but it already exists or no longer does
-  seeded(id: number) {
-    return id >= SEEDED;
-  }
-  /** Make something that already has a number. */
-  known(id: number, f: () => Entity) {
-    this.naming = () => id;
-    try {
-      return f();
-    } finally {
-      this.naming = null;
-    }
-  }
-  /** Where the numbers of what the seed puts in a region begin. */
-  numbers(cx: number, cz: number, round = 0, first = 0) {
-    return SEEDED + (round & 31) * 2 ** 47 + ((cx & 0xfffff) * 2 ** 20 + (cz & 0xfffff)) * 128 + first;
-  }
-  /** The other way round: which region something is from, and which one of what is there. */
-  numbered(id: number) {
-    const k = id - SEEDED,
-      round = Math.floor(k / 2 ** 47),
-      n = Math.floor((k - round * 2 ** 47) / 128),
-      near = (c: number) => (c >= 2 ** 19 ? c - 2 ** 20 : c);
-    return { cx: near(Math.floor(n / 2 ** 20)), cz: near(n % 2 ** 20), round, n: k % 128 };
-  }
-  /** Make what the seed puts in a region. Everything gets the same number every time. Gives back what is new.
-   *  round: for those who come after others who lived there before. first: where their numbers begin, of 128. */
-  sow(cx: number, cz: number, f: () => void, round = 0, first = 0) {
-    const base = this.numbers(cx, cz, round, first);
-    const made: Entity[] = [];
-    let n = 0;
-    this.sowing = true;
-    this.naming = look => (look === 'wet' ? this.next++ : base + n++);
-    try {
-      f();
-    } finally {
-      this.naming = null;
-      this.sowing = false;
-    }
-    for (let i = 0; i < n; i++) if (this.entities.has(base + i)) made.push(this.entities.get(base + i)!);
-    for (const e of this.spare.splice(0)) {
-      e.dead = true;
-      if (e.body) this.phys.removeRigidBody(e.body.rb);
-      const i = made.findIndex(o => o.id === e.id); // it was here before
-      if (i >= 0) made.splice(i, 1);
-    }
-    return made;
   }
   /** Takes something out of whoever's hands or bed it is in. Where it goes next is up to the caller. */
   detach(item: Entity) {
@@ -142,8 +67,10 @@ export class World {
         this.put(i);
       }
     this.free(e);
-    if (this.seeded(e.id)) this.gone.add(e.id);
-    this.discard(e);
+    e.dead = true;
+    this.entities.delete(e.id);
+    this.changed();
+    if (e.body) this.phys.removeRigidBody(e.body.rb);
   }
   /** Nobody has hold of it, and it has hold of nothing. */
   private free(e: Entity) {
@@ -152,42 +79,12 @@ export class World {
     if (t) t.grips = t.grips!.filter(o => o !== e);
     e.grips = undefined;
   }
-  /** No longer real, with everything it has. It is written down, or not worth it. */
-  forget(e: Entity) {
-    this.free(e);
-    for (const i of [...(e.walker?.load ?? []), ...(e.bed?.items ?? [])]) if (i) this.forget(i);
-    this.discard(e);
-  }
-  private discard(e: Entity) {
-    e.dead = true;
-    this.entities.delete(e.id);
-    this.changed();
-    if (e.body) this.phys.removeRigidBody(e.body.rb);
-  }
-  /** The same point as physics knows it. Everything told to physics goes through here, and what it says through read(). */
-  inner(p: P3) {
-    return { x: p.x - this.base.x, y: p.y, z: p.z - this.base.z };
-  }
   ray(from: P3, dir: P3) {
-    return new this.R.Ray(this.inner(from), dir);
+    return new this.R.Ray(from, dir);
   }
   /** Tells physics where something is. */
   put(e: Entity) {
-    e.body!.rb.setTranslation(this.inner(e.body!.pos), true);
-  }
-  /** Counts from somewhere nearer, once you have gone far enough. Nothing moves, it only gets other numbers. */
-  rebase(p: P2, far = 2000) {
-    const { base } = this;
-    if (Math.abs(p.x - base.x) < far && Math.abs(p.z - base.z) < far) return;
-    const x = regionOf(p.x) * CHUNK,
-      z = regionOf(p.z) * CHUNK,
-      by = { x: base.x - x, z: base.z - z };
-    this.phys.bodies.forEach(b => {
-      const t = b.translation();
-      b.setTranslation({ x: t.x + by.x, y: t.y, z: t.z + by.z }, false);
-    });
-    this.base.x = x;
-    this.base.z = z;
+    e.body!.rb.setTranslation(e.body!.pos, true);
   }
   /** Something came, went, or gained or lost a part: the lists below are out of date. */
   changed() {
@@ -246,17 +143,14 @@ export class World {
   emit<K extends keyof Events>(name: K, data: Events[K]) {
     for (const l of this.listeners) l(...([name, data] as EventArgs));
   }
-  get night() {
-    return this.clock > RULES.night && this.clock < RULES.dawn;
-  }
-  /** Anyone near enough to hear this may come and look. Sound carries further at night. */
+  /** Anyone near enough to hear this may come and look. Sound carries further in the dark. */
   noise(p: P2, r: number, by: Entity | null, made?: Made) {
-    this.noises.push({ p: { x: p.x, z: p.z }, r: r * (this.night ? 1.35 : 1), by, t: this.t });
+    this.noises.push({ p: { x: p.x, z: p.z }, r: r * (this.sky.dark ? 1.35 : 1), by, t: this.t });
     if (made) this.sound(p, r, made);
   }
   /** The same for you alone: nobody looks up at it. */
   sound(p: P2, r: number, made: Made) {
-    this.emit('sound', { ...made, p: { x: p.x, z: p.z }, r: r * (this.night ? 1.35 : 1) });
+    this.emit('sound', { ...made, p: { x: p.x, z: p.z }, r: r * (this.sky.dark ? 1.35 : 1) });
   }
 }
 

@@ -17,7 +17,7 @@ export const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1400);
 export const hud = document.createElement('canvas').getContext('2d')!;
 
 scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, 120, 900);
+scene.fog = new THREE.Fog(SKY, 70, 260);
 const sun = new THREE.DirectionalLight('#ffffff', 1.6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -25,10 +25,6 @@ sun.shadow.normalBias = 0.04;
 Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 160 });
 const ambient = new THREE.HemisphereLight('#ffffff', '#b9bec4', 2);
 scene.add(sun, sun.target, ambient, camera);
-/** Draw as if this were the middle of the world. Graphics cards count in small numbers too. */
-export function centre(p: { x: number; z: number }) {
-  scene.position.set(-p.x, 0, -p.z);
-}
 const DAY = new THREE.Color(SKY),
   NIGHT = new THREE.Color('#14171c');
 /** 1 is day, 0 is night. */
@@ -45,6 +41,8 @@ export const focus = { y: 0 };
 const keys: Record<string, boolean> = {},
   presses: Record<string, number> = {},
   look = { dx: 0, dy: 0 };
+/** Where the pointer is while it is free. */
+export const mouse = { x: 0, y: 0 };
 let clock = 0;
 export const held = (...codes: string[]) => codes.some(k => keys[k]);
 /** True once per press, for a press up to `window` seconds ago. */
@@ -77,25 +75,33 @@ const up = (code: string) => {
 };
 const button = (e: MouseEvent) => (e.button ? 'Mouse' + e.button : 'Mouse');
 addEventListener('keydown', e => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (['Space', 'Tab'].includes(e.code) || e.code.startsWith('Arrow')) e.preventDefault();
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
+  if (['Space', 'Tab', 'Backspace'].includes(e.code) || e.code.startsWith('Arrow')) e.preventDefault();
   if (!e.repeat) down(e.code);
 });
 addEventListener('keyup', e => up(e.code));
+const point = (e: MouseEvent) => {
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+};
 addEventListener('mousemove', e => {
-  if (captured()) {
+  point(e);
+  if (captured() || held('KeyQ', 'Mouse1')) {
     look.dx += e.movementX;
     look.dy += e.movementY;
   }
 });
+/** The pointer is yours, until Escape. */
+export const capture = () => {
+  try {
+    (document.documentElement.requestPointerLock() as any)?.catch?.(() => {});
+  } catch {
+    /* the next click tries again */
+  }
+};
 addEventListener('mousedown', e => {
-  if (captured()) down(button(e));
-  else if (!(e.target as Element).closest?.('a'))
-    try {
-      (document.documentElement.requestPointerLock() as any)?.catch?.(() => {});
-    } catch {
-      /* the next click tries again */
-    }
+  point(e);
+  if (captured() || e.target === hud.canvas) down(button(e));
 });
 addEventListener('mouseup', e => up(button(e)));
 addEventListener('wheel', e => down(e.deltaY < 0 ? 'WheelUp' : 'WheelDown'), { passive: true });
@@ -139,10 +145,9 @@ function drawBits(dt: number) {
     b.life -= dt;
   }
   bits = bits.filter(b => b.life > 0);
-  dots.position.copy(scene.position).negate();
   bits.forEach((b, i) => {
     const s = b.size * Math.min(1, b.life * 4);
-    dots.setMatrixAt(i, m4.makeScale(s, s, s).setPosition(b.p.x + scene.position.x, b.p.y, b.p.z + scene.position.z));
+    dots.setMatrixAt(i, m4.makeScale(s, s, s).setPosition(b.p));
     dots.setColorAt(i, b.color);
   });
   dots.count = bits.length;
@@ -162,12 +167,21 @@ function resize() {
   hud.canvas.style.height = innerHeight + 'px';
   hud.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
+let phys: RAPIER.World | null = null;
+/** An empty world, instead of the one there was. */
+export function empty() {
+  phys?.free();
+  phys = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
+  phys.timestep = STEP;
+  bits = [];
+  return phys;
+}
 export interface Game {
-  init(world: RAPIER.World): Promise<void>;
+  init(): void;
   /** One fixed step, 120 a second. The physics step follows straight after. */
   update(dt: number): void;
-  /** How many steps to take for every one that is due, as far as there is time for them. */
-  pace?(): number;
+  /** How fast time goes: 0 it stands still. */
+  pace(): number;
   draw(dt: number): void;
   hud(): void;
 }
@@ -176,12 +190,10 @@ export async function start(game: Game) {
   document.body.prepend(renderer.domElement, hud.canvas);
   resize();
   addEventListener('resize', resize);
-  const world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
-  world.timestep = STEP;
-  await game.init(world);
+  game.init();
   const step = () => {
     game.update(STEP);
-    world.step();
+    phys!.step();
     clock += STEP;
   };
   const draw = (dt: number) => {
@@ -205,9 +217,8 @@ export async function start(game: Game) {
     const dt = Math.max(0, Math.min((now - last) / 1000, 0.1));
     last = now;
     if (manual) return;
-    let due = 0;
-    for (left += dt; left >= STEP; left -= STEP, due++) step();
-    for (let n = due * ((game.pace?.() ?? 1) - 1); n > 0 && performance.now() - now < 11; n--) step();
+    for (left += dt * game.pace(); left >= STEP; left -= STEP) step();
+    if (!game.pace()) clock += dt; // keys still count
     draw(dt);
   });
   // For the console and for tests: game.step(120) stops real time and moves one second on.

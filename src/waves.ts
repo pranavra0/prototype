@@ -1,16 +1,14 @@
-// Draws the river and the lakes: a sheet over every piece of ground that has water on it, darker the deeper it is, with bits of foam
-// that go as fast as it does. Far off, the river is a ribbon and lakes are where one great sheet comes out of the ground.
-import { cube, WATER } from './blocks';
-import { scene, THREE } from './engine';
-import { CELL, CHUNK, type Chunk, N } from './sim/land';
-import { along, spotAt, stretch } from './sim/rivers';
-import { VALLEY } from './sim/rules';
-import { at, type World } from './sim/world';
+// Draws water that stands there, with bits of foam that go as fast as it does, and whatever is in the air: rain, and dust in the wind.
+import { cube } from './blocks';
+import { camera, THREE } from './engine';
+import { CELL } from './sim/land';
+import type { World } from './sim/world';
 
 const SHALLOW = new THREE.Color('#a9d3ea'),
   DEEP = new THREE.Color('#1f5f93'),
-  FOAM = 260,
-  AROUND = 34; // metres from you there is foam
+  FOAM = 160,
+  DROPS = 420,
+  AROUND = 16; // metres from the camera there is anything in the air
 
 const water = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -19,51 +17,45 @@ const water = new THREE.MeshStandardMaterial({
     opacity: 0.8,
     depthWrite: false,
   }),
-  distant = new THREE.MeshStandardMaterial({ color: WATER, roughness: 0.4 });
+  foamy = new THREE.MeshStandardMaterial({ color: '#eef7fc', roughness: 1 }),
+  airy = new THREE.MeshBasicMaterial({ color: '#dfe9f0', transparent: true, opacity: 0.55 });
+const AHEAD = new THREE.Vector3(0, 0, 1);
 
 export class Waves {
-  private sheets = new Map<string, THREE.Mesh | null>();
-  private ribbons = new THREE.Mesh(new THREE.BufferGeometry(), distant);
-  private foam = new THREE.InstancedMesh(
-    cube,
-    new THREE.MeshStandardMaterial({ color: '#eef7fc', roughness: 1 }),
-    FOAM,
-  );
+  private foam = new THREE.InstancedMesh(cube, foamy, FOAM);
+  private drops = new THREE.InstancedMesh(cube, airy, DROPS);
   private flecks: { x: number; z: number; age: number; long: number }[] = [];
-  constructor(private w: World) {
-    this.ribbons.frustumCulled = this.foam.frustumCulled = false;
-    this.foam.count = 0;
-    scene.add(this.ribbons, this.foam);
+  private bits = Array.from({ length: DROPS }, () =>
+    new THREE.Vector3(Math.random(), Math.random(), Math.random()).multiplyScalar(AROUND * 2),
+  );
+  constructor(
+    private w: World,
+    stage: THREE.Group,
+  ) {
+    this.foam.frustumCulled = this.drops.frustumCulled = false;
+    this.foam.count = this.drops.count = 0;
+    stage.add(this.foam, this.drops);
+    const sheet = this.sheet();
+    if (sheet) stage.add(sheet);
   }
-  /** Keeps up with the ground that is there. */
-  follow(chunks: Map<string, Chunk>) {
-    for (const [key, m] of this.sheets)
-      if (!chunks.has(key)) {
-        if (m) scene.remove(m);
-        m?.geometry.dispose();
-        this.sheets.delete(key);
-      }
-    for (const [key, c] of chunks) if (!this.sheets.has(key)) this.sheets.set(key, this.sheet(c));
-  }
-  private sheet(c: Chunk) {
+  /** Over every square that has water on it, darker the deeper it is. */
+  private sheet() {
     const { land } = this.w,
       pos: number[] = [],
       col: number[] = [],
       color = new THREE.Color();
-    if (land.plain) return null;
-    const corner = (i: number, k: number) => {
-      const x = c.cx * CHUNK + i * CELL,
-        z = c.cz * CHUNK + k * CELL,
-        y = land.level(x, z);
-      return { x: i * CELL, y, z: k * CELL, deep: y - c.high[i * (N + 1) + k] };
-    };
-    for (let i = 0; i < N; i++)
-      for (let k = 0; k < N; k++) {
-        const [a, b, d, e] = [corner(i, k), corner(i, k + 1), corner(i + 1, k + 1), corner(i + 1, k)];
-        if (Math.max(a.deep, b.deep, d.deep, e.deep) <= 0) continue;
-        for (const p of [a, b, d, a, d, e]) {
+    for (let x = -land.half; x < land.half; x += CELL)
+      for (let z = -land.half; z < land.half; z += CELL) {
+        const [a, b, c, d] = [
+          [x, z],
+          [x, z + CELL],
+          [x + CELL, z + CELL],
+          [x + CELL, z],
+        ].map(([x, z]) => ({ x, y: land.level(x, z), z, deep: land.depth(x, z) }));
+        if (!(a.deep + b.deep + c.deep + d.deep)) continue;
+        for (const p of [a, b, c, a, c, d]) {
           pos.push(p.x, p.y, p.z);
-          color.lerpColors(SHALLOW, DEEP, Math.min(1, Math.max(0, p.deep) / 1.8)).toArray(col, col.length);
+          color.lerpColors(SHALLOW, DEEP, Math.min(1, p.deep / 1.8)).toArray(col, col.length);
         }
       }
     if (!pos.length) return null;
@@ -73,84 +65,60 @@ export class Waves {
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, water);
     m.receiveShadow = true;
-    m.position.set(c.cx * CHUNK, 0, c.cz * CHUNK);
-    scene.add(m);
     return m;
   }
-  /** All of the river within sight, except where the real one is there to be seen. */
-  farOff(x: number, z: number, far: number) {
-    const { land } = this.w;
-    if (land.plain) return;
-    const { x: ux, z: uz } = land.lie.down,
-      { u } = along(land, { x, z }),
-      end = VALLEY.rim[0] + 40,
-      pos: number[] = [],
-      S = 12;
-    let was: number[] | null = null;
-    for (let q = Math.floor(Math.max(-end, u - far) / S) * S; q <= Math.min(end, u + far); q += S) {
-      const s = stretch(land, q),
-        ends = [-1, 1].map(e => spotAt(land, q, s.v + e * s.half * 1.1)),
-        here = ends.every(
-          p =>
-            land.chunkAt(p) &&
-            land.chunkAt({ x: p.x + ux * S, z: p.z + uz * S }) &&
-            land.chunkAt({ x: p.x - ux * S, z: p.z - uz * S }),
-        )
-          ? null
-          : ends.flatMap(p => [p.x - x, land.level(p.x, p.z) + 0.3, p.z - z]);
-      if (here && was) {
-        const [a, b, c, d] = [was.slice(0, 3), was.slice(3), here.slice(0, 3), here.slice(3)];
-        pos.push(...a, ...c, ...b, ...b, ...c, ...d);
-      }
-      was = here;
-    }
-    const g = this.ribbons.geometry;
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute(
-      'normal',
-      new THREE.Float32BufferAttribute(
-        pos.map((_, i) => +(i % 3 === 1)),
-        3,
-      ),
-    );
-    this.ribbons.position.set(x, 0, z);
+  draw(dt: number) {
+    this.running(dt);
+    this.falling(dt);
   }
   /** Foam goes with the water, so you can see how fast it is before you are in it. */
-  draw(dt: number) {
-    const { w } = this,
-      me = at(w.me),
-      m4 = new THREE.Matrix4(),
-      turn = new THREE.Quaternion(),
-      up = new THREE.Vector3(0, 1, 0);
-    if (w.land.plain) return;
+  private running(dt: number) {
+    const { land } = this.w,
+      m4 = new THREE.Matrix4();
     for (let tries = 0; tries < 12 && this.flecks.length < FOAM; tries++) {
-      const a = Math.random() * 6.283,
-        d = Math.sqrt(Math.random()) * AROUND,
-        x = me.x + Math.sin(a) * d,
-        z = me.z + Math.cos(a) * d;
-      if (w.land.depth(x, z) > 0.12) this.flecks.push({ x, z, age: 0, long: 3 + Math.random() * 4 });
+      const x = (Math.random() * 2 - 1) * land.half,
+        z = (Math.random() * 2 - 1) * land.half;
+      if (land.depth(x, z) > 0.12) this.flecks.push({ x, z, age: 0, long: 3 + Math.random() * 4 });
     }
     let n = 0;
     this.flecks = this.flecks.filter(f => {
-      const run = w.land.current(f.x, f.z),
+      const run = land.current(f.x, f.z),
         fast = Math.hypot(run.x, run.z);
       f.x += run.x * dt;
       f.z += run.z * dt;
       f.age += dt;
-      if (f.age > f.long || w.land.depth(f.x, f.z) < 0.05 || Math.hypot(f.x - me.x, f.z - me.z) > AROUND + 4)
-        return false;
+      if (f.age > f.long || land.depth(f.x, f.z) < 0.05 || !land.inside(f)) return false;
       if (fast < 0.15) return true; // still water has none
       const size = Math.min(1, f.age, f.long - f.age);
       m4.compose(
-        new THREE.Vector3(f.x - w.base.x, w.land.level(f.x, f.z) + 0.02, f.z - w.base.z),
-        turn.setFromAxisAngle(up, Math.atan2(run.x, run.z)),
+        new THREE.Vector3(f.x, land.level(f.x, f.z) + 0.02, f.z),
+        new THREE.Quaternion().setFromUnitVectors(AHEAD, new THREE.Vector3(run.x / fast, 0, run.z / fast)),
         new THREE.Vector3(0.07 * size, 0.03, (0.12 + fast * 0.3) * size),
       );
       this.foam.setMatrixAt(n++, m4);
       return true;
     });
-    this.foam.position.set(w.base.x, 0, w.base.z);
     this.foam.count = n;
     this.foam.instanceMatrix.needsUpdate = true;
+  }
+  /** Drawn out along the way they go. What leaves on one side comes back on the other. */
+  private falling(dt: number) {
+    const { rain, gale } = this.w.sky,
+      way = new THREE.Vector3(gale.x, rain ? -17 : -0.3, gale.z),
+      fast = way.length(),
+      many = rain ? DROPS : Math.min(120, Math.floor(Math.hypot(gale.x, gale.z) * 12)),
+      wide = AROUND * 2,
+      turn = new THREE.Quaternion().setFromUnitVectors(AHEAD, way.clone().normalize()),
+      size = new THREE.Vector3(0.018, 0.018, fast * 0.035),
+      m4 = new THREE.Matrix4(),
+      p = new THREE.Vector3(),
+      within = (v: number, from: number) => from - AROUND + ((((v - from + AROUND) % wide) + wide) % wide);
+    for (let i = 0; i < many; i++) {
+      const b = this.bits[i].addScaledVector(way, dt);
+      for (const k of ['x', 'y', 'z'] as const) b[k] = within(b[k], camera.position[k]);
+      this.drops.setMatrixAt(i, m4.compose(p.copy(b), turn, size));
+    }
+    this.drops.count = many;
+    this.drops.instanceMatrix.needsUpdate = true;
   }
 }

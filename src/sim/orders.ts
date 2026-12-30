@@ -3,13 +3,13 @@ import { Quaternion, Vector3 } from 'three';
 import type { Aim, Entity, Job, P2, P3, Step } from './parts';
 import { RULES } from './rules';
 import { type World, at, driver, flat, riders, seat } from './world';
-import { join, trusts, warmTo } from './bonds';
-import { pleads } from './missions';
+import { join, trusts } from './bonds';
 import { burden, canLift, drop, leave, might } from './hands';
 import { tell } from './talk';
 import { ACTIONS, interrupt, useOn } from './actions';
 import { close, on } from './jobs';
-import { after, boards, foe } from './chains';
+import { after, boards, foe, operated } from './chains';
+import { pieceAt } from './structures';
 import { restAt } from './carrying';
 
 /** Shout for one of them, or for everybody. It is a noise like any other. One alone comes on foot: out of whatever they sit in,
@@ -24,8 +24,6 @@ export function call(w: World, who: Entity, one: Entity | null = null) {
     if (!e.agent || e === who || flat(at(e), at(who)) > RULES.heard || e.walker!.out > 0) continue;
     e.walker!.gaze = at(who).clone();
     e.walker!.gazeUntil = w.t + 1.5;
-    e.agent.asked = undefined; // and look over there again, if they ask for something
-    if (who === w.me && e.mission?.kind === 'take' && pleads(w, e)) warmTo(w, e, who, RULES.trust); // that is what they wanted
     if (!trusts(e, who)) continue;
     if (e.item?.in?.bed && !seat(e)) drop(w, e);
     interrupt(w, e);
@@ -35,7 +33,7 @@ export function call(w: World, who: Entity, one: Entity | null = null) {
     if (one && v && v !== seat(who)) {
       const rest = driver(v) === e ? riders(v).filter(o => o !== e && o?.agent?.boss === who) : [];
       leave(w, e);
-      tell(w, who, rest as Entity[], [{ target: v, tree: null, point: { x: at(v).x, z: at(v).z } }]);
+      tell(w, who, rest as Entity[], [{ target: v, piece: null, point: { x: at(v).x, z: at(v).z } }]);
       who.walker!.named = e.id;
     }
     came.push(e);
@@ -62,7 +60,7 @@ export function send(w: World, boss: Entity, e: Entity, aim: Aim, job?: Job) {
     { obey } = e.walker!.temper;
   boss.walker!.named = undefined;
   interrupt(w, e);
-  A.order = { target: aim.target, tree: aim.tree, point: aim.point, since: w.t, stuck: 0, had: false, job };
+  A.order = { target: aim.target, piece: aim.piece, point: aim.point, since: w.t, stuck: 0, had: false, job };
   A.task = null;
   A.next = 0;
   A.freeze = w.t + 0.1 + (1 - obey) * 0.9; // the less they care for orders, the longer they look at you first
@@ -76,7 +74,7 @@ export const share = (who: Entity[], t: Entity) => who.reduce((n, e) => n + migh
 
 /** What they would do there, in a word or two. held, ride: what they have and what they sit in by then. */
 export function job(w: World, who: Entity[], s: Step, held: Entity | null, ride: Entity | null = null) {
-  const { target: t, tree, point } = s,
+  const { target: t, piece, point } = s,
     [e] = who;
   if (s.put && held) {
     if (t && foe(e, t)) return 'throw at';
@@ -84,12 +82,18 @@ export function job(w: World, who: Entity[], s: Step, held: Entity | null, ride:
     const id = t && canLift(e, held) && useOn(w, e, held, t);
     return id ? ACTIONS[id].label : 'put it there';
   }
-  if (tree) return 'knock down';
+  if (piece) return w.with('piece').some(e => e.piece[0].id === piece) ? 'put out' : 'knock down';
   const v = seat(e);
-  if (!t) return (v ? who.includes(driver(v)!) : ride) ? 'drive' : 'go there';
+  if (!t)
+    return (v ? who.includes(driver(v)!) : ride)
+      ? 'drive'
+      : !held && w.pools.near(point, 1.6).some(c => c.wet.amount > 0.05)
+        ? 'mop up'
+        : 'go there';
   if (s.kind) return who.some(o => canLift(o, t)) ? 'fetch' : share(who, t) < 1 ? 'drag' : 'carry';
-  if (t.stuff?.burning) return t.stuff.kindling && t.item ? 'feed' : 'put out';
-  if (t.walker) return 'hit';
+  if (operated(w, t)) return 'switch';
+  if (t.stuff?.burning) return 'put out';
+  if (t.walker) return t.walker.out > 0 ? 'help up' : 'hit';
   if (t.van) return boards(t) ? 'get in' : 'help';
   return t.bed ? 'bring' : 'go there';
 }
@@ -104,7 +108,7 @@ const wall = (w: World, who: Entity, from: P3, dir: P3, range: number) =>
     undefined,
     undefined,
     who.body!.rb,
-    c => c.parent()?.isFixed() ?? true,
+    c => w.land.seen(c) && (c.parent()?.isFixed() ?? true),
   );
 
 /** How far along the line of sight something is, and how far its edge is off it for that distance. */
@@ -177,7 +181,7 @@ function meets(e: Entity, from: P3, dir: P3) {
   return { along: middle, off: miss / Math.max(middle, 0.1) };
 }
 
-/** Whatever the line of sight meets first, or passes closest to, else a tree on it, else the ground it meets. */
+/** Whatever the line of sight meets first, or passes closest to, else a piece on it, else the ground it meets. */
 export function aimAt(w: World, who: Entity, from: P3, dir: P3, range = 45): Aim | null {
   const hit = wall(w, who, from, dir, range),
     far = hit ? hit.timeOfImpact : range,
@@ -202,26 +206,26 @@ export function aimAt(w: World, who: Entity, from: P3, dir: P3, range = 45): Aim
       target = e;
     }
   }
-  if (target) return { target, tree: null, point: { x: target.body!.pos.x, z: target.body!.pos.z } };
+  if (target) return { target, piece: null, point: { x: target.body!.pos.x, z: target.body!.pos.z } };
   if (!hit) return null;
   const p = { x: from.x + dir.x * far, z: from.z + dir.z * far },
-    trunk = w.land.boxesNear(p, 1.6).find(b => b.tree),
+    b = pieceAt(w, { x: p.x, y: from.y + dir.y * far, z: p.z }, 0.15),
+    floor = !!b && !b.tip && b.h < 0.6 && dir.y < 0 && from.y + dir.y * far > b.y + b.h / 2 - 0.1, // to walk on, not to knock down
     { pos, half } = who.body!,
     feet = pos.y - half.y - who.walker!.lift,
     k = (feet - from.y) / dir.y, // how far along it is as high as that
     level = from.y + dir.y * far < feet - 0.5 && k > 0 ? { x: from.x + dir.x * k, z: from.z + dir.z * k } : undefined;
-  return trunk
-    ? { target: null, tree: trunk.tree!, point: { x: trunk.x, z: trunk.z } }
-    : { target: null, tree: null, point: p, level };
+  if (floor) return { target: null, piece: null, point: { ...p, on: b.y + b.h / 2 }, level };
+  return b
+    ? { target: null, piece: b.id, point: b.look === 'tree' ? { x: b.x, z: b.z } : p }
+    : { target: null, piece: null, point: p, level };
 }
 
-/** Where things are brought: the nearest fire, or whoever asked. */
-export function campFor(w: World, e: Entity): P2 {
-  const boss = e.agent!.boss,
-    p = boss ? at(boss) : at(e);
-  const near = w.camps.filter(c => flat(c.p, p) < 40).sort((a, b) => flat(a.p, p) - flat(b.p, p))[0];
-  return near?.p ?? { x: p.x, z: p.z };
-}
+/** Where things are brought if nobody said: to whoever asked. */
+export const fromBoss = (e: Entity): P2 => {
+  const { x, z } = at(e.agent!.boss ?? e);
+  return { x, z };
+};
 
 /** How long this one will stand where they were put. */
 export const patience = (e: Entity) => RULES.patience * (1 + e.walker!.temper.obey * 5);

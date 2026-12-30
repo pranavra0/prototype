@@ -4,11 +4,10 @@ import { type World, at, flat } from './world';
 import { burning } from './fire';
 import { inHands } from './hands';
 import { type Me, known } from './planning';
-import { dwelling } from './dwelling';
 import type { Mull } from './wishes';
 import { ordered } from './obeying';
-import { ashore, habits, danger, strangers, grudges, tiedUp, stopFires, hunger, cold } from './needs';
-import { curious, tinkering, gathering, tidying, pleading, idling } from './pastimes';
+import { ashore, habits, danger, errand, grudges, lookOut, rescue, fires } from './needs';
+import { curious, greedy, idling, mopping, tidying, trying } from './pastimes';
 
 export function options(w: World, me: Me): Wish[] {
   const here = me.body.pos;
@@ -23,21 +22,20 @@ export function options(w: World, me: Me): Wish[] {
     wishes: [],
   };
   ordered(m);
-  if (me.agent.order?.job?.why !== 'habit') for (const o of m.wishes) o.told = true;
+  for (const o of m.wishes) o.told = true;
   ashore(m);
+  lookOut(m);
   if (me.mind) habits(m, me.mind);
   else danger(m);
-  strangers(m);
+  errand(m);
   grudges(m);
-  tiedUp(m);
-  stopFires(m);
-  hunger(m);
-  cold(m);
+  rescue(m);
+  fires(m);
   curious(m);
-  if (!me.mind) tinkering(m);
-  if (!pleading(m)) gathering(m);
+  mopping(m);
+  greedy(m);
   tidying(m);
-  dwelling(m);
+  trying(m);
   idling(m);
   return m.wishes.sort((a, b) => b.score - a.score);
 }

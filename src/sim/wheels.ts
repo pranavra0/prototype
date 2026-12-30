@@ -13,7 +13,8 @@ const HIGH = 0.55; // how far up from the ground sideways forces act, so that it
 export function traction(w: World, p: P3, tyre: Tyre) {
   const s = w.land.surface(p.x, p.z);
   return {
-    grip: (s.grip * tyre.grip + s.rough * tyre.bite) * (1 - tyre.slick * w.water.at(p)),
+    grip:
+      (s.grip * tyre.grip + s.rough * tyre.bite) * (1 - tyre.slick * Math.min(1, Math.max(0, w.pools.slick(p)) * 1.2)),
     roll: tyre.roll + tyre.sink * s.rough,
   };
 }
@@ -36,14 +37,11 @@ export function wheels(w: World, e: With<'van'>, on: boolean, load: number, dt: 
   // Pulling the other way brakes first. Nobody at the wheel means the brake is on, until someone takes hold to push.
   const against = go * along < 0 && Math.abs(along) > 0.6,
     braking = on ? against || (!go && Math.abs(along) < 0.6) : !e.grips?.length,
-    engine = on && !against ? (v.throttle * V.torque * (v.fuel > 0 ? 1 : 0.3) * (1 - b.sub * 0.7)) / set.length : 0;
+    engine =
+      on && !against ? (v.throttle * V.torque * (e.liquid!.amount > 0 ? 1 : 0.3) * (1 - b.sub * 0.7)) / set.length : 0;
   let down = 0;
   const pushes: [Vector3, P3][] = []; // worked out for all of them before any is given, or they fight each other
   set.forEach((wheel, i) => {
-    if (wheel.off) {
-      wheel.weight = wheel.slip = wheel.spin = 0;
-      return;
-    }
     const [x, y, z] = V.at[i],
       p = local(e, x, y, z),
       long = V.travel + V.radius;
@@ -73,7 +71,7 @@ export function wheels(w: World, e: With<'van'>, on: boolean, load: number, dt: 
     const n = hit && !sunk ? new Vector3(hit.normal.x, hit.normal.y, hit.normal.z) : w.land.surface(p.x, p.z).n.clone(),
       foot = p.clone().addScaledVector(up, -reach),
       way = (at: Vector3) => {
-        const { x, y, z } = b.rb.velocityAtPoint(w.inner(at));
+        const { x, y, z } = b.rb.velocityAtPoint(at);
         return new Vector3(x, y, z);
       },
       moves = way(foot);
@@ -101,7 +99,7 @@ export function wheels(w: World, e: With<'van'>, on: boolean, load: number, dt: 
     const drag = braking
       ? 0
       : clamp((-vf * share) / dt, -roll * weight, roll * weight) - (on && !go ? vf * share * 0.5 : 0);
-    const push = (f: Vector3, at: Vector3) => pushes.push([f, w.inner(at)]);
+    const push = (f: Vector3, at: Vector3) => pushes.push([f, at]);
     push(
       n
         .clone()
@@ -115,4 +113,33 @@ export function wheels(w: World, e: With<'van'>, on: boolean, load: number, dt: 
   b.rb.resetTorques(true);
   for (const [f, at] of pushes) b.rb.addForceAtPoint(f, at, true); // spread over the step just as gravity is, or it creeps uphill
   v.near = down >= 2;
+}
+
+/** Carts: they roll forwards with a little drag, resist going sideways. Left on a slope, they go. */
+export function rolling(w: World, dt: number) {
+  for (const e of w.with('cart')) {
+    const b = e.body!,
+      c = e.cart,
+      v = b.rb.linvel(),
+      f = new Vector3(0, 0, 1).applyQuaternion(b.q),
+      side = new Vector3(1, 0, 0).applyQuaternion(b.q),
+      up = new Vector3(0, 1, 0).applyQuaternion(b.q).y;
+    const s = w.land.surface(b.pos.x, b.pos.z),
+      grounded = b.pos.y - s.y < b.half.y + 0.35 && up > 0.5;
+    b.col.setFriction(up > 0.5 ? 0.02 : 0.6);
+    b.col.setFrictionCombineRule(up > 0.5 ? w.R.CoefficientCombineRule.Min : w.R.CoefficientCombineRule.Average); // wheels do not care what the floor is made of
+    const { grip } = traction(w, b.pos, TYRES.small),
+      load = e.bed!.items.reduce((n, i) => n + (i?.body!.mass ?? 0), 0);
+    b.mass = 34 + load;
+    b.rb.setAdditionalMass(load, true);
+    if (!grounded) continue;
+    const along = v.x * f.x + v.y * f.y + v.z * f.z,
+      slip = v.x * side.x + v.z * side.z,
+      stop = clamp(slip, -grip * 22 * dt, grip * 22 * dt),
+      drag = (approach(along, 0, (e.grips?.length ? 0.05 : 0.12) * RULES.gravity * dt) - along) * b.mass;
+    b.rb.applyImpulse({ x: -side.x * stop * b.mass + f.x * drag, y: 0, z: -side.z * stop * b.mass + f.z * drag }, true);
+    const a = b.rb.angvel();
+    b.rb.setAngvel({ x: a.x, y: a.y * Math.exp(-dt * 3), z: a.z }, true);
+    c.spin += (along * dt) / 0.17;
+  }
 }

@@ -5,15 +5,11 @@ import type { Entity } from './parts';
 import { type World, at, flat, facing, seat } from './world';
 import { fireNear } from './fire';
 import { RULES } from './rules';
-import { lampAt } from './gear';
 
 const VIEW = { r: 22, cone: 0.55 };
 
 /** 0 not seen, up to 1 in plain sight. Low, careful people and darkness are harder to see. Firelight and a running van are not. */
 export const sees = (w: World, me: Entity, o: Entity) => look(w, me, o, VIEW);
-
-/** The same for those who lie in wait. */
-export const notices = (w: World, me: Entity, o: Entity) => look(w, me, o, { r: RULES.ambush, cone: -0.3 }) > 0;
 
 /** Whether someone could tell what is going on over there, whichever way they are looking. */
 export const witness = (w: World, me: Entity, o: Entity) =>
@@ -24,8 +20,9 @@ function look(w: World, me: Entity, o: Entity, V: { r: number; cone: number }) {
   const a = me.body!.pos,
     b = at(o),
     d = a.distanceTo(b),
-    lit = !!seat(o) || !!fireNear(w, b, 5) || lampAt(w, b, 6) || !!o.stuff?.burning;
-  const r = V.r * (o.walker?.want.careful && !seat(o) ? 0.45 : 1) * (w.night && !lit ? 0.65 : 1) * (seat(o) ? 1.4 : 1),
+    lit = !!seat(o) || !!fireNear(w, b, 5) || !!o.stuff?.burning;
+  const r =
+      V.r * (o.walker?.want.careful && !seat(o) ? 0.45 : 1) * (w.sky.dark && !lit ? 0.65 : 1) * (seat(o) ? 1.4 : 1),
     f = facing(me);
   if (d > r || (((b.x - a.x) * f.x + (b.z - a.z) * f.z) / (d || 1) < V.cone && d > 1.6)) return 0;
   const from = new Vector3(a.x, a.y + me.body!.half.y * 0.7, a.z),
@@ -63,7 +60,10 @@ export function feelings(w: World) {
       if (near < 0.25) continue;
       s.gaze = new Vector3(n.p.x, w.land.y(n.p.x, n.p.z) + 0.4, n.p.z);
       s.gazeUntil = w.t + 1.3;
-      if (near > 0.55 && n.r > 12.5 && !seat(e) && n.by !== seat(e)) {
+      const { agent } = e,
+        news = !agent?.heard || w.t - agent.heard.t > 3 || near > agent.heard.loud * 1.2; // not every toot of a horn
+      if (agent && n.r > 9 && news) agent.heard = { p: n.p, t: w.t, loud: near };
+      if (news && near > 0.55 && n.r > 12.5 && !seat(e) && n.by !== seat(e)) {
         w.emit('startled', { who: e, hard: Math.min(2, n.r / 20) });
         if (e.agent && !s.acting)
           e.agent.freeze = Math.max(e.agent.freeze, w.t + rnd(0.2, 0.6) * (0.4 + s.temper.care));

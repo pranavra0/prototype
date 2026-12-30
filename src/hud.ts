@@ -1,6 +1,6 @@
 // Everything drawn flat over the picture: keys, cubes for people, marks around things. What to show is up to main.ts.
-import { INK, WATER } from './blocks';
-import { camera, hud, scene, THREE } from './engine';
+import { INK } from './blocks';
+import { camera, hud, THREE } from './engine';
 import { clamp } from './math';
 import { colorOf } from './puppet';
 import type { Entity, Look, P3, What } from './sim/parts';
@@ -39,7 +39,7 @@ export function word(text: string, x: number, y: number, align: CanvasTextAlign 
 
 /** Where a place is on screen, or nothing if it is behind you. */
 export function project(p: P3) {
-  const v = new THREE.Vector3(p.x, p.y, p.z).add(scene.position).project(camera);
+  const v = new THREE.Vector3(p.x, p.y, p.z).project(camera);
   return v.z > 1 ? null : { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight };
 }
 
@@ -293,28 +293,33 @@ export function cube(e: Entity, x: number, y: number, size: number, was?: number
 
 /** Colour, width and height of each thing, made very small. */
 const SMALL: Partial<Record<Look, [string, number, number]>> = {
-  wood: ['#8a6a48', 16, 5],
-  beam: ['#9a7650', 20, 5],
+  timber: ['#a37d54', 18, 5],
+  stone: ['#949ba3', 18, 6],
+  iron: ['#66757f', 18, 4],
   trunk: ['#8a6a48', 20, 6],
-  slab: ['#8b939c', 20, 6],
-  tank: ['#d9534a', 16, 9],
-  drum: ['#4f7d8c', 9, 13],
+  drum: ['#56636e', 9, 13],
+  bottle: ['#d9534a', 14, 6],
   tarp: ['#4a86b8', 18, 4],
   lifter: ['#e8e6df', 14, 6],
-  lamp: ['#f4fbff', 8, 11],
+  fan: ['#7d8a99', 12, 12],
+  pad: ['#ffc933', 15, 4],
+  horn: ['#b07cd8', 10, 10],
+  burner: ['#ff6a2a', 11, 7],
+  battery: ['#3d6b52', 13, 9],
+  switch: ['#ffffff', 11, 4],
+  hoist: ['#77838f', 16, 6],
   winch: ['#5f7f78', 13, 8],
   wheel: ['#5b6670', 12, 12],
-  maker: ['#7d8a8c', 12, 14],
   crate: ['#c79a62', 11, 11],
   food: ['#e3bd37', 11, 8],
-  fuel: ['#d9534a', 8, 11],
-  bucket: ['#d9534a', 10, 10],
+  bucket: ['#9aa7b0', 10, 10],
   rope: ['#d0b277', 11, 7],
+  cord: ['#e0563f', 11, 7],
+  wire: ['#3d4650', 11, 7],
   cart: ['#c3c8cd', 18, 6],
-  van: ['#7f97ab', 18, 9],
-  bike: ['#7f97ab', 14, 7],
-  hauler: ['#7f97ab', 20, 8],
-  wet: [WATER, 14, 4],
+  van: ['#e8e6df', 18, 9],
+  hauler: ['#8fa3b5', 20, 8],
+  wet: ['#5fa9d8', 14, 4],
 };
 /** What somebody is at. x: its middle, y: its foot. Null is only a place. */
 export function icon(what: What | null, x: number, y: number) {
@@ -330,14 +335,11 @@ export function icon(what: What | null, x: number, y: number) {
   } else if (what === 'fire' || (typeof what !== 'string' && what.look === 'blaze')) {
     solid(11, 9, '#ff7a2a');
     box(0, 0, 5, 6, '#ffe08a');
-  } else if (what === 'tree') {
-    solid(11, 10, '#7f9a72');
-    box(0, 0, 3, 3, '#8a6a48');
-  } else if (what === 'tower') {
-    solid(6, 14, '#6f767e');
   } else if (typeof what !== 'string' && what.walker) solid(10, 10, colorOf(what));
   else {
-    const [color, w, h] = SMALL[typeof what === 'string' ? what : what.look] ?? [PAPER, 10, 10];
+    const [color, w, h] = SMALL[
+      what === 'piece' ? 'timber' : what === 'noise' ? 'horn' : what === 'wet' ? what : what.look
+    ] ?? [PAPER, 10, 10];
     solid(w, h, color);
   }
 }
@@ -426,46 +428,9 @@ export function gauge(x: number, y: number, h: number, k: number, color: string)
   rect(x, y + h * (1 - clamp(k, 0, 1)), 7, h * clamp(k, 0, 1), color);
 }
 
-/** The places in something, and who or what is in them. x: the left of the first. Gives back how wide that is. */
-export function berths(x: number, y: number, size: number, all: (Entity | null)[]) {
-  all.forEach((e, i) => {
-    const q = x + i * (size + 8);
-    if (e?.walker) return cube(e, q, y, size);
-    rect(q - 3, y - 3, size + 6, size + 6, INK);
-    rect(q - 2, y - 2, size + 4, size + 4, e ? PAPER : EMPTY);
-    if (!e) return;
-    const [color, w, h] = SMALL[e.look] ?? [PAPER, 10, 10],
-      k = Math.min(1, size / Math.max(w, h));
-    rect(q + (size - w * k) / 2, y + (size - h * k) / 2, w * k, h * k, color);
-  });
-  return all.length * (size + 8);
-}
-
-/** Where the sun is, or the moon. k: 0 it comes up, 1 it goes down. */
-export function sky(x: number, y: number, k: number, night: boolean) {
-  const R = 34;
-  for (const [wide, color] of [
-    [5, INK],
-    [2.5, PAPER],
-  ] as const) {
-    hud.beginPath();
-    hud.arc(x, y, R, Math.PI, 0);
-    hud.moveTo(x - R - 8, y);
-    hud.lineTo(x + R + 8, y);
-    hud.lineWidth = wide;
-    hud.strokeStyle = color;
-    hud.stroke();
-  }
-  const a = Math.PI * (1 + clamp(k, 0, 1)),
-    sx = x + Math.cos(a) * R,
-    sy = y + Math.sin(a) * R;
-  rect(sx - 8, sy - 8, 16, 16, INK);
-  rect(sx - 6.5, sy - 6.5, 13, 13, night ? '#c9d4e4' : '#ffd166');
-}
-
 /** Points out something that may be out of sight: over it, or at the edge of the picture on that side. */
-export function towards(p: P3, what: Entity, text: string) {
-  const v = new THREE.Vector3(p.x, p.y, p.z).add(scene.position).applyMatrix4(camera.matrixWorldInverse),
+export function towards(p: P3, text: string, color = '#ffd23f') {
+  const v = new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(camera.matrixWorldInverse),
     s = v.z < 0 ? project(p) : null,
     edge = 60;
   let x = s?.x ?? 0,
@@ -494,8 +459,23 @@ export function towards(p: P3, what: Entity, text: string) {
     hud.fill();
     hud.restore();
   }
-  icon(what, x, y);
-  word(text, x, y + 18, 'center', 12);
+  for (const [r, c] of [
+    [11, INK],
+    [8.5, PAPER],
+    [6, color],
+  ] as const) {
+    hud.beginPath();
+    for (const [a, b] of [
+      [0, -r],
+      [r, 0],
+      [0, r],
+      [-r, 0],
+    ])
+      hud.lineTo(x + a, y + b);
+    hud.fillStyle = c;
+    hud.fill();
+  }
+  word(text, x, y + 26, 'center', 12);
 }
 
 /** What is over it belongs together. */

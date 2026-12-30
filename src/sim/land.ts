@@ -1,22 +1,17 @@
-// The ground, made from a seed as it is needed. Everything here is a function of the place, so it is the same every time you come back.
+// The ground: one small piece of country with an edge round it, and what stands on it. What it is like comes from a Lay, which is
+// all that a scene has to say about it. See places.ts.
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { lerp, smooth } from '../math';
-import type { P2 } from './parts';
-import { fill } from './fill';
-import { along, BANK, carve, currentAt, fallen, riverAt } from './rivers';
-import { RIVER, VALLEY } from './rules';
-import { heaped, placedNear, type Site, sitesNear } from './sites';
-import { topOf, turned } from './solid';
-import { type Lie, type Pad, rim, roll, split, type Valley } from './valley';
+import { lerp } from '../math';
+import type { Look, P2 } from './parts';
+import { turned } from './solid';
 
-export const CELL = 2,
-  N = 24,
-  CHUNK = CELL * N,
-  AROUND = 3; // metres per square, squares per chunk, chunks kept each way
+export const CELL = 2; // metres per square
 
-const STEEP = 0.77; // how upright the ground has to be to stand on
+const STEEP = 0.77, // how upright the ground has to be to stand on
+  EDGE = 40; // metres up that nothing gets over the edge
 
+/** One piece of something that stands there. */
 export interface Box {
   x: number;
   y: number;
@@ -26,9 +21,9 @@ export interface Box {
   d: number;
   yaw: number;
   tip?: number; // radians it slopes down along d. See solid.ts
-  color: string;
-  tree?: string;
-  falls?: string; // what it is called, if it can be blown out of there
+  look: Look; // what it is made of
+  id: string; // those with the same one stand and fall together
+  color?: string;
 }
 
 export interface Stone {
@@ -39,18 +34,15 @@ export interface Stone {
   yaw: number;
 }
 
-export interface Chunk {
-  key: string;
-  cx: number;
-  cz: number;
+/** All there is to say about a place. */
+export interface Lay {
+  half: number; // metres from the middle to the edge
+  high(x: number, z: number): number;
+  loose(x: number, z: number): number; // 0 firm, 1 loose
+  sea: number; // how high the water stands
+  run: P2; // which way it runs, metres a second
   boxes: Box[];
   stones: Stone[];
-  fixed: RAPIER.RigidBody; // one each: physics goes over everything on a body when any of it changes
-  cols: RAPIER.Collider[];
-  high: Float64Array; // height of every corner
-  built: Uint8Array; // squares with something standing on or near them
-  tris: Float32Array;
-  kind: Uint8Array;
 }
 
 /** What it is like to stand somewhere. kind 0 firm, 1 loose, 2 steep. */
@@ -62,159 +54,142 @@ export interface Surface {
   kind: number;
 }
 
-/** Which row of regions a point is in. A region is one piece of ground and everything on it. */
-export const regionOf = (v: number) => Math.floor(v / CHUNK);
-
 export class Land {
-  chunks = new Map<string, Chunk>();
-  gone = new Set<string>();
-  version = 0; // trees that are no longer standing
-  roll = 0; // how often everything was made anew before there was room
-  lie: Lie = { down: { x: 0, z: 1 }, fords: [], gorge: { u: 0, side: 1, long: 0 } };
-  pads: Pad[] = [];
-  valley: Valley | null = null;
-  private heights = new Map<number, number>();
-  private table: (Chunk | undefined)[] = []; // the same chunks, quicker to find
-  private job: Generator<void, Chunk> | null = null;
+  version = 0; // of what stands there
+  readonly half: number;
+  readonly boxes: Box[];
+  readonly stones: Stone[];
+  readonly tris: Float32Array;
+  readonly kinds: Uint8Array;
+  private edge: number[] = [];
+  private n: number; // squares across
+  private highs: Float64Array;
+  private built!: Uint8Array; // squares with something standing on or near them
+  private cols = new Map<Box, RAPIER.Collider>();
+  private fixed: RAPIER.RigidBody;
   constructor(
-    public seed: number,
     private phys: RAPIER.World,
     private R: typeof RAPIER,
-    public plain = false,
-    private base: P2 = { x: 0, z: 0 }, // see World.base
+    private lay: Lay,
   ) {
-    if (plain) return;
-    this.valley = roll(this);
-    fill(this, this.valley);
-    this.heights.clear();
+    const n = (this.n = lay.half),
+      side = n + 1;
+    this.half = lay.half;
+    this.boxes = lay.boxes;
+    this.stones = lay.stones;
+    this.highs = new Float64Array(side * side);
+    for (let i = 0; i < side; i++)
+      for (let k = 0; k < side; k++) this.highs[i * side + k] = lay.high(i * CELL - lay.half, k * CELL - lay.half);
+    const tris: number[] = [],
+      kinds: number[] = [];
+    for (let i = 0; i < n; i++)
+      for (let k = 0; k < n; k++) {
+        const x = i * CELL - lay.half,
+          z = k * CELL - lay.half;
+        for (const [a, b] of [
+          [0, 0],
+          [0, 1],
+          [1, 1],
+          [0, 0],
+          [1, 1],
+          [1, 0],
+        ])
+          tris.push(x + a * CELL, this.corner(i + a, k + b), z + b * CELL);
+        kinds.push(this.surface(x + 0.6, z + 1.4).kind, this.surface(x + 1.4, z + 0.6).kind);
+      }
+    this.tris = new Float32Array(tris);
+    this.kinds = new Uint8Array(kinds);
+    this.fixed = phys.createRigidBody(R.RigidBodyDesc.fixed());
+    phys.createCollider(
+      R.ColliderDesc.trimesh(
+        this.tris,
+        new Uint32Array(tris.length / 3).map((_, i) => i),
+        R.TriMeshFlags.FIX_INTERNAL_EDGES,
+      ).setFriction(0.9),
+      this.fixed,
+    );
+    for (const [x, z] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ])
+      this.edge.push(
+        phys.createCollider(
+          R.ColliderDesc.cuboid(x ? 1 : lay.half + 2, EDGE, z ? 1 : lay.half + 2)
+            .setTranslation(x * (lay.half + 0.5), 0, z * (lay.half + 0.5))
+            .setFriction(0.2),
+          this.fixed,
+        ).handle,
+      );
+    for (const b of this.boxes) this.solidify(b);
+    this.survey();
   }
-  /** 0..1, always the same for the same numbers. */
-  hash(a: number, b: number, salt = 0) {
-    let h =
-      Math.imul(a | 0, 374761393) ^
-      Math.imul(b | 0, 668265263) ^
-      Math.imul(salt + this.seed * 7919 + this.roll * 104729, 1274126177);
-    h = Math.imul(h ^ (h >>> 13), 1103515245);
-    h = Math.imul(h ^ (h >>> 16), 2246822519);
-    return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
-  }
-  noise(x: number, z: number, salt: number) {
-    const i = Math.floor(x),
-      k = Math.floor(z),
-      fx = x - i,
-      fz = z - k,
-      u = fx * fx * (3 - 2 * fx),
-      v = fz * fz * (3 - 2 * fz);
-    return lerp(
-      lerp(this.hash(i, k, salt), this.hash(i + 1, k, salt), u),
-      lerp(this.hash(i, k + 1, salt), this.hash(i + 1, k + 1, salt), u),
-      v,
+  private solidify(b: Box) {
+    this.cols.set(
+      b,
+      this.phys.createCollider(
+        this.R.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2)
+          .setTranslation(b.x, b.y, b.z)
+          .setRotation(turned(b))
+          .setFriction(0.8),
+        this.fixed,
+      ),
     );
   }
-  /** Mostly open country. In large patches there are hills, or flat shelves with short cliffs between them, and here and there
-   *  a mountain. More of those all round. */
-  raw(x: number, z: number) {
-    const rough = smooth(0.42, 0.62, this.noise(x / 340, z / 340, 8)),
-      hills =
-        15 + (this.noise(x / 130, z / 130, 1) * 0.8 + this.noise(x / 48, z / 48, 2) * 0.2 - 0.5) * lerp(12, 34, rough);
-    const range = smooth(0.66, 0.95, this.noise(x / 420, z / 420, 3)) * 55 * smooth(80, 300, Math.hypot(x, z));
-    const h = hills + range + 24 * (1 - smooth(18, 120, Math.hypot(x, z))), // you start on top of something
-      step = 5,
-      f = h / step - Math.floor(h / step);
-    const shelf = (Math.floor(h / step) + smooth(0.38, 0.62, f)) * step;
-    let rel =
-      lerp(h, shelf, smooth(0.5, 0.62, this.noise(x / 260, z / 260, 4)) * smooth(45, 110, Math.hypot(x, z))) +
-      this.noise(x / 6, z / 6, 5) * 0.4;
-    const p = { x, z },
-      { by, step: brink } = fallen(along(this, p).u),
-      river = riverAt(this, x, z);
-    rel = lerp(rel, Math.max(rel, RIVER.level + 1), brink); // no lake lies on a slope
-    rel = split(this, p, rel) + rim(this, x, z);
-    if (!river) return by + rel;
-    const far = Math.hypot(x - VALLEY.middle.x, z - VALLEY.middle.z);
-    return by + lerp(carve(river, rel), rel, smooth(VALLEY.rim[0] + 18, VALLEY.rim[0] + 42, far)); // it goes into the mountain
-  }
-  /** The same, flat where people live. */
-  bed(x: number, z: number, h = this.raw(x, z), last = false) {
-    for (const p of this.pads) {
-      if (last && !p.last) continue;
-      const d = Math.hypot(x - p.x, z - p.z);
-      if (d < p.r * 2) h = lerp(p.y, h, smooth(p.r, p.r * 2, d));
+  /** Notes which squares have something on them. */
+  private survey() {
+    const { n, half } = this;
+    this.built = new Uint8Array(n * n);
+    for (const b of this.boxes) {
+      const r = Math.hypot(b.w, b.d) / 2 + 1,
+        from = (v: number) => Math.max(0, Math.floor((v - r + half) / CELL)),
+        to = (v: number) => Math.min(n - 1, Math.floor((v + r + half) / CELL));
+      for (let i = from(b.x); i <= to(b.x); i++) for (let k = from(b.z); k <= to(b.z); k++) this.built[i * n + k] = 1;
     }
-    return h;
+    this.version++;
+  }
+  private corner(i: number, k: number) {
+    const top = this.n;
+    return this.highs[Math.max(0, Math.min(top, i)) * (top + 1) + Math.max(0, Math.min(top, k))];
   }
   /** How high the water stands, or would if the ground were lower. */
-  level(x: number, z: number) {
-    return this.plain ? -Infinity : RIVER.level + fallen(along(this, { x, z }).u).by;
+  level(_x: number, _z: number) {
+    return this.lay.sea;
   }
   /** Metres of water over the ground. */
   depth(x: number, z: number) {
-    return Math.max(0, this.level(x, z) - this.y(x, z));
+    return Math.max(0, this.lay.sea - this.y(x, z));
+  }
+  /** Which way it runs, metres a second. */
+  current(_x: number, _z: number): P2 {
+    return this.lay.run;
+  }
+  /** Not the edge, which can be seen through. */
+  seen = (c: RAPIER.Collider) => !this.edge.includes(c.handle);
+  inside(p: P2, room = 0) {
+    return Math.max(Math.abs(p.x), Math.abs(p.z)) < this.half - room;
   }
   /** Somewhere to stand: neither steep nor under water. */
   firm(p: P2) {
-    return this.depth(p.x, p.z) < 0.25 && !this.steep(p.x, p.z);
-  }
-  /** The same as kind 2 of surface(), without working out what it is made of. */
-  private steep(x: number, z: number) {
-    const i = Math.floor(x / CELL),
-      k = Math.floor(z / CELL),
-      a = this.corner(i, k),
-      c = this.corner(i + 1, k + 1),
-      first = z / CELL - k >= x / CELL - i,
-      b = first ? this.corner(i, k + 1) : this.corner(i + 1, k);
-    return 1 / Math.hypot((c - b) / CELL, 1, (b - a) / CELL) < STEEP;
-  }
-  /** Which way it runs, metres a second. */
-  current(x: number, z: number): P2 {
-    return currentAt(this, x, z);
-  }
-  /** Height before it is cut into squares. */
-  shape(x: number, z: number) {
-    if (this.plain) return 0;
-    const own = this.raw(x, z);
-    const h = this.bed(x, z, this.bed(x, z, own) + heaped(this, x, z), true);
-    if (h === own) return h;
-    const r = riverAt(this, x, z);
-    return r ? lerp(own, h, smooth(r.half, r.half + BANK, r.d)) : h; // nothing fills up a river
-  }
-  private find(cx: number, cz: number) {
-    const c = this.table[(cx & 15) * 16 + (cz & 15)];
-    return c && c.cx === cx && c.cz === cz ? c : undefined;
-  }
-  private corner(i: number, k: number) {
-    const cx = Math.floor(i / N),
-      cz = Math.floor(k / N),
-      c = this.find(cx, cz);
-    if (c) return c.high[(i - cx * N) * (N + 1) + k - cz * N];
-    const key = (i + 2 ** 24) * 2 ** 25 + k + 2 ** 24;
-    let h = this.heights.get(key);
-    if (h === undefined) this.heights.set(key, (h = this.shape(i * CELL, k * CELL)));
-    return h;
-  }
-  /** 0 firm, 1 loose. */
-  loose(x: number, z: number) {
-    if (this.plain) return 0;
-    const river = riverAt(this, x, z);
-    if (river && river.d < river.half + 2) return 0.8; // gravel
-    return smooth(0.52, 0.66, this.noise(x / 21, z / 21, 6)) * smooth(10, 24, Math.hypot(x, z));
+    return this.inside(p, 0.8) && this.depth(p.x, p.z) < 0.25 && this.surface(p.x, p.z).kind !== 2;
   }
   surface(x: number, z: number): Surface {
-    const i = Math.floor(x / CELL),
-      k = Math.floor(z / CELL),
-      u = x / CELL - i,
-      v = z / CELL - k;
-    const a = this.corner(i, k),
+    const u = (x + this.half) / CELL,
+      v = (z + this.half) / CELL,
+      i = Math.floor(u),
+      k = Math.floor(v),
+      a = this.corner(i, k),
       c = this.corner(i + 1, k + 1),
-      first = v >= u,
-      b = first ? this.corner(i, k + 1) : this.corner(i + 1, k);
-    const dx = (first ? c - b : b - a) / CELL,
+      first = v - k >= u - i,
+      b = first ? this.corner(i, k + 1) : this.corner(i + 1, k),
+      dx = (first ? c - b : b - a) / CELL,
       dz = (first ? b - a : c - b) / CELL,
-      n = new Vector3(-dx, 1, -dz).normalize();
-    const loose = this.loose((i + 0.5) * CELL, (k + 0.5) * CELL),
+      n = new Vector3(-dx, 1, -dz).normalize(),
+      loose = this.lay.loose(x, z),
       steep = n.y < STEEP;
     return {
-      y: a + (first ? v * (b - a) + u * (c - b) : u * (b - a) + v * (c - b)),
+      y: a + (first ? (v - k) * (b - a) + (u - i) * (c - b) : (u - i) * (b - a) + (v - k) * (c - b)),
       n,
       grip: steep ? 0.8 : lerp(0.95, 0.55, loose),
       rough: steep ? 0.5 : loose,
@@ -222,237 +197,63 @@ export class Land {
     };
   }
   y(x: number, z: number) {
-    const i = Math.floor(x / CELL),
-      k = Math.floor(z / CELL),
-      u = x / CELL - i,
-      v = z / CELL - k,
+    const u = (x + this.half) / CELL,
+      v = (z + this.half) / CELL,
+      i = Math.floor(u),
+      k = Math.floor(v),
       a = this.corner(i, k),
       c = this.corner(i + 1, k + 1);
-    if (v < u) {
+    if (v - k < u - i) {
       const b = this.corner(i + 1, k);
-      return a + (u * (b - a) + v * (c - b));
+      return a + (u - i) * (b - a) + (v - k) * (c - b);
     }
     const b = this.corner(i, k + 1);
-    return a + (v * (b - a) + u * (c - b));
-  }
-  chunkAt(p: P2) {
-    return this.find(regionOf(p.x), regionOf(p.z));
-  }
-  /** The pieces of ground within r of a point: mostly one. */
-  private pieces(p: P2, r: number) {
-    const out: Chunk[] = [];
-    for (let x = Math.floor((p.x - r) / CHUNK); x <= Math.floor((p.x + r) / CHUNK); x++)
-      for (let z = Math.floor((p.z - r) / CHUNK); z <= Math.floor((p.z + r) / CHUNK); z++) {
-        const c = this.chunkAt({ x: (x + 0.5) * CHUNK, z: (z + 0.5) * CHUNK });
-        if (c) out.push(c);
-      }
-    return out;
+    return a + (v - k) * (b - a) + (u - i) * (c - b);
   }
   /** Nothing here but the ground itself. */
   bare(p: P2) {
-    const c = this.chunkAt(p);
-    return !!c && !c.built[(Math.floor(p.x / CELL) - c.cx * N) * N + Math.floor(p.z / CELL) - c.cz * N];
+    const i = Math.floor((p.x + this.half) / CELL),
+      k = Math.floor((p.z + this.half) / CELL);
+    return i >= 0 && k >= 0 && i < this.n && k < this.n && !this.built[i * this.n + k];
   }
   stonesNear(p: P2, r: number) {
-    return this.pieces(p, r + 0.4).flatMap(c => c.stones.filter(s => Math.hypot(s.x - p.x, s.z - p.z) < r + s.r));
+    return this.stones.filter(s => Math.hypot(s.x - p.x, s.z - p.z) < r + s.r);
   }
-  /** Whatever of them comes within r of a point, however big it is, up to a region across. */
+  /** Whatever comes within r of a point, however big it is. Not trees: nobody walks on those. */
   boxesOver(p: P2, r: number) {
-    return this.pieces(p, r + CHUNK / 2).flatMap(c =>
-      c.boxes.filter(b => !b.tree && Math.hypot(b.x - p.x, b.z - p.z) < r + Math.hypot(b.w, b.d) / 2),
-    );
+    return this.boxes.filter(b => b.look !== 'tree' && Math.hypot(b.x - p.x, b.z - p.z) < r + Math.hypot(b.w, b.d) / 2);
   }
   boxesNear(p: P2, r: number) {
-    return this.pieces(p, r).flatMap(c => c.boxes.filter(b => Math.hypot(b.x - p.x, b.z - p.z) < r));
+    return this.boxes.filter(b => Math.hypot(b.x - p.x, b.z - p.z) < r);
   }
-
-  /** Made in slices, so that walking never has to wait for it. */
-  private *build(cx: number, cz: number): Generator<void, Chunk> {
-    const tris = new Float32Array(N * N * 18),
-      kind = new Uint8Array(N * N * 2),
-      key = cx + ',' + cz,
-      x0 = cx * CHUNK,
-      z0 = cz * CHUNK;
-    let n = 0,
-      t = 0;
-    for (let i = 0; i < N; i++) {
-      yield;
-      for (let k = 0; k < N; k++) {
-        const I = cx * N + i,
-          K = cz * N + k,
-          v = (a: number, b: number) => {
-            tris[n++] = (i + a) * CELL; // from the corner of this piece
-            tris[n++] = this.corner(I + a, K + b);
-            tris[n++] = (k + b) * CELL;
-          };
-        v(0, 0);
-        v(0, 1);
-        v(1, 1);
-        v(0, 0);
-        v(1, 1);
-        v(1, 0);
-        kind[t++] = this.surface((I + 0.3) * CELL, (K + 0.7) * CELL).kind;
-        kind[t++] = this.surface((I + 0.7) * CELL, (K + 0.3) * CELL).kind;
-      }
-    }
-    const high = new Float64Array((N + 1) * (N + 1));
-    for (let i = 0; i <= N; i++)
-      for (let k = 0; k <= N; k++) high[i * (N + 1) + k] = this.corner(cx * N + i, cz * N + k);
-    const boxes: Box[] = [],
-      stones: Stone[] = [],
-      { R, phys } = this,
-      cols: RAPIER.Collider[] = [];
-    const inside = (p: P2) => p.x >= x0 && p.x < x0 + CHUNK && p.z >= z0 && p.z < z0 + CHUNK,
-      about: Box[] = []; // and what reaches in from next door
-    for (const s of sitesNear(this, { x: x0 + CHUNK / 2, z: z0 + CHUNK / 2 }, CHUNK * 1.1)) {
-      boxes.push(...(s.by.get(key) ?? []));
-      for (let i = -1; i <= 1; i++)
-        for (let k = -1; k <= 1; k++) about.push(...(s.by.get(cx + i + ',' + (cz + k)) ?? []));
-    }
-    const stood = [-1, 0, 1].flatMap(i => [-1, 0, 1].flatMap(k => placedNear(this, cx + i, cz + k)));
-    for (let i = 0; i < 6; i++) {
-      yield;
-      for (let k = 0; k < 6; k++) {
-        // trees and stones, at most one of each per 8 m
-        const I = cx * 6 + i,
-          K = cz * 6 + k,
-          x = (I + 0.15 + this.hash(I, K, 11) * 0.7) * 8,
-          z = (K + 0.15 + this.hash(I, K, 12) * 0.7) * 8,
-          s = this.surface(x, z);
-        const clear =
-          Math.hypot(x, z) > (this.plain ? 22 : 9) &&
-          !stood.some(o => Math.hypot(o.x - x, o.z - z) < o.r + 0.6) &&
-          !about.some(b => b.y - b.h / 2 < s.y + 9 && topOf(b, x, z, 1.2) !== null);
-        const t = treeKey(x, z);
-        if (
-          clear &&
-          s.y > this.level(x, z) + 0.3 &&
-          !this.gone.has(t) &&
-          s.kind !== 2 &&
-          this.hash(I, K, 13) < smooth(0.45, 0.75, this.noise(x / 60, z / 60, 7)) * 0.5 + 0.02
-        )
-          boxes.push(...tree(x, s.y, z, 3.5 + this.hash(I, K, 14) * 2.5));
-        for (let j = 0; j < 4; j++) {
-          const sx = (I + this.hash(I, K, 20 + j)) * 8,
-            sz = (K + this.hash(I, K, 30 + j)) * 8,
-            g = this.surface(sx, sz);
-          if (inside({ x: sx, z: sz }) && g.kind !== 2 && this.hash(I, K, 40 + j) < 0.06 + g.rough * 0.45)
-            stones.push({
-              x: sx,
-              y: g.y,
-              z: sz,
-              r: 0.14 + this.hash(I, K, 50 + j) * 0.2,
-              yaw: this.hash(I, K, 60 + j) * 3,
-            });
-        }
-      }
-    }
-    yield;
-    const built = new Uint8Array(N * N),
-      mark = (b: Box) => {
-        const r = Math.hypot(b.w, b.d) / 2 + 1,
-          from = (v: number, o: number) => Math.max(0, Math.floor((v - r - o) / CELL)),
-          to = (v: number, o: number) => Math.min(N - 1, Math.floor((v + r - o) / CELL));
-        for (let i = from(b.x, x0); i <= to(b.x, x0); i++)
-          for (let k = from(b.z, z0); k <= to(b.z, z0); k++) built[i * N + k] = 1;
-      };
-    for (const b of boxes) mark(b);
-    for (const b of about) mark(b);
-    const fixed = phys.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(x0 - this.base.x, 0, z0 - this.base.z)),
-      index = new Uint32Array(tris.length / 3).map((_, i) => i);
-    cols.push(
-      phys.createCollider(
-        R.ColliderDesc.trimesh(tris, index, R.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(0.9),
-        fixed,
-      ),
-    );
-    yield;
-    for (const b of boxes)
-      cols.push(
-        phys.createCollider(
-          R.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2)
-            .setTranslation(b.x - x0, b.y, b.z - z0)
-            .setRotation(turned(b))
-            .setFriction(0.8),
-          fixed,
-        ),
-      );
-    return { key, cx, cz, boxes, stones, fixed, cols, high, built, tris, kind };
+  /** All with that name. Empty: it no longer stands. */
+  pieces(id: string) {
+    return this.boxes.filter(b => b.id === id);
   }
-  /** Take a tree out of the ground, or whatever else can go. Gives back what it was, or null if it is not there. */
-  uproot(tree: string): Box[] | null {
-    for (const c of this.chunks.values()) {
-      const out: Box[] = [];
-      for (let i = c.boxes.length - 1; i >= 0; i--)
-        if (c.boxes[i].tree === tree || c.boxes[i].falls === tree) {
-          out.unshift(...c.boxes.splice(i, 1));
-          const [col] = c.cols.splice(i + 1, 1);
-          if (col) this.phys.removeCollider(col, false);
-        }
-      if (out.length) {
-        this.gone.add(tree);
-        this.version++;
-        return out;
-      }
+  /** Something new stands there. */
+  raise(boxes: Box[]) {
+    this.boxes.push(...boxes);
+    for (const b of boxes) this.solidify(b);
+    this.survey();
+  }
+  /** Takes something out of there. Gives back what it was. */
+  uproot(id: string): Box[] {
+    const out = this.pieces(id);
+    for (const b of out) {
+      this.boxes.splice(this.boxes.indexOf(b), 1);
+      this.phys.removeCollider(this.cols.get(b)!, true);
+      this.cols.delete(b);
     }
-    return null;
-  }
-  /** This piece and all those round it are there to stand on. */
-  solid(cx: number, cz: number) {
-    for (let i = -1; i <= 1; i++)
-      for (let k = -1; k <= 1; k++) if (!this.chunks.has(cx + i + ',' + (cz + k))) return false;
-    return true;
-  }
-  /** Everything big within so far. */
-  sites(p: P2, range: number): Site[] {
-    return sitesNear(this, p, range, 'big');
-  }
-  /** Keep the ground around someone solid: a slice of the nearest missing piece, or all of it at once. */
-  keep(p: P2, all = false) {
-    if (this.heights.size > 400_000) this.heights.clear(); // only a memory of what shape() says, so it can be forgotten
-    const cx = regionOf(p.x),
-      cz = regionOf(p.z);
-    for (const [key, c] of this.chunks)
-      if (Math.max(Math.abs(c.cx - cx), Math.abs(c.cz - cz)) > AROUND + 1) {
-        this.phys.removeRigidBody(c.fixed);
-        this.chunks.delete(key);
-        this.table[(c.cx & 15) * 16 + (c.cz & 15)] = undefined;
-      }
-    const finish = (job: Generator<void, Chunk>, slices: number) => {
-      for (let n = 0; n < slices; n++) {
-        const r = job.next();
-        if (!r.done) continue;
-        this.chunks.set(r.value.key, r.value);
-        this.table[(r.value.cx & 15) * 16 + (r.value.cz & 15)] = r.value;
-        return true;
-      }
-      return false;
-    };
-    if (this.job) {
-      if (!finish(this.job, all || !this.chunkAt(p) ? 1e9 : 2)) return;
-      this.job = null;
-      if (!all && this.chunkAt(p)) return;
-    }
-    for (let r = 0; r <= AROUND; r++)
-      for (let i = -r; i <= r; i++)
-        for (let k = -r; k <= r; k++) {
-          if (Math.max(Math.abs(i), Math.abs(k)) !== r || this.chunks.has(cx + i + ',' + (cz + k))) continue;
-          const job = this.build(cx + i, cz + k);
-          if (all || r === 0) finish(job, 1e9);
-          else {
-            this.job = job;
-            return;
-          }
-        }
+    if (out.length) this.survey();
+    return out;
   }
 }
 
-const treeKey = (x: number, z: number) => Math.round(x * 10) + ',' + Math.round(z * 10);
-
+/** A trunk, and what grows on it. */
 export function tree(x: number, y: number, z: number, h: number): Box[] {
-  const tree = treeKey(x, z);
+  const id = `tree ${x.toFixed(1)} ${z.toFixed(1)}`;
   return [
-    { x, y: y + h / 2 - 0.5, z, w: 0.4, h: h + 1, d: 0.4, yaw: 0, color: '#8a6a48', tree },
-    { x, y: y + h + 0.6, z, w: 2, h: 2.2, d: 2, yaw: 0, color: '#7f9a72', tree },
+    { x, y: y + h / 2 - 0.5, z, w: 0.4, h: h + 1, d: 0.4, yaw: 0, look: 'tree', id },
+    { x, y: y + h + 0.6, z, w: 2, h: 2.2, d: 2, yaw: 0, look: 'tree', id, color: '#7f9a72' },
   ];
 }

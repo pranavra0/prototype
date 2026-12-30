@@ -1,10 +1,8 @@
 // What somebody has in mind while they weigh things up, and how they come to want something.
-import { RULES } from './rules';
 import { Vector3 } from 'three';
 import type { P2, Temper, What, Wish, Entity } from './parts';
 import { type World, flat } from './world';
 import { type Me, type Step, taken, shunned } from './planning';
-import { campFor } from './orders';
 
 /** What someone has in mind while they weigh things up. */
 export interface Mull {
@@ -78,10 +76,3 @@ export function awayFrom(p: P2, from: P2, far: number): P2 {
   const d = flat(p, from) || 1;
   return { x: from.x + ((from.x - p.x) / d) * far, z: from.z + ((from.z - p.z) / d) * far };
 }
-
-/** How far from a fire things are put down. Nobody wants fuel near it. */
-export const pile = (e: Entity) => (e.stuff?.fuels ? RULES.fuelAway : RULES.pile);
-
-/** What this is wanted for: wood that goes to a fire is for the fire, the rest for itself. */
-export const use = (w: World, me: Me, t: Entity): What =>
-  t.stuff?.kindling && !t.cart && w.camps.some(c => flat(c.p, campFor(w, me)) < 0.1) ? 'fire' : t;

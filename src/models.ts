@@ -1,14 +1,14 @@
 // What each thing looks like. Every look needs a line here, or it will not compile.
-import { BURNT, COOKED } from './sim/matter';
-import { INK, part, WATER, type Model } from './blocks';
+import { FLUIDS } from './sim/matter';
+import { INK, part, type Model } from './blocks';
 import { burst, mat, scene, THREE } from './engine';
 import { clamp, damp } from './math';
 import { creature } from './puppet';
-import type { Entity, Look } from './sim/parts';
-import { RULES, VEHICLES, type Vehicle, type VehicleKind } from './sim/rules';
-import { driver, type World } from './sim/world';
+import type { Entity, Look, Sense } from './sim/parts';
+import { GEAR, VEHICLES, type Vehicle, type VehicleKind } from './sim/rules';
+import { driver } from './sim/world';
 
-/** Shared by every van and always there: when the number of lights changes, everything on screen has to be prepared again. */
+/** Shared by every vehicle and always there: when the number of lights changes, everything on screen has to be prepared again. */
 const beam = new THREE.SpotLight('#fff3d6', 0, 60, 0.55, 0.5, 1.2);
 let beamOf = 0;
 scene.add(beam, beam.target);
@@ -19,8 +19,8 @@ function fuelMark(to: THREE.Object3D, [x, y, z]: [number, number, number], [w, h
   part(to, '#ffffff', [x, y, z], [w + 0.012, h * 0.24, d + 0.012]);
 }
 
-/** Anything that floats: a box with a cab or without, from its numbers. */
-const floats = (kind: VehicleKind) => (): Model => {
+/** A vehicle: a box with a cab or without, from its numbers. */
+const drives = (kind: VehicleKind) => (): Model => {
   const root = new THREE.Group(),
     box = new THREE.Group(),
     { half, cab, sides, color: c, wheels }: Vehicle = VEHICLES[kind],
@@ -111,7 +111,7 @@ const floats = (kind: VehicleKind) => (): Model => {
           .applyQuaternion(root.quaternion)
           .add(root.position);
         beam.target.position.set(0, -1.5, 14).applyQuaternion(root.quaternion).add(root.position);
-        beam.intensity = damp(beam.intensity, on && dark(w) < 0.6 ? 160 : 0, 6, dt);
+        beam.intensity = damp(beam.intensity, on && w.sky.dark ? 160 : 0, 6, dt);
       }
       pads.forEach((p, i) => {
         p.position.y = -Y - 0.08 + (on ? Math.sin(w.t * 40 + i * 2) * 0.015 : 0);
@@ -119,7 +119,6 @@ const floats = (kind: VehicleKind) => (): Model => {
       });
       turning.forEach(({ hub, tyre, y }, i) => {
         const t = v.wheels![i];
-        tyre.visible = !t.off;
         hub.position.y = damp(hub.position.y, y - t.drop, 25, dt);
         hub.rotation.y = t.steer;
         tyre.rotation.x = t.angle;
@@ -143,8 +142,8 @@ const floats = (kind: VehicleKind) => (): Model => {
   };
 };
 
-/** A rope, or a winch with a rope on it. */
-function rope(winch = false): Model {
+/** A rope, or whatever else runs like one, or a winch with one on it. */
+function rope(color = '#d0b277', winch = false): Model {
   const root = new THREE.Group(),
     coil = [0, 1, 2].map(i =>
       winch
@@ -154,16 +153,16 @@ function rope(winch = false): Model {
             [(i - 1) * 0.2, 0, 0],
             [i % 2 ? 0.26 : 0.08, i % 2 ? 0.22 : 0.36, i % 2 ? 0.22 : 0.44],
           )
-        : part(root, i % 2 ? '#b99a5e' : '#d0b277', [0, i * 0.06 - 0.06, 0], [0.4 - i * 0.05, 0.06, 0.4 - i * 0.05]),
+        : part(root, i % 2 ? INK : color, [0, i * 0.06 - 0.06, 0], [0.4 - i * 0.05, 0.06, 0.4 - i * 0.05]),
     ),
     lamp = winch ? part(root, INK, [0, 0.2, 0], [0.09, 0.08, 0.09]) : null,
-    bits = Array.from({ length: 10 }, () => part(root, '#d0b277', [0, 0, 0], [0.05, 0.05, 1]));
+    bits = Array.from({ length: 10 }, () => part(root, color, [0, 0, 0], [0.05, 0.05, 1]));
   return {
     root,
     tick(e, _dt, w) {
       const { line, b, long } = e.rope!;
       coil.forEach(c => (c.visible = !b || winch));
-      if (lamp) lamp.material = mat(e.gear!.on && w.t % 0.5 < 0.25 ? '#ffab3d' : INK);
+      if (lamp) lamp.material = mat(e.gear!.runs && w.t % 0.5 < 0.25 ? '#ffab3d' : INK);
       bits.forEach(m => (m.visible = !!line));
       if (!line) return;
       // It hangs, the more the looser it is, unless it lies over an edge.
@@ -194,44 +193,48 @@ function rope(winch = false): Model {
   };
 }
 
-/** Two bars across each other, where an eye was. */
-function shutEye(to: THREE.Object3D, p: [number, number, number], size: number) {
-  for (const s of [-1, 1]) part(to, INK, p, [size, 0.02, size * 0.28]).rotation.y = (s * Math.PI) / 4;
-}
+/** A lamp that says whether something runs. */
+const lamp = (to: THREE.Object3D, x: number, y: number, z: number) => part(to, INK, [x, y, z], [0.1, 0.06, 0.1]);
+const RUNS = '#ffab3d';
 
-export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
-  person: creature,
-  guard: creature,
-  little: creature,
-  wood: () => {
-    const root = new THREE.Group();
-    const m = part(root, '#8a6a48', [0, 0, 0], [0.9, 0.26, 0.26]);
+/** A piece of whatever it is made of, as big as it is. */
+const block =
+  (color: string, black = color) =>
+  (e: Entity): Model => {
+    const root = new THREE.Group(),
+      { x, y, z } = e.body!.half,
+      m = part(root, e.color ?? color, [0, 0, 0], [x * 2, y * 2, z * 2]);
     return {
       root,
       tick(e) {
         const s = e.stuff!,
-          k = 0.45 + 0.55 * clamp(s.left / s.lasts, 0, 1);
-        m.scale.set(0.9 * k ** 0.4, 0.26 * k, 0.26 * k);
-        m.material = mat(s.left < s.lasts * 0.97 ? (s.left < s.lasts * 0.6 ? '#2f2824' : '#5a4632') : '#8a6a48');
+          k = s.lasts ? clamp(s.left / s.lasts, 0, 1) : 1;
+        m.scale.set(x * 2, y * 2 * (0.5 + 0.5 * k), z * 2 * (0.5 + 0.5 * k));
+        m.material = mat(k < 0.95 ? black : (e.color ?? color));
       },
     };
-  },
-  fuel: () => {
-    const root = new THREE.Group();
-    fuelMark(root, [0, -0.03, 0], [0.4, 0.46, 0.26]);
-    part(root, INK, [0.08, 0.23, 0], [0.12, 0.08, 0.12]);
-    return { root };
-  },
+  };
+
+/** What each sense of a switch is shown as. */
+export const SENSE: Record<Sense, string> = {
+  hand: '#ffffff',
+  weight: '#9a7650',
+  noise: '#b07cd8',
+  heat: '#ff6a2a',
+  wet: '#5fa9d8',
+  near: '#6fbf5a',
+};
+
+export const MODELS: Record<Exclude<Look, 'wet' | 'tree'>, (e: Entity) => Model> = {
+  person: creature,
+  guard: creature,
+  timber: block('#9a7650', '#3a2f28'),
+  stone: block('#8b939c'),
+  iron: block('#5b6b78'),
   food: () => {
     const root = new THREE.Group();
-    const m = part(root, '#e3bd37', [0, 0, 0], [0.34, 0.24, 0.34]);
-    return {
-      root,
-      tick(e) {
-        const d = e.stuff!.done;
-        m.material = mat(d > BURNT ? '#2a2522' : d > COOKED ? '#a8622c' : '#e3bd37');
-      },
-    };
+    part(root, '#e3bd37', [0, 0, 0], [0.34, 0.24, 0.34]);
+    return { root };
   },
   crate: () => {
     const root = new THREE.Group();
@@ -240,31 +243,51 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
     return { root };
   },
   rope: () => rope(),
-  winch: () => rope(true),
+  cord: () => rope('#e0563f'),
+  wire: () => rope('#3d4650'),
+  winch: () => rope('#d0b277', true),
+  // A barrel, with a band as high as it is full, in the colour of what is in it
   drum: () => {
-    const root = new THREE.Group();
-    for (let k = 0; k < 4; k++) part(root, '#4f7d8c', [0, 0, 0], [0.59, 0.88, 0.25]).rotation.y = (k * Math.PI) / 4;
-    for (const y of [-0.43, 0, 0.43])
-      for (let k = 0; k < 2; k++) part(root, '#3b606c', [0, y, 0], [0.62, 0.05, 0.3]).rotation.y = k * 1.57;
-    part(root, INK, [0, 0.445, 0], [0.38, 0.02, 0.38]);
-    const mark = new THREE.Group(),
-      water = part(root, WATER, [0, 0.46, 0], [0.38, 0.02, 0.38]);
-    fuelMark(mark, [0, 0.1, 0], [0.61, 0.3, 0.61]);
-    root.add(mark);
+    const root = new THREE.Group(),
+      band: THREE.Mesh<THREE.BufferGeometry, THREE.Material>[] = [];
+    for (let k = 0; k < 4; k++) {
+      part(root, '#56636e', [0, 0, 0], [0.59, 0.96, 0.25]).rotation.y = (k * Math.PI) / 4;
+      const b = part(root, INK, [0, 0, 0], [0.62, 0.9, 0.27]);
+      b.rotation.y = (k * Math.PI) / 4;
+      band.push(b);
+    }
+    for (const y of [-0.47, 0.47])
+      for (let k = 0; k < 4; k++) part(root, INK, [0, y, 0], [0.64, 0.05, 0.28]).rotation.y = (k * Math.PI) / 4;
     return {
       root,
       tick(e) {
-        mark.visible = !!e.kilos;
-        water.visible = e.liquid!.amount > 4;
+        const l = e.liquid!,
+          k = l.amount / l.capacity;
+        for (const b of band) {
+          b.visible = k > 0.02;
+          b.scale.y = 0.88 * k;
+          b.position.y = -0.44 + 0.44 * k;
+          b.material = mat(FLUIDS[l.what].color);
+        }
       },
     };
   },
-  // Lying down, with nobody looking out of it any more
-  hull: () => {
+  // Gas under pressure, with a valve at one end
+  bottle: () => {
     const root = new THREE.Group();
-    part(root, '#4b5058', [0, 0, 0], [0.76, 0.6, 1.5]);
-    for (const x of [-0.17, 0.17]) shutEye(root, [x, 0.31, 0.45], 0.2);
-    return { root };
+    for (let k = 0; k < 2; k++)
+      part(root, k ? '#c8483e' : '#d9534a', [0.04, 0, 0], [0.7, 0.28, 0.28]).rotation.x = (k * Math.PI) / 4;
+    part(root, INK, [-0.36, 0, 0], [0.1, 0.14, 0.14]);
+    part(root, '#ffffff', [0.1, 0, 0], [0.1, 0.3, 0.3]);
+    return {
+      root,
+      tick(e, dt) {
+        if (!e.jet || Math.random() > dt * 60) return;
+        const b = e.body!,
+          p = new THREE.Vector3(-0.5, 0, 0).applyQuaternion(b.q).add(b.pos);
+        burst(p, 2, 3, e.stuff!.heat > 0.8 ? RUNS : '#ffffff');
+      },
+    };
   },
   tarp: () => {
     const root = new THREE.Group(),
@@ -293,7 +316,7 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
     return {
       root,
       tick(e, dt, w) {
-        const { on } = e.gear!;
+        const on = e.gear!.runs;
         pad.material = mat(on ? '#ffab3d' : INK);
         pad.position.y = -0.09 + (on ? Math.sin(w.t * 40) * 0.012 : 0);
         if (on && Math.random() < dt * 9) {
@@ -303,14 +326,116 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
       },
     };
   },
-  lamp: () => {
+  fan: () => {
+    const root = new THREE.Group(),
+      blades = new THREE.Group();
+    for (const [x, y, w, h] of [
+      [0, 0.42, 0.9, 0.08],
+      [0, -0.42, 0.9, 0.08],
+      [0.42, 0, 0.08, 0.9],
+      [-0.42, 0, 0.08, 0.9],
+    ])
+      part(root, '#7d8a99', [x, y, 0], [w, h, 0.44]);
+    root.add(blades);
+    for (const r of [0, 1]) part(blades, INK, [0, 0, 0.02], [0.74, 0.13, 0.05]).rotation.z = r * 1.57;
+    const l = lamp(root, 0, 0.48, 0);
+    let fast = 0;
+    return {
+      root,
+      tick(e, dt) {
+        const on = e.gear!.runs;
+        fast = damp(fast, on ? 26 : 0, 2, dt);
+        blades.rotation.z += fast * dt;
+        l.material = mat(on ? RUNS : INK);
+        if (!on || Math.random() > dt * 24) return;
+        const b = e.body!,
+          at = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, 0.4 + Math.random() * 5);
+        burst(at.applyQuaternion(b.q).add(b.pos), 1, 0.8, '#ffffff');
+      },
+    };
+  },
+  // A plate on a strong spring
+  pad: () => {
     const root = new THREE.Group();
-    part(root, INK, [0, -0.16, 0], [0.26, 0.08, 0.26]);
-    part(root, INK, [0, 0.16, 0], [0.26, 0.06, 0.26]);
-    const glass: THREE.Mesh<THREE.BufferGeometry, THREE.Material> = part(root, '#c9d3d8', [0, 0, 0], [0.2, 0.26, 0.2]),
-      lit = new THREE.MeshBasicMaterial({ color: '#f4fbff' }),
-      off = glass.material;
-    return { root, tick: e => void (glass.material = e.gear!.on ? lit : off) };
+    part(root, '#5b6670', [0, -0.05, 0], [1.2, 0.1, 1.2]);
+    const top = part(root, '#ffc933', [0, 0.05, 0], [1.05, 0.08, 1.05]),
+      l = lamp(root, 0.52, 0.03, 0.52);
+    let up = 0;
+    return {
+      root,
+      kick: what => void (what === 'kicked' && (up = 0.5)),
+      tick(e, dt, w) {
+        const ready = e.gear!.runs && w.t >= e.gear!.ready!;
+        up = damp(up, 0, 7, dt);
+        top.position.y = 0.05 + up;
+        l.material = mat(ready ? RUNS : INK);
+      },
+    };
+  },
+  horn: () => {
+    const root = new THREE.Group();
+    part(root, '#7d8a99', [0, 0, -0.1], [0.24, 0.3, 0.3]);
+    const bell = part(root, '#b07cd8', [0, 0.02, 0.16], [0.4, 0.4, 0.14]);
+    return {
+      root,
+      tick(e, _dt, w) {
+        const k = e.gear!.runs ? 1 + Math.sin(w.t * 60) * 0.12 : 1;
+        bell.scale.set(0.4 * k, 0.4 * k, 0.14);
+      },
+    };
+  },
+  burner: () => {
+    const root = new THREE.Group();
+    part(root, '#5b6670', [0, -0.03, 0], [0.52, 0.26, 0.52]);
+    const top = part(root, INK, [0, 0.12, 0], [0.4, 0.08, 0.4]);
+    return {
+      root,
+      tick(e, dt) {
+        const on = e.gear!.runs;
+        top.material = mat(on ? '#ff6a2a' : INK);
+        if (on && Math.random() < dt * 14) burst(e.body!.pos.clone().setY(e.body!.pos.y + 0.25), 1, 1.5, RUNS);
+      },
+    };
+  },
+  // A gate, or the floor of a lift
+  hoist: e => {
+    const root = new THREE.Group(),
+      { x, y, z } = e.body!.half,
+      wide = x * 2;
+    part(root, '#77838f', [0, 0, 0], [wide, y * 2, z * 2]);
+    for (const k of [-1, 0, 1])
+      part(root, '#ffc933', [k * wide * 0.33, 0, 0], [wide * 0.08, y * 2 + 0.02, z * 2 + 0.02]);
+    return { root };
+  },
+  battery: () => {
+    const root = new THREE.Group(),
+      box = part(root, '#3d6b52', [0, -0.02, 0], [0.6, 0.34, 0.4]),
+      full = part(root, '#8fe388', [0, 0, 0.2], [0.5, 0.1, 0.03]);
+    for (const x of [-0.18, 0.18]) part(root, INK, [x, 0.18, 0], [0.1, 0.08, 0.1]);
+    return {
+      root,
+      tick(e) {
+        const k = clamp(e.source!.charge / GEAR.charge, 0, 1);
+        box.material = mat(e.color ?? '#3d6b52');
+        full.scale.x = 0.5 * k + 0.001;
+        full.position.x = -0.25 * (1 - k);
+      },
+    };
+  },
+  switch: () => {
+    const root = new THREE.Group();
+    part(root, '#5b6670', [0, -0.02, 0], [0.48, 0.1, 0.48]);
+    const top = part(root, '#ffffff', [0, 0.05, 0], [0.32, 0.06, 0.32]),
+      l = lamp(root, 0.18, 0.05, 0.18);
+    return {
+      root,
+      tick(e) {
+        const { sense, live } = e.source!;
+        top.material = mat(SENSE[sense!]);
+        top.position.y = live ? 0.02 : 0.05;
+        l.material = mat(live ? '#8fe388' : INK);
+      },
+    };
   },
   wheel: () => {
     const root = new THREE.Group();
@@ -318,54 +443,21 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
     part(root, '#8fa3b5', [0, 0, 0], [0.46, 0.42, 0.42]);
     return { root };
   },
-  beam: () => {
-    const root = new THREE.Group(),
-      m = part(root, '#9a7650', [0, 0, 0], [4.6, 0.3, 0.4]);
-    return { root, tick: e => void (m.material = mat(e.stuff!.left < e.stuff!.lasts * 0.9 ? '#3a2f28' : '#9a7650')) };
-  },
-  tank: () => {
-    const root = new THREE.Group();
-    fuelMark(root, [0, 0, 0], [1.6, 0.84, 0.84]);
-    for (const x of [-0.5, 0.5]) part(root, INK, [x, 0, 0], [0.12, 0.88, 0.88]);
-    return { root };
-  },
-  maker: () => {
-    const root = new THREE.Group(),
-      box = part(root, '#7d8a8c', [0, 0, 0], [1.8, 2.2, 1.8]);
-    part(root, INK, [0, -0.5, 0.86], [1, 0.9, 0.12]); // its mouth
-    fuelMark(root, [0, 0.14, 0.94], [1.2, 0.26, 0.2]);
-    part(root, '#59646a', [0.5, 1.4, -0.4], [0.35, 0.8, 0.35]);
-    const lamp = part(root, INK, [0, 0.65, 0.92], [0.3, 0.3, 0.06]);
-    return {
-      root,
-      tick(e, _dt, w) {
-        const { due, holds } = e.maker!,
-          shake = due ? Math.sin(w.t * 40) * 0.02 : 0;
-        box.position.x = shake;
-        box.scale.y = 2.2 + (due ? Math.sin(w.t * 14) * 0.05 : 0);
-        lamp.material = mat(due ? '#ffd76a' : holds ? '#9c6b2f' : INK);
-      },
-    };
-  },
-  slab: () => {
-    const root = new THREE.Group();
-    part(root, '#8b939c', [0, 0, 0], [3, 0.24, 1.7]);
-    return { root };
-  },
   bucket: () => {
     const root = new THREE.Group(),
       r = 0.27;
-    part(root, '#a33d36', [0, -0.25, 0], [0.5, 0.05, 0.5]);
+    part(root, '#6d7a84', [0, -0.25, 0], [0.5, 0.05, 0.5]);
     for (const s of [-1, 1]) {
-      part(root, '#d9534a', [s * r, 0, 0], [0.05, 0.54, 0.59]);
-      part(root, '#d9534a', [0, 0, s * r], [0.59, 0.54, 0.05]);
+      part(root, '#9aa7b0', [s * r, 0, 0], [0.05, 0.54, 0.59]);
+      part(root, '#9aa7b0', [0, 0, s * r], [0.59, 0.54, 0.05]);
     }
-    const water = part(root, WATER, [0, 0, 0], [0.5, 0.02, 0.5]);
+    const water = part(root, INK, [0, 0, 0], [0.5, 0.02, 0.5]);
     return {
       root,
       tick(e) {
         const f = e.liquid!.amount / e.liquid!.capacity;
         water.visible = f > 0.01;
+        water.material = mat(FLUIDS[e.liquid!.what].color);
         water.position.y = -0.22 + f * 0.46;
       },
     };
@@ -414,18 +506,7 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
     part(root, '#7f9a72', [0, h / 2 + 0.6, 0], [2, 2.2, 2]);
     return { root };
   },
-  blaze: () => ({ root: new THREE.Group() }), // a standing tree on fire: the flames are drawn like any others
-  van: floats('van'),
-  bike: floats('bike'),
-  hauler: floats('hauler'),
+  blaze: () => ({ root: new THREE.Group() }), // something that stands there and burns: only the flames are drawn
+  van: drives('van'),
+  hauler: drives('hauler'),
 };
-
-/** 1 by day, down to 0.0 at night. */
-export function dark(w: World) {
-  const c = w.clock,
-    s = (a: number, b: number) => {
-      const k = clamp((c - a) / (b - a), 0, 1);
-      return k * k * (3 - 2 * k);
-    };
-  return c < 0.5 ? 0.35 + 0.65 * s(0, 0.05) : 1 - s(RULES.dusk, RULES.night + 0.03) + 0.35 * s(RULES.dawn - 0.03, 1);
-}

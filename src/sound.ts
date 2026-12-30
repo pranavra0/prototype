@@ -1,6 +1,7 @@
 // Plays what the simulation says made a noise. Harder is louder and heavier is deeper. It reads and never changes.
 import { camera, THREE } from './engine';
 import { clamp } from './math';
+import { airAt } from './sim/air';
 import { crackle } from './sim/heat';
 import type { ActionId, Events, Ground, Material, P2 } from './sim/parts';
 import { at, flat, type World } from './sim/world';
@@ -54,18 +55,23 @@ export class Sounds {
   private right = new THREE.Vector3();
   private fire: Loop | null = null;
   private wind: Loop | null = null;
-  constructor(private w: World) {
+  private w!: World;
+  constructor() {
     this.out.connect(this.ctx.destination);
     const wake = () => void (document.hidden ? this.ctx.suspend() : this.ctx.resume());
     for (const e of ['mousedown', 'keydown']) addEventListener(e, wake); // browsers stay silent until then
     document.addEventListener('visibilitychange', wake);
+    void this.load();
+  }
+  /** Listens to that world from now on. */
+  follow(w: World) {
+    this.w = w;
     w.listeners.push((name, d) => {
       if (name === 'sound') this.hear(d);
       if (name === 'called' && d.who === w.me) this.button('call');
       if (name === 'acted' && d.who === w.me && d.outcome === 'started')
         this.button(TAKES.includes(d.id) ? 'take' : PUTS.includes(d.id) ? 'put' : 'use');
     });
-    void this.load();
   }
   private async load() {
     await Promise.all(
@@ -141,7 +147,7 @@ export class Sounds {
     source.onended = () => this.playing--;
     source.start();
   }
-  /** What goes on all the time: every fire in reach, and the wind, which is stronger the higher you are above the rivers. Once a frame. */
+  /** What goes on all the time: every fire in reach, and the wind, or whatever else moves the air where you are. Once a frame. */
   draw() {
     this.right.setFromMatrixColumn(camera.matrixWorld, 0);
     if (!this.fire || !this.wind) return;
@@ -150,14 +156,14 @@ export class Sounds {
     let all = 0,
       side = 0;
     for (const e of w.burning()) {
-      const loud = loudness(crackle(e.stuff) * (w.night ? 1.35 : 1), flat(at(e), me));
+      const loud = loudness(crackle(e.stuff) * (w.sky.dark ? 1.35 : 1), flat(at(e), me));
       if (!loud) continue;
       all += loud;
       side += loud * this.side(at(e));
     }
     this.fire.gain.gain.setTargetAtTime(Math.min(1.2, all), ctx.currentTime, 0.15);
     this.fire.pan.pan.setTargetAtTime(all ? side / all : 0, ctx.currentTime, 0.15);
-    const high = w.land.plain ? 0 : 0.12 + 0.3 * clamp((me.y - w.land.level(me.x, me.z)) / 30, 0, 1);
-    this.wind.gain.gain.setTargetAtTime(high, ctx.currentTime, 1);
+    const air = 0.04 + 0.5 * clamp(airAt(w, me).length() / 16, 0, 1);
+    this.wind.gain.gain.setTargetAtTime(air, ctx.currentTime, 0.4);
   }
 }

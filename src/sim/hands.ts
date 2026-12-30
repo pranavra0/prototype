@@ -23,7 +23,6 @@ export function take(w: World, who: Entity, item: Entity) {
   item.item!.in = who;
   item.item!.last = who;
   item.item!.thrown = null;
-  item.touched = true;
   if (item.walker) limp(item);
   who.walker!.load.push(item);
   item.body!.rb.setEnabled(false);
@@ -62,7 +61,6 @@ export function sit(v: Entity, who: Entity, n = riders(v).indexOf(null)) {
 
 function put(v: Entity, item: Entity, n: number) {
   if (n < 0) return false;
-  v.touched = true;
   v.bed!.items[n] = item;
   item.item!.in = v;
   item.item!.slot = n;
@@ -111,7 +109,6 @@ export function footloose(e: Entity) {
 /** Takes hold of something too heavy to pick up, where they stand. As many as there is room for can. */
 export function grab(who: Entity, t: Entity) {
   const h = t.cart ? nearestHitch(who, t) : surface(t, who.body!.pos);
-  t.touched = true;
   (t.grips ??= []).push(who);
   who.walker!.towing = t;
   who.walker!.grip = { x: h.x, y: t.van ? Math.max(-t.body!.half.y, h.y - RULES.stoop) : h.y, z: h.z }; // low, so they can lift
@@ -152,7 +149,7 @@ export function leave(w: World, who: Entity) {
           .near(p, 3)
           .some(o => o !== who && o.walker && !o.item?.in && flat(o.body!.pos, p) < o.body!.half.x + b.half.x) && // got out just now
         !w.phys.intersectionWithShape(
-          w.inner({ x: p.x, y: Math.max(p.y, w.land.y(p.x, p.z) + 0.8), z: p.z }),
+          { x: p.x, y: Math.max(p.y, w.land.y(p.x, p.z) + 0.8), z: p.z },
           b.q,
           new w.R.Cuboid(b.half.x, b.half.y, b.half.z),
           undefined,

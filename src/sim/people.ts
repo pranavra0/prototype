@@ -5,18 +5,18 @@ import { rnd } from '../math';
 import type { ActionId, Entity, P2, Wish, With } from './parts';
 import { type World, at, flat, footing, speed, local, loadOf, driver, riders, seat } from './world';
 import { byRope } from './climbing';
-import { hub, hubNear } from './hubs';
 import { drop, leave, footloose, inHands, nearestHitch, wriggle } from './hands';
 import { RULES } from './rules';
 import { trusts, warmTo } from './bonds';
 import { grudge } from './grudges';
 import { on } from './jobs';
 import { more, onward, reach, shared, whither } from './chains';
-import { campFor, send } from './orders';
+import { send } from './orders';
 import { go, mindEdge } from './steering';
 import { march, setDown } from './carrying';
 import { after, footsteps } from './footsteps';
 import { knot } from './links';
+import { pieceAt } from './structures';
 import { type Me, place, taken } from './planning';
 import { options } from './wants';
 import { watching } from './guards';
@@ -102,17 +102,15 @@ export function people(w: World, dt: number) {
       continue;
     }
     if (A.freeze > w.t && s.gaze) {
-      if (A.turn && w.t > A.turn.t) {
-        const { x, z } = A.turn.to;
-        s.gaze = me.body.pos.clone().set(x, w.land.y(x, z) + 6, z); // that is where they wanted to be
-        s.gazeUntil = A.freeze;
-        A.turn = undefined;
-      }
       i.face = s.gaze;
       continue;
     }
     if (A.task?.target?.dead) A.next = 0;
     else if (A.task) pursue(w, me, A.task);
+    if (s.temper.care > 0.4 && (i.x || i.z)) {
+      const k = 1 / Math.hypot(i.x, i.z); // they see the wet before they are on it
+      if (w.pools.slick({ x: me.body.pos.x + i.x * k, z: me.body.pos.z + i.z * k }) > 0.15) i.careful = true;
+    }
     mindEdge(w, me);
   }
 }
@@ -167,7 +165,9 @@ function aboard(w: World, me: Me, v: Entity) {
     }
   }
   const there = o?.target ? at(o.target) : o?.point;
-  if (v.stuff!.burning || !boss || (o?.tree && flat(o.point, at(v)) < 9)) {
+  if (drives && A.errand && !o && !v.stuff!.burning)
+    return void (w.t > A.errand.after && driveTo(w, me, A.errand.to, 2));
+  if (v.stuff!.burning || !boss || (o?.piece && flat(o.point, at(v)) < 9)) {
     leave(w, me);
     return;
   }
@@ -207,8 +207,8 @@ function landed(w: World, me: Me, by: Entity) {
     best = d;
     target = e;
   }
-  const tree = target ? null : (w.land.boxesNear(p, 1.8).find(b => b.tree) ?? null);
-  send(w, by, me, { target, tree: tree?.tree ?? null, point: tree ?? { x: p.x, z: p.z } });
+  const piece = target ? null : pieceAt(w, p, 1.4);
+  send(w, by, me, { target, piece: piece?.id ?? null, point: piece ?? { x: p.x, z: p.z } });
 }
 /** Nobody stays cross for ever. */
 function cool(me: Me, dt: number) {
@@ -258,15 +258,9 @@ function pursue(w: World, me: Me, task: Wish) {
     after(w, me, me.agent.boss, point, task.run ? 0.5 : 0)
   ) {
     // in their footsteps
-  } else if (point && task.key === 'watch' && go(w, me, point, 0, 0.5)) {
-    const c = campFor(w, me),
-      p = me.body.pos,
-      a = Math.atan2(p.x - c.x, p.z - c.z) + Math.sin(w.t * 0.6) * 0.8;
-    me.walker.want.face = { x: p.x + Math.sin(a), z: p.z + Math.cos(a) };
   } else if (
     point &&
     task.key !== 'look' &&
-    task.key !== 'watch' &&
     go(w, me, point, task.run ? 1 : 0, task.key === 'stay' ? 0.3 : 0.7) &&
     target
   )
@@ -276,11 +270,10 @@ function pursue(w: World, me: Me, task: Wish) {
 function bring(w: World, me: Me, t: Entity, to: P2) {
   const job = me.agent.order?.job,
     said = whither(me.agent.order),
-    fire = !said && w.camps.some(c => flat(c.p, to) < 0.1),
     size = t.body!.half.x;
   if (me.walker.towing !== t) return void (me.agent.next = 0);
   if (!march(w, me, t, to, said?.into ? reach(said.into, t) : 3.5 + size, said?.lay ?? null)) return;
-  if (!said && !fire) return; // they stay by you with it
+  if (!said) return; // they stay by you with it
   if (job) job.over = t;
   setDown(w, t);
 }
@@ -341,7 +334,8 @@ function work(w: World, me: Me, task: Wish, id: ActionId, target: Entity) {
     if (speed(me) > 1.4 && !s.towing) return; // slow down first
     const why = start(w, me, id, target, point);
     if (why) giveUp(3);
-    if (why || !s.acting) {
+    else if (task.key.startsWith('try')) giveUp(35); // now they know
+    if (why || ACTIONS[id].dur < 0.5) {
       A.task = null;
       A.next = w.t + 0.12;
     } // a beat between one thing and the next
@@ -352,7 +346,7 @@ function work(w: World, me: Me, task: Wish, id: ActionId, target: Entity) {
     far = { x: goal.x, z: goal.z, on: goal.on ?? floorOver(w, target) };
   if (id !== 'climb' && id !== 'untie' && byRope(w, me, far, to => void go(w, me, to, 0, 0.3))) return;
   const mind = s.temper.care * (loadOf(me) > 8 ? 0.6 : 1);
-  const wet = w.water.at({ x: p.x + i.x, z: p.z + i.z }) > 0.1 || w.water.at(p) > 0.1;
+  const wet = w.pools.slick({ x: p.x + i.x, z: p.z + i.z }) > 0.1 || w.pools.slick(p) > 0.1;
   const hurry = task.run ? 1 : wet ? s.temper.haste * (1 - mind) : flat(p, goal) > 2.5 ? s.temper.haste : 0;
   if (go(w, me, goal, hurry, 0.35)) {
     giveUp(2);
@@ -382,8 +376,6 @@ function standFor(w: World, me: Me, id: ActionId, target: Entity, point: P2 | nu
   }
   const back = id === 'load' ? target : id === 'pickup' ? target.item?.in : null;
   if (back?.van) return local(back, 0, 0, -back.body!.half.z - 0.8);
-  if (id === 'refuel' && target.van) return local(target, 0, 0, -target.body!.half.z - 0.9);
-  if (id === 'mount') return hub(target, hubNear(target, me.body.pos, true)?.i ?? 0, 0.9);
   if (id === 'enter') return doors(target).sort((a, b) => flat(a, me.body.pos) - flat(b, me.body.pos))[0];
   if (id === 'grab' && point && flat(me.body.pos, point) < 0.5) return place(me, target); // that is the place: now up to it
   return point ?? place(me, target);

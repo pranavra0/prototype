@@ -1,27 +1,25 @@
-// One step of the world: the clock, what is awake, and the order the rules run in.
+// One step of the world, and the order the rules run in.
 import { RULES } from './rules';
-import type { Entity } from './parts';
-import { type World, at, flat, seat } from './world';
-import { camps, firedBy, fireNear } from './fire';
-import { part, trusts, warmTo } from './bonds';
+import { type World, at, flat } from './world';
+import { part } from './bonds';
+import { judge } from './goals';
 import { gripping, ropes } from './links';
 import { heat } from './heat';
-import { sheltered, sitting, SOAKED, wake, weather } from './camping';
 import { carried, riding } from './carried';
 import { impacts } from './harm';
+import { standing } from './structures';
 import { walking } from './walking';
 import { feelings } from './senses';
 import { people } from './people';
-import { fuelling } from './fuelling';
-import { hubs } from './hubs';
 import { gears } from './gear';
+import { power } from './power';
+import { airing, sails } from './air';
+import { sticking } from './glue';
 import { climbing } from './climbing';
-import { making } from './maker';
-import { regions } from './regions';
 import { thinking } from './steering';
-import { missions } from './missions';
 import { acting } from './actions';
-import { rolling, spilling } from './systems';
+import { rolling } from './wheels';
+import { sliding, spilling } from './vessels';
 import { driving } from './driving';
 import { floating, soaking } from './floating';
 
@@ -32,13 +30,12 @@ function read(w: World) {
     b.pos0.copy(b.pos);
     b.q0.copy(b.q);
     b.pos.copy(b.rb.translation() as any);
-    b.pos.x += w.base.x;
-    b.pos.z += w.base.z;
     b.q.copy(b.rb.rotation() as any);
     b.vel.copy(b.rb.linvel() as any);
     b.jolt.subVectors(b.vel, b.out);
+    if (e.gear?.rises) b.jolt.set(0, 0, 0);
     const y = w.land.y(b.pos.x, b.pos.z); // the ground is a thin skin: put back anything that got through it
-    if (b.pos.y < y - 0.1) {
+    if (b.pos.y < y - 0.1 && !e.gear?.rises) {
       b.pos.y = y + b.half.y + (e.walker?.lift ?? 0) + 0.05;
       w.put(e);
       b.rb.setLinvel({ x: b.vel.x * 0.5, y: 0, z: b.vel.z * 0.5 }, true);
@@ -49,88 +46,47 @@ function read(w: World) {
   w.survey();
 }
 
-/** A little at a time, so it never stalls. */
-function awake(w: World) {
-  const p = at(w.me),
-    every = (n: number) => Math.floor(w.t * n) !== Math.floor((w.t - 1 / 120) * n);
-  w.land.keep(p);
-  if (every(4)) camps(w);
-  thinking(w);
-  if (every(15)) regions(w);
-  if (every(2)) missions(w);
-}
-
-/** What the weather does to someone this step. Gives back the fire they sit by. */
-function outdoors(w: World, e: Entity, dt: number) {
-  const fire = seat(e) ? undefined : fireNear(w, at(e), 4.5, e),
-    cold = !fire && e.walker!.chill > 0 && (w.night || e.stuff!.wet > SOAKED);
-  const rest = e === w.me ? RULES.yours : RULES.rest;
-  weather(e.walker!, dt, !!fire, w.night, e.stuff!.wet, cold && sheltered(w, e), rest);
-  return fire;
-}
-
+/** Everyone gets their strength back in time, and loses whoever they followed if they are too far. */
 function living(w: World, dt: number) {
-  const s = w.me.walker!,
-    before = w.clock;
-  w.clock += dt / RULES.day;
-  if (w.clock >= 1) {
-    w.clock -= 1;
-    w.days++;
-  }
-  if (before < RULES.night && w.clock >= RULES.night) w.emit('say', { text: 'Night' });
-  if (w.blackout > 0) {
-    w.blackout -= dt;
-    if (w.blackout <= 0) wake(w);
-    return;
-  }
-  for (const e of w.with('agent')) {
-    const o = e.walker!;
-    if (o.out > 0) continue;
-    const fire = outdoors(w, e, dt);
-    if (fire) {
-      const by = firedBy(fire);
-      if (by && !trusts(e, by) && o.state === 'up') warmTo(w, e, by, dt * RULES.warmth);
-    }
-    const { boss } = e.agent;
+  for (const e of w.with('walker')) {
+    const s = e.walker;
+    if (s.out <= 0) s.strength = Math.min(s.whole, s.strength + s.whole * RULES.mends * dt);
+    const boss = e.agent?.boss;
     if (boss && (boss.dead || flat(at(e), at(boss)) > RULES.parted)) part(w, e);
-  }
-  sitting(w, s.strength > 0 ? outdoors(w, w.me, dt) : undefined, dt);
-  if (s.strength <= 0 || s.out > 0) {
-    s.strength = s.out = 0; // others are only knocked out. You die
-    w.blackout = 2.5;
-    w.emit('perished', {});
   }
 }
 
 /** One fixed step of everything except the physics engine, which the caller runs straight after. */
 export function update(w: World, dt: number, control?: () => void) {
   w.t += dt;
-  w.rebase(at(w.me));
   w.noises = w.noises.filter(n => w.t - n.t < 0.5);
   read(w);
-  awake(w);
-  fuelling(w);
-  hubs(w);
-  making(w);
+  thinking(w);
   people(w, dt);
   control?.();
-  if (w.blackout > 0) Object.assign(w.me.walker!.want, { x: 0, z: 0, hurry: 0, careful: true, jump: false });
   acting(w, dt);
   impacts(w);
+  standing(w);
   floating(w, dt);
   walking(w, dt);
   climbing(w, dt);
-  driving(w, dt);
+  power(w, dt);
   gears(w, dt);
+  sails(w, dt);
+  driving(w, dt);
+  airing(w, dt);
   gripping(w, dt);
   ropes(w, dt);
+  sticking(w, dt);
   rolling(w, dt);
   spilling(w, dt);
-  w.water.flow(dt);
+  sliding(w);
+  w.pools.flow(dt);
   heat(w, dt);
   soaking(w, dt);
   feelings(w);
   living(w, dt);
+  judge(w);
   carried(w);
   riding(w);
   for (const e of w.with('body'))

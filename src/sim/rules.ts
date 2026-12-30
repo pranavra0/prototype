@@ -1,6 +1,5 @@
 // Numbers worth playing with.
 
-/** Numbers worth playing with. All in one place. */
 export const RULES = {
   gravity: 22,
   walk: 2.7,
@@ -20,31 +19,14 @@ export const RULES = {
   puzzled: 2.5, // and not knowing how
   news: 40, // seconds before wanting the same thing is worth showing again
   hold: 0.3, // seconds E is down before it is held and not tapped
-  // Time
-  day: 480,
-  dusk: 0.56,
-  night: 0.64,
-  dawn: 0.95, // seconds in a day, and when it gets dark and light again as shares of it
   // Strength
-  cold: 0.0047, // lost per second outside at night
-  rest: 0.75, // share of their own that daylight alone brings back
-  yours: 0.5, // and of yours.
-  hungry: 0.4, // and below which people look for food
-  // Fire can be seen from afar
-  glow: 27, // metres a fire of size 1 is noticed from at night. Grows with the root of the size
-  daylight: 0.5, // share of that by day
+  mends: 0.008, // share of their own that comes back by itself each second
+  out: 14, // seconds somebody lies there
+  revived: 0.5, // share of their strength they have when somebody helps them up
   weak: 1 / 3, // share of their own strength below which it shows
   limp: 0.7, // how fast they still walk then, and how much they lift
-  // Camping
-  wind: { over: 4, beside: 2.5, sides: 2 }, // metres to something solid overhead, or on so many sides, that keeps it off
-  settled: 3, // seconds of sitting still by a fire until the night goes by faster
-  hush: 40, // metres to anything that keeps you up
-  rests: 4, // steps for every one, then
-  hearth: 10, // seconds by a fire until that is where you wake up
-  woken: 0.25, // share of your strength you wake with there when you have died
   // Company
   trust: 0.5, // how much someone must like you to come along
-  warmth: 0.02, // liking gained per second by your fire
   lift: 0.6, // share of their own weight anyone can pick up
   ledge: 1.5, // metres down that nobody walks off on their own
   footsteps: 60, // how many of yours they can follow, most of a metre each
@@ -53,29 +35,22 @@ export const RULES = {
   board: 20, // seconds a vehicle waits for the rest of those told to get in
   heard: 24, // metres a call or an order carries
   witness: 30, // metres from which somebody can tell what is going on
-  mends: 30, // metres from home to a vehicle that is theirs to mend
   thud: 0.2, // how much more noise something makes for its weight, if it is heavier than a crate
   dragged: 0.2, // share of a vehicle that has to be lifted to move it
-  grill: 1.15, // metres from the middle of a fire that food is put down at
-  fuelAway: 5.5, // and how far off fuel is
-  local: 600, // metres from home that anyone knows their way about
   astray: 22, // metres you go before those with you stop doing as you did
   brawl: 2.5, // seconds after your last blow that they fight on
-  pile: 3.6, // metres from a fire at which things for it are put down
-  lookout: 3.6, // metres from the fire to whoever watches the dark
+  pile: 3, // metres round a place that count as there
   serious: 0.9, // how cross someone must be to leave their work for it
   arms: 1.9, // metres before you lose hold of something heavy
   rope: 22000, // newtons until it snaps
   ropeLong: 8,
   grasp: 34, // pull, for their weight, that takes a rope out of someone's hands
-  full: 30, // kilos of fuel in a vehicle that has all it can take
-  low: 0.2, // share of it below which whoever drives looks for more
-  intake: 0.6, // metres from the hole in its back at which it runs in
   belly: [0.9, 0.1], // how a vehicle without wheels drags, left alone, and heaved along by hands or a rope
   heave: 3000, // newtons in a rope that do that. Someone climbing it is far less
   stoop: 0.45, // metres below where they touch it that they take hold of a vehicle
-  hub: 0.75, // metres from an empty hub at which a wheel goes on
   heatContact: 0.02, // small gaps allowed at touching surfaces
+  ice: 0.85, // share of the grip that is gone when it freezes
+  rain: 0.25, // and when it rains
   // Water
   dense: 0.95, // weight for their size of someone of 60 kg. The heavy sink, the light bob
   paddle: 0.12, // share of their weight a swimmer holds up
@@ -84,22 +59,21 @@ export const RULES = {
   steady: 9, // and how soon it stops rolling about
   sweep: 2, // how hard it pushes at legs
   topple: 7, // and how soon that has them over
-  icy: 0.008, // strength lost per second up to the neck in it
   tiring: 0.005, // and by swimming
   breath: 0.035, // and with the head under
-  damp: 0.9, // how cold it is to be soaked, next to a night outside
   pours: 14, // litres a second into a bucket held under
   skim: 800, // kilos the lifters of a vehicle can hold up over water
-  // How much of the world is real
-  near: 72, // metres to a region before it is made
-  far: 96, // and before it is written down again
-  forget: 120, // seconds something untouched stays written down
   // Getting about
   over: 40, // metres from which it is noticed that something big was put down
   foothold: 0.62, // how steep anyone will try to walk up
-  ambush: 34, // metres from which robbers go for somebody
-  raid: 75, // and how far from home
   forgive: 0.012, // crossness lost per second
+  // What stands there, and what falls
+  shrug: 0.25, // share of the blows it takes to break something below which one does nothing to it
+  hangs: 8, // metres that a piece may hang out from what holds it
+  splits: 8, // metres a second at which something long breaks in two
+  ram: 200, // kilos times metres a second that count as one blow
+  strewn: 110, // loose things in all, from which on nothing breaks up any smaller
+  bursts: 6, // and at which a crate does, or a barrel springs a leak
 };
 
 /** Carrying something together, and laying it down. */
@@ -125,93 +99,48 @@ export const CARRY = {
   shy: 0.3, // metres from the edge where they line it up
 };
 
-/** The old machine that makes little ones, out of fuel. */
-export const MAKER = {
-  half: [0.9, 1.1, 0.9] as V3,
-  mass: 2600,
-  holds: 20, // little ones in it
-  each: 2.4, // kilos of fuel for one
-  mouth: 1.5, // metres from its middle at which it takes fuel in, on the side with the hole
-  wide: 0.9, // and how near to that
-  every: 0.7, // seconds from one to the next
-  sees: 25, // metres from which they go along with whoever they see first
-  chill: 1.2, // how soon the cold gets them
-};
-
-/** The lie of the valley. You start at 0, 0, on the edge of it. See valley.ts. */
-export const VALLEY = {
-  middle: { x: 0, z: 560 },
-  rim: [650, 750] as [number, number], // metres from the middle at which the mountains begin, and are too steep by far
-  high: 190, // metres they go up there, and half a metre for every one beyond
-  camps: [5, 7] as [number, number],
-  apart: 300, // metres between two of them
-  hall: 190, // metres from the middle to the big building, at most
-  hill: [12, 18] as [number, number], // metres above the river it lies
-  yard: 46, // metres round it that are flat, and round a camp
-  camp: 13,
-  tries: 20, // at putting the camps and the fords somewhere else, before everything else is made anew as well
-};
-
-/** What stands and lies about in it. */
-export const WORLD = {
-  ruins: [4, 6] as [number, number], // big ones
-  vehicles: [2, 3] as [number, number], // in those, besides the ones at the big building
-  makers: [1, 2] as [number, number],
-  tanks: [1, 2] as [number, number],
-  bits: 125, // metres between the small things
-  strewn: 0.6, // how often there is one of those
-  broken: 1.6, // how often things have given way
-  hangs: 32, // metres that something may hang out from what holds it
-  loose: 0.3, // how often what falls leaves something that can be carried
-  finds: 1.6, // heaps of things lying about, for a small structure
-  between: 24, // metres between two spots that are lived in
-  quiet: 90, // metres from where you start that nobody lives
-  clear: 16, // and that nothing is built
-};
-
-/** What stands about that is worth going out of your way for, whoever lives there: which spots each is found on more often than
- *  others. See placed.ts. */
-export const PLACED = {
-  likes: { vehicle: { high: 2, wet: 2 }, maker: { covered: 2, closed: 1 }, tank: { deep: 2, wet: 2 } },
-  fuel: [0.1, 0.4] as [number, number], // share of its tank a vehicle starts with
-  uneven: 0.8, // metres the ground may rise or fall under one
-  most: 112, // in one region
-};
-
-/** What people want of you. See missions.ts. */
-export const ASKS = {
-  often: 0.15, // chance each half second that something comes to somebody's mind
-  apart: 40, // metres between two who want something
-  reach: 70, // metres from where they live to what they have in mind
-  fetch: 12, // and to what they think of as already here
-  trip: [60, 260] as [number, number], // metres to where they would like to go
-  gone: 90, // metres off that somebody is no longer a bother
-  fire: 6, // metres from home that count as brought
-  there: 10, // and from where they want to be
-  prize: 16, // metres from home to what they would give
-  joins: 0.5, // how often they would rather come along than give away something ordinary
-  start: [14, 21] as [number, number], // metres from where you begin to whoever asks you first
-  sees: 26, // metres from which they look at you and hop
-  close: 10, // and from which they show what it is
-  hop: [2.5, 5] as [number, number], // seconds from one hop to the next
-  look: 11, // and from one look over there to the next
-};
-
-/** What can be switched on, and cloth. */
+/** Machines, and what they run on. */
 export const GEAR = {
-  lifter: { lifts: 300 },
-  lamp: { shines: 15 },
-  winch: { reels: 0.7 },
+  cell: 40, // seconds something runs by itself, once it is switched on
+  charge: 240, // machine seconds in a battery
   hover: 1.5, // metres off the ground a lifter keeps itself with nothing on it
   give: 0.6, // and how much lower with all it can take
   air: 15, // how much a square metre of cloth holds on to the air
   cable: 14, // metres of rope on a winch
   stalls: 20_000, // newtons at which it cannot pull any harder
-  seen: 45, // metres a lamp is noticed from at night
-  store: 60, // kilos of fuel a drum has room for
-  found: { drum: 0.3, tarp: 0.22, lifter: 0.16, lamp: 0.22, winch: 0.16, wheel: 0.3 }, // how often there is one at something big
-  bits: 0.03, // and any of them at something small
-  bare: 0.5, // how often a vehicle on wheels has one missing
+  reach: 9, // metres in front of a fan that it is felt
+  wide: 0.55, // and how wide it blows, as the cosine
+  again: 1.1, // seconds until a pad has wound itself up
+  climbs: 1.6, // metres a second a hoist goes up
+  sinks: 2.2, // and down
+  shock: 0.1, // strength it costs to be in the way of power
+  spends: 12, // and what it takes out of a battery
+  stuns: 3, // seconds a machine is no use after it
+  conducts: 12, // metres through water
+  heavy: 18, // kilos that press a plate
+  loud: 9, // metres of noise that a switch hears, by the time it gets there
+  hot: 0.5, // heat that closes a switch
+  near: 3.2, // metres
+  stays: 1.2, // seconds a switch stays closed after what closed it has gone
+};
+
+/** Barrels, bottles and glue. */
+export const VESSEL = {
+  tap: 1.4, // litres a second out of an open tap
+  hole: 1.1, // and out of each hole
+  pours: 3.5, // litres thrown at one go
+  bursts: 1.5, // how hot a full one gets before it goes
+  thrust: 420, // newtons behind a bottle
+  jet: 5, // metres it blows
+  gas: 9, // seconds of it
+  dirty: 0.25, // litres in a patch that somebody tidy will not leave there
+  mops: 1.1, // litres a second
+};
+export const GLUE = {
+  sticks: 0.12, // litres on something for it to stick
+  holds: 14_000, // newtons, for a litre of it
+  parts: 0.3, // metres it stretches before it lets go
+  slow: 0.28, // how fast anyone still walks in it
 };
 
 /** Going up a rope. */
@@ -220,17 +149,6 @@ export const CLIMB = {
   pace: 1, // metres a second
   sees: 28, // metres from which someone would go to it
   holds: 900, // kilos of people
-};
-
-/** The shape of the water. */
-export const RIVER = {
-  least: 9, // metres from the middle to the edge, for the smallest and the biggest
-  most: 13,
-  wider: 1.4, // times that at a ford
-  ford: 0.35, // and how deep it is there
-  level: 9.5, // of the water. Hills are 0 to 30, so what is lower than this is a lake
-  stretch: 400, // metres from one step down to the next
-  drop: 1.2,
 };
 
 export type V3 = [number, number, number];
@@ -281,7 +199,7 @@ export interface Vehicle {
   color: string;
   lifters?: Lifters; // it has these
   wheels?: Wheels; // or these
-  tank: number; // seconds of driving
+  tank: number; // litres of fuel
   seats: V3[];
   slots: V3[];
   hold: number; // the knock it takes to throw the load off
@@ -306,32 +224,10 @@ export const VEHICLES = {
       burst: 6,
       burstTime: 1.1,
     },
-    tank: 160,
+    tank: 12,
     seats: [-0.62, 0, 0.62].map(x => [x, 0.92, 1.1] as V3),
     slots: rows([-0.5, 0.5], [-0.35, -1.05, -1.75]),
     hold: 5,
-  },
-  bike: {
-    half: [0.34, 0.2, 1.15],
-    mass: 130,
-    sides: false,
-    color: '#e0a068',
-    lifters: {
-      hover: 0.95,
-      lift: 130,
-      thrust: 15,
-      drag: 0.62,
-      turn: 1.9,
-      burst: 9,
-      burstTime: 0.8,
-    },
-    tank: 90,
-    seats: [
-      [0, 0.88, 0.1],
-      [0, 0.88, -0.5],
-    ],
-    slots: [[0, 0, -0.95]],
-    hold: 4,
   },
   hauler: {
     half: [1.45, 0.32, 3.2],
@@ -351,7 +247,7 @@ export const VEHICLES = {
       brake: 16000,
       steer: 0.6,
     },
-    tank: 260,
+    tank: 24,
     seats: [-0.8, 0, 0.8].map(x => [x, 1.02, 2.4] as V3),
     slots: rows([-0.85, 0, 0.85], [0.9, 0.05, -0.8, -1.65, -2.5]),
     hold: 7,

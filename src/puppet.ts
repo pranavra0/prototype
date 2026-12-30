@@ -29,7 +29,6 @@ class Spring {
 /** How each kind overacts. zest: bounce. eye: size. lazy: how slowly it looks about. */
 const MANNER: Record<string, { color: string; white: string; zest: number; eye: number; lazy: number }> = {
   person: { color: '#6079bd', white: '#ffffff', zest: 1, eye: 1, lazy: 1 },
-  little: { color: '#6f9a3c', white: '#ffffff', zest: 1.7, eye: 1.25, lazy: 0.45 },
   guard: { color: '#4b5058', white: '#ffffff', zest: 0.45, eye: 1, lazy: 1.8 },
 };
 export const colorOf = (e: Entity) => e.color ?? MANNER[e.look]?.color ?? '#ffffff';
@@ -40,13 +39,11 @@ const POSES: Record<
   Feeling['what'],
   { tall: number; wide: number; pitch: number; roll: number; away: number; shiver: number; lid: number }
 > = {
-  cold: { tall: 0.8, wide: 0.92, pitch: 0.2, roll: 0, away: 0, shiver: 0.014, lid: 0.55 },
   scared: { tall: 0.86, wide: 0.88, pitch: 0, roll: 0, away: 0.32, shiver: 0.008, lid: 1.9 },
   cross: { tall: 1.1, wide: 1.16, pitch: 0.18, roll: 0, away: 0, shiver: 0, lid: 0.5 },
   stuck: { tall: 1, wide: 1, pitch: -0.05, roll: 0.26, away: 0, shiver: 0, lid: 1.25 },
   strain: { tall: 0.84, wide: 1.1, pitch: 0, roll: 0, away: 0.3, shiver: 0.012, lid: 0.45 },
   weak: { tall: 0.84, wide: 0.96, pitch: 0.3, roll: 0.09, away: 0, shiver: 0, lid: 0.4 },
-  rest: { tall: 0.72, wide: 1.12, pitch: -0.04, roll: 0, away: 0, shiver: 0, lid: 0.3 },
   idle: { tall: 0.93, wide: 1.03, pitch: -0.09, roll: 0.07, away: 0, shiver: 0, lid: 0.75 },
 };
 export function creature(e: Entity): Model {

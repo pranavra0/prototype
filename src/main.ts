@@ -1,9 +1,22 @@
-// The player, the camera and the words. The rules are in sim/, the drawing is in view.ts.
-import { axis, camera, captured, held, hud, pressed, RAPIER, scene, start as launch, takeLook, THREE } from './engine';
+// The player, the camera, the words, and going from one scene to the next. The rules are in sim/, the drawing is in view.ts.
+import {
+  axis,
+  camera,
+  capture,
+  captured,
+  empty,
+  held,
+  hud,
+  mouse,
+  pressed,
+  RAPIER,
+  start as launch,
+  takeLook,
+  THREE,
+} from './engine';
 import {
   arrow,
   badge,
-  berths,
   clean,
   corners,
   cube,
@@ -15,7 +28,6 @@ import {
   pip,
   project,
   rows,
-  sky,
   lying,
   path,
   spot,
@@ -48,23 +60,24 @@ import {
 } from './sim/talk';
 import { aimAt, call, job, lookedAt, restFor, send } from './sim/orders';
 import { shove } from './sim/harm';
+import type { Box } from './sim/land';
 import { Press } from './sim/press';
-import { MAKER, RULES } from './sim/rules';
-import { KINDS } from './sim/make';
-import { type Kept, save } from './sim/save';
-import { again, outside, yard } from './sim/scenes';
-import { resting } from './sim/camping';
-import { Storage } from './storage';
+import { turned } from './sim/solid';
+import { FLUIDS } from './sim/matter';
+import { RULES } from './sim/rules';
+import { scene as make, SCENES } from './sim/scenes';
+import { ALL } from './sim/spawn';
+import { pieceAt } from './sim/structures';
 import { update } from './sim/update';
 import type { ActionId, Aim, Entity, Job, Rest, Step } from './sim/parts';
-import { at, cargo, flat, riders, speed, type World, heldUp, driver, seat, weak } from './sim/world';
-import { thoughts } from './labels';
+import { at, flat, speed, type World, heldUp, driver, seat, weak } from './sim/world';
+import { about, thoughts } from './labels';
+import { Menu } from './menu';
 import { Sounds } from './sound';
 import { View } from './view';
 
 let w: World,
   view: View,
-  sounds: Sounds,
   first: Offer | null = null, // for a tap of E
   second: Offer | null = null, // and for holding it
   refused = -9, // when E last had nothing to do
@@ -82,7 +95,8 @@ let w: World,
   faces: (Frame & { e: Entity })[] = [], // those with you in the corner, to point at
   start1: Frame | null = null, // where the first step of what you say is shown: pointing at its number is as good
   message = { text: '', until: 0 };
-const press = new Press();
+const press = new Press(),
+  sounds = new Sounds();
 const cam = { yaw: Math.PI, pitch: 0.3, dist: 6, arm: 6, at: new THREE.Vector3(), fresh: true };
 const say = (text: string, secs = 4) => {
   message = { text, until: (w?.t ?? 0) + secs };
@@ -101,12 +115,12 @@ function control() {
   asking = false;
   const struck = pressed('KeyE');
   if (struck) press.begin(w.t);
-  if (w.blackout > 0 || heldUp(me) || seat(me) || s.acting) press.spend();
-  if (w.blackout > 0 || heldUp(me) || !captured()) {
+  if (s.out > 0 || heldUp(me) || seat(me) || s.acting) press.spend();
+  if (s.out > 0 || heldUp(me) || !captured()) {
     talk = null;
     hush(me);
   }
-  if (w.blackout > 0) return;
+  if (s.out > 0) return;
   if (heldUp(me)) {
     // on somebody's head
     if (pressed('Space')) wriggle(w, me);
@@ -137,7 +151,11 @@ function control() {
     return;
   }
   if (talk) return press.spend();
-  if (pressed('Mouse')) shove(w, me, look);
+  if (!menu.open && pressed('Mouse')) shove(w, me, look);
+  if (pressed('KeyF')) {
+    const set = available(w, me, look, 'set')[0];
+    if (set) start(w, me, set.id, set.target);
+  }
   first = handy(w, me, look);
   second = available(w, me, look, 'hold')[0] ?? null;
   if (struck && !first && !second) {
@@ -153,10 +171,10 @@ function control() {
 
 /** Which way the pointer points, or the middle of the picture. */
 function pointing() {
-  if (!talk) return camera.getWorldDirection(new THREE.Vector3());
-  return new THREE.Vector3((talk.x / innerWidth) * 2 - 1, 1 - (talk.y / innerHeight) * 2, 0.5)
+  const p = talk ?? (menu.open ? mouse : null);
+  if (!p) return camera.getWorldDirection(new THREE.Vector3());
+  return new THREE.Vector3((p.x / innerWidth) * 2 - 1, 1 - (p.y / innerHeight) * 2, 0.5)
     .unproject(camera)
-    .sub(scene.position)
     .sub(camera.position)
     .normalize();
 }
@@ -193,7 +211,7 @@ function company(me: Entity) {
   }
   const face = faces.find(upon)?.e;
   aim = face
-    ? { target: face, tree: null, point: at(face) }
+    ? { target: face, piece: null, point: at(face) }
     : me.telling?.steps.length && upon(start1 && { ...start1, w: start1.h })
       ? me.telling.steps[0]
       : aimAt(w, me, camera.position, pointing());
@@ -281,17 +299,37 @@ function moveCamera(dt: number) {
     Math.sin(pitch),
     Math.cos(cam.yaw) * Math.cos(pitch),
   );
-  const hits = w.phys.castShape(w.inner(cam.at), noTurn, back, ball, 0, want, true, RAPIER.QueryFilterFlags.ONLY_FIXED),
+  const hits = w.phys.castShape(
+      cam.at,
+      noTurn,
+      back,
+      ball,
+      0,
+      want,
+      true,
+      RAPIER.QueryFilterFlags.ONLY_FIXED,
+      undefined,
+      undefined,
+      undefined,
+      w.land.seen,
+    ),
     room = Math.max(0.8, hits ? hits.time_of_impact : want);
   cam.arm = room < cam.arm ? damp(cam.arm, room, 40, dt) : damp(cam.arm, room, 6, dt);
   camera.position.copy(cam.at).addScaledVector(back, cam.arm);
   const { x, z } = camera.position;
   camera.position.y = Math.max(camera.position.y, w.land.y(x, z) + 0.3, w.land.level(x, z) + 0.25);
-  camera.lookAt(cam.at.clone().add(scene.position)); // see centre() in engine.ts
+  camera.lookAt(cam.at);
 }
 /** What an aim takes up on screen. */
-const outline = ({ target: t, tree, point: p }: Aim) =>
-  t ? framed(t) : tree ? frame({ x: p.x, y: w.land.y(p.x, p.z) + 1.2, z: p.z }, { x: 0.35, y: 1.2, z: 0.35 }) : null;
+const outline = ({ target: t, piece }: Aim) => {
+  if (t) return framed(t);
+  const b = piece ? w.land.pieces(piece)[0] : null;
+  return b ? frame(b, { x: b.w / 2, y: b.h / 2, z: b.d / 2 }, turnOf(b)) : null;
+};
+const turnOf = (b: Box) => {
+  const { x, y, z, w } = turned(b);
+  return new THREE.Quaternion(x, y, z, w);
+};
 const framed = (e: Entity) =>
   e.body ? frame(view.at(e), e.body.half, e.body.q) : frame(at(e), { x: 0.4, y: 0.02, z: 0.4 });
 
@@ -350,7 +388,7 @@ function steps(all: Step[], from: number, ring: boolean, who: Entity[], held: En
   left.forEach((s, i) => {
     const has = after(w, all.slice(0, from + i), held),
       p = over(s);
-    if (!s.target && !s.tree) spot(s.point, (x, z) => w.land.y(x, z));
+    if (!s.target && !s.piece) spot(s.point, (x, z) => w.land.y(x, z));
     if (s.kind && s.target && !s.target.dead) bar(s.target, [...new Set([...who, ...(s.target.grips ?? [])])]);
     const what = who.length ? job(w, who, s, has.held, has.ride) : '';
     boxes.push(
@@ -402,20 +440,11 @@ function talking(me: Entity) {
     const p = over(aim) ?? { x: talk!.x, y: talk!.y - 14 };
     badge(
       how === 'more' ? String(t.steps.length + 1) : how === 'ring' ? '↻' : how === 'who' ? '?' : '•',
-      how === 'who'
-        ? 'tell them'
-        : how === 'stay'
-          ? 'live here'
-          : how === 'ring'
-            ? 'and again'
-            : job(w, who, s, has.held, has.ride),
+      how === 'who' ? 'tell them' : how === 'ring' ? 'and again' : job(w, who, s, has.held, has.ride),
       p.x,
       p.y,
       'lit',
     );
-  } else if (t.stay) {
-    const p = over(t.steps[0]);
-    if (p) badge('•', 'live here', p.x, p.y, 'lit');
   }
   word(
     'click: add     right click: take back     wheel: how many     R: call back     let go: off they go',
@@ -446,7 +475,7 @@ function prompts(me: Entity) {
     where = lit ? told!.aim : aim,
     who = lit ? told!.who : next;
   if (where) {
-    const bare = !where.target && !where.tree,
+    const bare = !where.target && !where.piece,
       b = outline(where),
       { x, z } = where.point,
       p = b ? { x: b.x + b.w / 2, y: b.y - 6 } : project({ x, y: w.land.y(x, z), z });
@@ -456,7 +485,7 @@ function prompts(me: Entity) {
       else if (b) corners(b, lit);
       const at = pullers(me, where.target),
         has = inHands(who[0]),
-        first = stepOf(w, where, takes(has) ? has : null);
+        first = stepOf(w, where, takes(w, has) ? has : null);
       if (!bare || lit || named)
         row = { key: 'G', who, word: lit ? '' : job(w, [...who, ...at], first, has), down: held('KeyG') };
       if (first.kind || at.length) bar(where.target!, [...at, ...who], lit ? null : who[0]);
@@ -517,38 +546,24 @@ function prompts(me: Entity) {
   inspect(me);
 }
 
-/** What the thing in front of you has left in it, and room for: fuel, little ones, seats and a load. */
+/** Words over whatever is in the middle of the picture, or over everyone near while you ask. */
 function inspect(me: Entity) {
-  const ride = seat(me);
-  if (ride) return;
-  const near = w
-    .near(at(me), 8)
-    .filter(e => (e.van || e.maker || e.kilos) && !e.item?.in?.walker)
-    .flatMap(e => {
-      const b = framed(e);
-      if (!b) return [];
-      const x = innerWidth / 2,
-        y = innerHeight / 2;
-      return [{ e, b, d: Math.hypot(Math.max(b.x - x, 0, x - b.x - b.w), Math.max(b.y - y, 0, y - b.y - b.h)) }];
-    })
-    .sort((p, q) => p.d - q.d || flat(at(p.e), at(me)) - flat(at(q.e), at(me)))[0];
-  if (!near || near.d > 90) return;
-  const { e, b } = near,
-    x = Math.min(b.x + b.w + 12, innerWidth - 190),
-    y = clamp(b.y + b.h / 2 - 18, 20, innerHeight - 130);
-  if (e.maker) {
-    const { holds, due } = e.maker;
-    gauge(x, y, 36, (holds - due) / MAKER.holds, '#c9c6a6');
-    return word(String(holds - due), x + 18, y + 24, 'left', 14);
-  }
-  gauge(x, y, 36, e.van ? e.van.fuel : e.kilos! / (e.store ?? KINDS[e.look as 'fuel'].mass), '#d9534a');
-  if (!e.van) return word(`${Math.round(e.kilos!)} kg`, x + 18, y + 24, 'left', 14);
-  berths(x + 22, y, 14, riders(e));
-  berths(x + 22, y + 24, 12, cargo(e).filter(i => i).length ? cargo(e).slice(0, 8) : [null]);
-  // Those with you who would have to walk
-  const left =
-    crew(w, me).filter(o => !seat(o) && flat(at(o), at(e)) < 25).length - riders(e).filter(o => !o).length + 1;
-  if (left > 0) word(`${left} on foot`, x, y + 60, 'left', 13);
+  if (asking) return w.near(at(me), 26).forEach(e => e.agent && about(w, e));
+  if (seat(me) || talk) return;
+  const x = menu.open ? mouse.x : innerWidth / 2,
+    y = menu.open ? mouse.y : innerHeight / 2,
+    [near] = w
+      .near(at(me), menu.open ? 40 : 9)
+      .filter(e => e !== me && !e.item?.in?.walker)
+      .flatMap(e => {
+        const b = framed(e);
+        return b
+          ? [{ e, d: Math.hypot(Math.max(b.x - x, 0, x - b.x - b.w), Math.max(b.y - y, 0, y - b.y - b.h)) }]
+          : [];
+      })
+      .filter(o => o.d < 26)
+      .sort((p, q) => p.d - q.d || flat(at(p.e), at(me)) - flat(at(q.e), at(me)));
+  if (near) about(w, near.e);
 }
 
 const CLOSE = 5, // metres from which things show that they can be used
@@ -635,11 +650,12 @@ function people(me: Entity) {
   faces = [];
   face(me, 23, y, 36);
   let x = 76;
-  const van = seat(me)?.van;
+  const ride = seat(me),
+    van = ride?.van;
   if (van) {
-    if (van.fuel > 0 || w.t % 0.8 < 0.5) gauge(x, y, 36, van.fuel, '#d9534a');
-    if (van.fuel <= 0 && w.t % 0.8 < 0.5) corners({ x: x - 6, y: y - 6, w: 19, h: 48 }, true);
-    icon({ look: 'fuel' } as Entity, x + 3.5, y - 8);
+    const { what, amount, capacity } = ride!.liquid!;
+    if (amount > 0 || w.t % 0.8 < 0.5) gauge(x, y, 36, amount / capacity, FLUIDS[what].color);
+    if (amount <= 0 && w.t % 0.8 < 0.5) corners({ x: x - 6, y: y - 6, w: 19, h: 48 }, true);
     x += 22;
     if (!van.wheels) {
       gauge(x, y, 36, van.charge, '#ffab3d');
@@ -696,7 +712,7 @@ function people(me: Entity) {
       x = Math.max(x, from + some.length * 30 + (left.length > some.length ? 26 : 0));
       line(from - 2, x - 7, y + 26);
       some.forEach((s, i) => {
-        icon(s.target ?? (s.tree ? 'tree' : null), from + 10 + i * 30, y + 44);
+        icon(s.target ?? (s.piece ? 'piece' : null), from + 10 + i * 30, y + 44);
         if (i) word('›', from - 5 + i * 30, y + 43, 'center', 13);
       });
       if (left.length > some.length)
@@ -707,111 +723,180 @@ function people(me: Entity) {
   for (const id of was.keys()) if (!w.entities.has(id)) was.delete(id);
 }
 
-/** While you ask what everyone is after: the time of day, and where you left your vehicle. */
-function around(me: Entity) {
-  const c = w.clock,
-    night = c > RULES.night && c < RULES.dawn,
-    k = night
-      ? (c - RULES.night) / (RULES.dawn - RULES.night)
-      : ((c + 1 - RULES.dawn) % 1) / (1 - RULES.dawn + RULES.night);
-  sky(innerWidth - 66, 66, k, night);
-  word(`day ${w.days}`, innerWidth - 66, 88, 'center', 13);
-  const { van } = w,
-    d = van && !van.dead ? flat(at(van), at(me)) : 0;
-  if (d > 12) towards({ ...at(van!), y: at(van!).y + 1.5 }, van!, `${Math.round(d)} m`);
-}
-const ask = new URLSearchParams(location.search),
-  seed = Number(ask.get('seed')) || 1,
-  trying = ask.get('scene') === 'yard'; // not kept
-const link = document.getElementById('scene') as HTMLAnchorElement;
-link.href = trying ? './' : './?scene=yard';
-link.textContent = trying ? 'Go to the valley' : 'Go to the yard';
-// The valley is kept in the browser: every half a minute, and when you look away.
-let storage: Storage | null = null,
-  savedAt = 0;
-async function keep() {
-  if (!storage) return;
-  savedAt = w.t;
-  const s = save(w);
-  try {
-    if (await storage.save(s)) return;
-    storage = null;
-    say('This world is open in another window, so it is no longer saved here', 20);
-  } catch {
-    for (const [id] of s.rows) w.dirty.add(id); // next time, then
-    for (const [key] of s.water) w.dirtyWater.add(key);
-    say('Could not save');
+/** What there is to do, where, and how far along it is. */
+function aims() {
+  let y = 34;
+  word(
+    `${SCENES[playing.scene].name}, ${playing.seed}${pace === 1 ? '' : pace ? ', slowly' : ', stopped'}`,
+    24,
+    y,
+    'left',
+    13,
+  );
+  for (const g of w.goals) {
+    y += 26;
+    word(g.say, 24, y, 'left', 19);
+    y += 21;
+    word(g.verdict === 'won' ? 'Done' : g.verdict === 'lost' ? 'Lost' : (g.how?.(w) ?? ''), 24, y, 'left', 14);
+    const p = g.verdict === 'on' && g.mark(w);
+    if (p) towards(p, `${Math.round(flat(p, at(w.me)))} m`);
   }
 }
-document.addEventListener('visibilitychange', () => document.hidden && void keep());
-addEventListener('pagehide', () => void keep());
-const restart = document.getElementById('again') as HTMLAnchorElement;
-restart.hidden = trying;
-restart.onclick = async e => {
-  e.preventDefault();
-  if (!confirm('Start this world over? Everything you did in it is lost.')) return;
-  storage = null;
-  await (await Storage.open(seed)).clear();
-  location.reload();
-};
+
+/** How it went, and which way on. */
+function banner(what: string, keys: string) {
+  word(what, innerWidth / 2, 120, 'center', 34);
+  word(keys, innerWidth / 2, 158, 'center', 15);
+}
+
+// ---------- scenes ----------
+
+const ask = new URLSearchParams(location.search),
+  playing = {
+    scene: ask.get('scene') ?? 'random',
+    seed: Number(ask.get('seed')) || 1 + Math.floor(Math.random() * 9999),
+  },
+  names = Object.keys(SCENES);
+if (!SCENES[playing.scene]) playing.scene = 'random';
+let pace = 1;
+
+/** Leaves whatever there was, and starts there. */
+function begin(name: string, seed: number) {
+  Object.assign(playing, { scene: name, seed });
+  history.replaceState(null, '', `?scene=${name}&seed=${seed}`);
+  view?.close();
+  w = make(name, empty(), RAPIER, seed);
+  view = new View(w);
+  sounds.follow(w);
+  talk = told = rest = first = second = null;
+  failed = [];
+  faces = [];
+  next = [];
+  was.clear();
+  calling = refused = -9;
+  shown = restAt = 0;
+  cam.fresh = true;
+  message = { text: SCENES[name].about, until: 5 };
+  menu.refresh();
+  if (import.meta.env.DEV) Object.assign(window, { world: w, sounds, cam, begin });
+  w.listeners.push((name, d) => {
+    if (name === 'judged') sounds.button(d.goal.verdict === 'won' ? 'everyone' : 'nothing');
+    if (name === 'lost' && seat(w.me)) say('Cargo fell off', 2);
+    if (name === 'failed' && d.by === w.me && !failed.some(f => f.step === d.step))
+      failed.push({ t: w.t, step: d.step, why: d.why });
+  });
+}
+const menu = new Menu(
+  () => w.sky,
+  () => playing,
+  begin,
+);
+
+/** What the keys do that have nothing to do with you being there. They work while time stands still as well. */
+function keys() {
+  const { scene, seed } = playing,
+    to = (by: number) => names[(names.indexOf(scene) + by + names.length) % names.length];
+  if (pressed('Backspace')) begin(scene, seed);
+  if (pressed('KeyN')) begin(scene, seed + 1);
+  if (pressed('KeyB') && seed > 1) begin(scene, seed - 1);
+  if (pressed('BracketRight')) begin(to(1), seed);
+  if (pressed('BracketLeft')) begin(to(-1), seed);
+  if (pressed('KeyP')) pace = pace ? 0 : 1;
+  if (pressed('KeyO')) pace = pace === 0.25 ? 1 : 0.25;
+  if (pressed('KeyT')) showing = !showing;
+  if (pressed('Tab')) {
+    menu.show(!menu.open);
+    if (menu.open) document.exitPointerLock();
+    else capture();
+  }
+  if (!menu.open) return;
+  if (menu.brush && pressed('Mouse')) place(menu.brush);
+  if (pressed('Mouse2')) erase();
+}
+
+/** What the pointer is on: how far away, and what of. */
+const pointed = () =>
+  w.phys.castRay(
+    w.ray(camera.position, pointing()),
+    90,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    w.me.body!.rb,
+    w.land.seen,
+  );
+function place(what: string) {
+  const hit = pointed();
+  if (!hit) return;
+  const { x, y, z } = pointing().multiplyScalar(hit.timeOfImpact).add(camera.position);
+  if (!w.land.inside({ x, z }, 1)) return;
+  ALL[what](w, { x, z, on: y > w.land.y(x, z) + 0.15 ? y : undefined });
+  sounds.button('put');
+}
+/** Takes that out of the world. What rested on it comes down. */
+function erase() {
+  const hit = pointed(),
+    rb = hit?.collider.parent();
+  if (!hit || !rb) return;
+  const e = w.with('body').find(e => e.body.rb.handle === rb.handle);
+  if (e) w.remove(e);
+  else {
+    const p = pointing()
+        .multiplyScalar(hit.timeOfImpact + 0.03)
+        .add(camera.position),
+      b = pieceAt(w, p, 0.3);
+    if (!b) return;
+    w.land.uproot(b.id);
+    w.shaky = true;
+  }
+  sounds.button('take');
+}
+document.getElementById('start')!.onclick = capture;
+
 launch({
-  async init(phys) {
-    let kept: Kept | null = null;
-    if (!trying)
-      try {
-        storage = await Storage.open(seed);
-        kept = await storage.load();
-      } catch {
-        storage = null;
-        say('This browser does not keep worlds, so nothing is saved', 10);
-      }
-    w = trying ? yard(phys, RAPIER, seed) : kept ? again(phys, RAPIER, kept) : outside(phys, RAPIER, seed);
-    savedAt = w.t;
-    view = new View(w);
-    sounds = new Sounds(w);
-    if (import.meta.env.DEV)
-      (((window as any).world = w), ((window as any).sounds = sounds), ((window as any).cam = cam));
-    w.listeners.push((name, d) => {
-      if (name === 'say') say(d.text);
-      if (name === 'perished') say('You died', 5);
-      if (name === 'lost' && seat(w.me)) say('Cargo fell off', 2);
-      if (name === 'failed' && d.by === w.me && !failed.some(f => f.step === d.step))
-        failed.push({ t: w.t, step: d.step, why: d.why });
-    });
-  },
-  update(dt) {
-    if (import.meta.env.DEV && pressed('KeyT')) showing = !showing;
-    update(w, dt, control);
-    if (w.t - savedAt > 30) void keep();
-  },
-  pace: () => (resting(w) ? RULES.rests : 1),
+  init: () => begin(playing.scene, playing.seed),
+  update: dt => update(w, dt, control),
+  pace: () => pace,
   draw(dt) {
-    view.asking = asking;
-    view.one = captured() && !talk ? lookedAt(w, w.me, camera.position, pointing()) : null;
-    view.draw(dt);
+    keys();
+    view.one = captured() && !talk && !asking ? lookedAt(w, w.me, camera.position, pointing()) : null;
+    view.draw(dt * pace);
     moveCamera(dt);
     view.above(dt);
     sounds.draw();
   },
   hud() {
     const me = w.me,
-      W = innerWidth,
-      H = innerHeight;
+      out = me.walker!.out;
     clean();
     if (showing) thoughts(w);
-    document.getElementById('start')!.hidden = captured();
-    if (captured() && w.blackout <= 0) {
-      if (!seat(me) && !talk?.open) dot();
+    document.getElementById('start')!.hidden = captured() || menu.open;
+    if ((captured() || menu.open) && out <= 0) {
+      if (!seat(me) && !talk?.open && !menu.open) dot();
       if (talk?.open && me.telling) talking(me);
       else prompts(me);
       failures();
-      if (asking) around(me);
     }
     people(me);
-    if (message.until > w.t) word(message.text, W / 2, 64, 'center', 15);
-    if (w.blackout > 0) {
-      hud.fillStyle = `rgba(0,0,0,${clamp((2.5 - w.blackout) * 1.2, 0, 1)})`;
-      hud.fillRect(0, 0, W, H);
+    aims();
+    const verdict = w.goals[0]?.verdict;
+    if (verdict === 'won') banner('Done', 'N: the next one     Backspace: again, some other way');
+    else if (verdict === 'lost') banner('Lost', 'Backspace: again     N: another one');
+    else if (at(me).y < -6) banner('Down there', 'Backspace: again     N: another one');
+    else if (message.until > w.t) word(message.text, innerWidth / 2, innerHeight - 96, 'center', 15);
+    if (menu.open)
+      word(
+        `${menu.brush ? `click: put ${menu.brush} there     ` : ''}right click: take away     hold Q: look round     Tab: back`,
+        innerWidth / 2,
+        innerHeight - 24,
+        'center',
+        13,
+      );
+    if (out > 0) {
+      hud.fillStyle = 'rgba(20,23,28,.45)';
+      hud.fillRect(0, 0, innerWidth, innerHeight);
+      word(`Knocked out, ${Math.ceil(out)} s`, innerWidth / 2, innerHeight / 2, 'center', 20);
     }
   },
 });

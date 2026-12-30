@@ -4,8 +4,7 @@
 // that cannot be done is skipped. What comes of putting one thing to another is up to the two of them, as it is for you: see
 // useOn() in actions.ts.
 import { against } from './bonds';
-import { mouth } from './maker';
-import { intake } from './fuelling';
+import { wired } from './power';
 import { canLift, inHands } from './hands';
 import { on } from './jobs';
 import { known, type Me, taken } from './planning';
@@ -14,17 +13,23 @@ import type { Aim, Entity, Job, Order, P2, Rest, Step } from './parts';
 import { RULES } from './rules';
 import { at, cargo, driver, flat, riders, type World } from './world';
 
+/** Part of something, and there is a way to put it on or off by hand. */
+export const operated = (w: World, t: Entity) =>
+  !t.item?.in && (t.source?.sense === 'hand' || (!!t.rope && !!t.gear)) && (!!t.rope?.b || wired(w, t));
+
 /** Whether it is something to take, rather than somewhere to put it. */
-export const takes = (t: Entity | null) => !!t?.item && !t.walker && !t.bed && !t.stuff?.burning;
+export const takes = (w: World, t: Entity | null) =>
+  !!t?.item && !t.walker && !t.bed && !t.stuff?.burning && !operated(w, t);
 
 /** What stays in their hands when they have used it. */
-export const kept = (t: Entity | null) => !!(t?.pail || t?.rope);
-
-/** A fire to sit by. */
-const alight = (t: Entity | null) => !!t?.stuff?.burning && !!t.stuff.kindling && !t.walker && !t.item?.in;
+export const kept = (t: Entity | null) => !!(t?.pail || t?.rope || t?.stuff?.burning);
 
 export const same = (a: Aim, b: Aim) =>
-  a.tree || b.tree ? a.tree === b.tree : a.target || b.target ? a.target === b.target : flat(a.point, b.point) < 1.5;
+  a.piece || b.piece
+    ? a.piece === b.piece
+    : a.target || b.target
+      ? a.target === b.target
+      : flat(a.point, b.point) < 1.5;
 
 /** Whether it is to get into. Not while somebody has hold of it, or drives it somewhere: then it wants a hand. */
 export const boards = (v: Entity) =>
@@ -36,9 +41,9 @@ export function after(w: World, steps: Step[], held: Entity | null = null) {
   for (const s of steps) {
     const t = s.target;
     if (s.kind) held = t;
-    else if (s.tree) held = null;
+    else if (s.piece) held = null;
     else if (s.put && !(kept(held) && (t || w.land.depth(s.point.x, s.point.z) > 0.3))) held = null;
-    if (t || s.tree) ride = !s.put && t && boards(t) ? t : null;
+    if (t || s.piece) ride = !s.put && t && boards(t) ? t : null;
   }
   return { held, ride };
 }
@@ -46,17 +51,17 @@ export function after(w: World, steps: Step[], held: Entity | null = null) {
 /** What pointing at that means for someone with that in hand. */
 export function stepOf(w: World, aim: Aim, held: Entity | null = null, lay?: Rest | null): Step {
   const t = aim.target;
-  if (aim.tree) return { ...aim };
-  if (takes(t) && !(kept(held) && useOn(w, w.me, held!, t!)))
+  if (aim.piece) return { ...aim };
+  if (takes(w, t) && !(kept(held) && useOn(w, w.me, held!, t!)))
     return { ...aim, kind: t!.item!.kind, out: t!.item!.in?.bed ? t!.item!.in : undefined };
   return held && !(t && foe(w.me, t) && !canLift(w.me, held)) ? { ...aim, put: true, lay } : { ...aim };
 }
 
-export type Link = 'more' | 'ring' | 'stay';
-/** What saying that next would make of it: one more step, or round again. That fire, and that fire again: live there. */
+export type Link = 'more' | 'ring';
+/** What saying that next would make of it: one more step, or round again. */
 export function link(steps: Step[], aim: Aim): Link | null {
   const last = steps.at(-1);
-  if (last && same(last, aim)) return steps.length === 1 && alight(aim.target) ? 'stay' : null;
+  if (last && same(last, aim)) return null;
   return steps.length > 1 && same(steps[0], aim) ? 'ring' : 'more';
 }
 
@@ -72,17 +77,16 @@ export function whither(o: Order | null): { point: P2; into: Entity | null; lay:
   const s = o?.job?.why === 'sent' && !o.put ? following(o.job, o.at ?? 0) : null;
   if (!s?.put) return null;
   const { target: t } = s,
-    held = o!.target;
+    point = t && !t.dead ? at(t) : s.point;
   return {
-    point: t?.maker ? mouth(t) : t?.van && held?.kilos && !t.dead ? intake(t) : t && !t.dead ? at(t) : s.point,
+    point,
     into: t,
     lay: s.lay ?? null,
   };
 }
 
 /** How near something heavy has to come to that. */
-export const reach = (into: Entity, t: Entity) =>
-  into.maker || (into.van && t.kilos) ? 0.9 : 1 + t.body!.half.x + (into.body?.half.x ?? 0);
+export const reach = (into: Entity, t: Entity) => 1 + t.body!.half.x + (into.body?.half.x ?? 0);
 
 /** Another of the same, unless it is where they are putting them. The nearest to them, or for something heavy the one they all think of. */
 function another(w: World, me: Me, job: Job, s: Step): Entity | null {
@@ -90,7 +94,7 @@ function another(w: World, me: Me, job: Job, s: Step): Entity | null {
     ok = (e: Entity | null) =>
       !!e &&
       !e.dead &&
-      takes(e) &&
+      takes(w, e) &&
       e.item!.kind === s.kind &&
       (!e.item!.in || e.item!.in === me || e.item!.in === s.out) &&
       !(canLift(me, e) && taken(w, e, me)) &&
@@ -116,10 +120,10 @@ function begin(w: World, me: Me, o: Order, i: number): boolean {
     if (!t) return false;
   } else if (t?.dead || t === me) return false;
   else if (s.put) {
-    if (!held || (t?.maker && !t.maker.holds)) return false;
+    if (!held) return false;
     if (t?.walker && (t.walker.state !== 'up' || t.item?.in)) return false;
-  } else if (s.tree && !w.land.boxesNear(s.point, 1).some(b => b.tree === s.tree)) return false;
-  Object.assign(o, { at: i, put: !!s.put, target: t, tree: s.tree, point: s.point, had: false, stuck: 0 });
+  } else if (s.piece && !w.land.pieces(s.piece).length) return false;
+  Object.assign(o, { at: i, put: !!s.put, target: t, piece: s.piece, point: s.point, had: false, stuck: 0 });
   o.since = w.t;
   o.far = undefined;
   return true;
@@ -211,4 +215,4 @@ export function onward(w: World, me: Me, o: Order): 'go' | 'wait' | 'over' {
 }
 
 /** Someone to throw it at, and not to give it to. */
-export const foe = (who: Entity, t: Entity) => !!t.walker && (!t.agent || !!t.mind) && against(who, t);
+export const foe = (who: Entity, t: Entity) => !!t.walker && against(who, t);

@@ -21,7 +21,7 @@ export function floating(w: World, dt: number) {
     if (e.walker?.state === 'up' && !e.item?.in) continue;
     const was = b.sub;
     b.sub = 0;
-    if (e.item?.in || e.rope?.b) continue;
+    if (e.item?.in || e.rope?.b || e.gear?.rises) continue;
     const level = w.land.level(b.pos.x, b.pos.z);
     if (level <= b.pos.y - b.half.length()) continue;
     const band = Math.max(0.06, Math.min(b.half.x, b.half.y, b.half.z)),
@@ -51,7 +51,6 @@ export function floating(w: World, dt: number) {
     );
     rb.setAngvel({ x: a.x * still, y: a.y * still, z: a.z * still }, true);
     rb.applyTorqueImpulse(turn, true);
-    if (!e.walker && Math.hypot(v.x, v.z) > 0.2) e.touched = true; // it will not be where it was
   }
 }
 
@@ -63,17 +62,14 @@ export function plunge(w: World, e: Entity, was: number) {
   w.emit('splashed', { who: e, hard });
 }
 
-/** What the water does to the living: cold, tired, and out of breath with their head under. */
+/** What the water does to the living: tired, and out of breath with their head under. */
 export function soaking(w: World, dt: number) {
   for (const e of w.with('walker')) {
     const s = e.walker,
       { sub } = e.body!;
     if (sub < 0.3 || e.item?.in || s.out > 0) continue;
     s.strength -=
-      dt *
-      (RULES.icy * s.chill * sub +
-        (sub > 0.5 && !s.grounded ? RULES.tiring : 0) +
-        (sub > 0.98 && !e.stuff?.machine ? RULES.breath : 0));
-    if (s.strength <= 0 && e !== w.me) hurt(w, e, 1e-6, null);
+      dt * ((sub > 0.5 && !s.grounded ? RULES.tiring : 0) + (sub > 0.98 && !e.stuff?.machine ? RULES.breath : 0));
+    if (s.strength <= 0) hurt(w, e, 1e-6, null);
   }
 }

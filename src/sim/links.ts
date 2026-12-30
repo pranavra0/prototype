@@ -6,6 +6,7 @@ import type { End, Entity, P2, P3, With } from './parts';
 import { grudge } from './grudges';
 import { drop, letGo } from './hands';
 import { knock } from './harm';
+import { pieceAt } from './structures';
 import { floorAt, STEP, structure, topAt } from './decks';
 import { aloft, borne, raise } from './carrying';
 import { CLIMB, GEAR, RULES } from './rules';
@@ -13,7 +14,7 @@ import { hit } from './sounds';
 import { flat, local, speed, type World, seat } from './world';
 
 /** One end of a pull. Without a body it does not budge. */
-interface Side {
+export interface Side {
   e: Entity | null;
   at: Vector3;
 }
@@ -32,24 +33,21 @@ function inertia({ e, at }: Side, sides = true) {
   return (1 + (e.walker || !sides ? 0 : 3 * Math.min(1, at.distanceToSquared(b.pos) / r))) / b.mass;
 }
 
-const moving = (w: World, { e, at }: Side) =>
-  !e
-    ? new Vector3()
-    : new Vector3().copy((e.walker ? e.body!.rb.linvel() : e.body!.rb.velocityAtPoint(w.inner(at))) as Vector3);
+const moving = ({ e, at }: Side) =>
+  !e ? new Vector3() : new Vector3().copy((e.walker ? e.body!.rb.linvel() : e.body!.rb.velocityAtPoint(at)) as Vector3);
 
 /** Pushes a point for a moment. Whoever stands there leans against it. */
-function shift(w: World, { e, at }: Side, n: Vector3, f: number, dt: number) {
+function shift({ e, at }: Side, n: Vector3, f: number, dt: number) {
   if (!e) return;
   const by = { x: n.x * f * dt, y: n.y * f * dt, z: n.z * f * dt },
     { rb, mass } = e.body!;
-  if (!e.walker) return rb.applyImpulseAtPoint(by, w.inner(at), true);
+  if (!e.walker) return rb.applyImpulseAtPoint(by, at, true);
   rb.applyImpulse(by, true);
   for (const k of ['x', 'y', 'z'] as const) e.walker.pull[k] += (n[k] * f) / mass;
 }
 
 /** A spring between two points, each drawn its own way, which is straight at the other unless a rope lies over an edge. quick: how stiff. least and most: newtons it can push and pull with. Gives back how hard it pulls. */
-function pull(
-  w: World,
+export function pull(
   a: Side,
   b: Side,
   [na, nb]: [Vector3, Vector3],
@@ -60,10 +58,10 @@ function pull(
   dt: number,
 ) {
   const m = 1 / (inertia(a) + inertia(b) || 1),
-    apart = -moving(w, a).dot(na) - moving(w, b).dot(nb),
+    apart = -moving(a).dot(na) - moving(b).dot(nb),
     f = clamp(m * (over * quick * quick + apart * quick * 1.1), least, most);
-  shift(w, a, na, f, dt);
-  shift(w, b, nb, f, dt);
+  shift(a, na, f, dt);
+  shift(b, nb, f, dt);
   return f;
 }
 
@@ -101,12 +99,12 @@ export function gripping(w: World, dt: number) {
       me = { e: who, at: p },
       it = { e: t, at },
       n = new Vector3((at.x - p.x) / d, 0, (at.z - p.z) / d);
-    pull(w, me, it, [n, n.clone().negate()], d - who.body!.half.x - 0.42, 10, -strong * 0.5, strong, dt);
+    pull(me, it, [n, n.clone().negate()], d - who.body!.half.x - 0.42, 10, -strong * 0.5, strong, dt);
     if (!s.grounded && t.body!.sub && who.body!.sub > 0.5) {
       // holding on to something that floats
       const deep = clamp((w.land.level(p.x, p.z) - p.y) / who.body!.half.y, 0, 1);
-      shift(w, it, new Vector3(0, -1, 0), deep * who.body!.mass * 8, dt);
-      shift(w, me, new Vector3(0, 1, 0), deep * who.body!.mass * 8, dt);
+      shift(it, new Vector3(0, -1, 0), deep * who.body!.mass * 8, dt);
+      shift(me, new Vector3(0, 1, 0), deep * who.body!.mass * 8, dt);
     }
     if (t.cart || !s.grounded) continue;
     if (high) {
@@ -117,8 +115,8 @@ export function gripping(w: World, dt: number) {
     // Everybody takes as much of the weight as they can, and feels what they take.
     const most = who.body!.mass * RULES.lift * RULES.gravity * 1.1,
       rise = p.y - who.body!.half.y * 0.2 - at.y,
-      f = clamp((rise * 200 - moving(w, it).y * 16) / inertia(it), 0, most);
-    shift(w, it, new Vector3(0, 1, 0), f, dt);
+      f = clamp((rise * 200 - moving(it).y * 16) / inertia(it), 0, most);
+    shift(it, new Vector3(0, 1, 0), f, dt);
     s.bears = f / RULES.gravity;
   }
   for (const [t, k] of up) {
@@ -137,10 +135,9 @@ const side = (w: World, end: End): Side | null => {
   return e?.body ? { e: bearer(e), at: e.walker ? e.body.pos.clone() : local(e, end.p.x, end.p.y, end.p.z) } : null;
 };
 
-/** What it was tied to has gone for good. Something far away is only written down, and still tied. */
+/** What it was tied to has gone. */
 const slipped = (w: World, end: End | null) =>
-  !!end &&
-  (end.id !== null ? !w.entities.has(end.id) && !w.written.has(end.id) : !!end.tree && w.land.gone.has(end.tree));
+  !!end && (end.id !== null ? !w.entities.has(end.id) : !!end.piece && !w.land.pieces(end.piece).length);
 
 export function ropes(w: World, dt: number) {
   for (const e of w.with('rope')) {
@@ -148,7 +145,7 @@ export function ropes(w: World, dt: number) {
     if (slipped(w, r.a) || slipped(w, r.b)) loosen(w, e, slipped(w, r.a) ? 'a' : 'b');
     r.line = null;
     if (!r.a) continue;
-    if (e.gear?.on && r.strain < GEAR.stalls) r.long = Math.max(0.8, r.long - e.gear.reels! * dt); // it winds in
+    if (e.gear?.runs && r.strain < GEAR.stalls) r.long = Math.max(0.8, r.long - e.gear.reels! * dt); // it winds in
     const a = side(w, r.a),
       b = r.b ? side(w, r.b) : { e: bearer(e), at: e.body!.pos.clone() };
     if (!a || !b) continue; // the other end is far away
@@ -166,11 +163,13 @@ export function ropes(w: World, dt: number) {
     }
     na.normalize();
     nb.normalize();
-    const f = pull(w, a, b, [na, nb], over, 22, 0, RULES.rope * 4, dt);
+    const f = r.give
+      ? pull(a, b, [na, nb], over, 1.5, r.give * over, r.give * over, dt) // the further, the harder
+      : pull(a, b, [na, nb], over, 22, 0, RULES.rope * 4, dt);
     r.strain += (f - r.strain) * Math.min(1, dt * 20);
     tug(a, na, f, dt);
     tug(b, nb, f, dt);
-    if (r.strain > RULES.rope || over > 4) {
+    if (r.strain > RULES.rope || over > (r.give ? r.long * 3 + 4 : 4)) {
       w.noise(e.body!.pos, 14, null, hit(w, e));
       w.emit('snapped', { rope: e });
       snap(w, e);
@@ -193,7 +192,7 @@ export const towed = (w: World, e: Entity) =>
 export function strained(w: World, e: Entity, kilos: number, dt: number) {
   const { a, line } = e.rope!,
     s = a && side(w, a);
-  if (s?.e && line) shift(w, s, line[1].clone().sub(line[0]).normalize(), kilos * RULES.gravity, dt);
+  if (s?.e && line) shift(s, line[1].clone().sub(line[0]).normalize(), kilos * RULES.gravity, dt);
   if (kilos <= CLIMB.holds) return;
   w.noise(e.body!.pos, 14, null, hit(w, e));
   w.emit('snapped', { rope: e });
@@ -284,15 +283,9 @@ export function surface(t: Entity, p: Vector3): P3 {
   };
 }
 
-/** Metres there are of it. */
-export const whole = (rope: Entity) => (rope.gear ? GEAR.cable : RULES.ropeLong);
-
 /** Ties the free end. The first knot leaves the rest of it in your hands, the second pulls it tight. */
 export function tie(w: World, rope: Entity, end: End) {
   const r = rope.rope!;
-  rope.touched = true;
-  const t = end.id === null ? null : w.entities.get(end.id);
-  if (t) t.touched = true;
   if (!r.a) {
     r.a = end;
     return;
@@ -303,7 +296,7 @@ export function tie(w: World, rope: Entity, end: End) {
   if (rope.item!.in) drop(w, rope);
   r.b = end;
   const edge = bend(w, a.at, b.at); // as long as the way it lies
-  r.long = Math.min(whole(rope), (edge ? a.at.distanceTo(edge) + edge.distanceTo(b.at) : a.at.distanceTo(b.at)) + 0.1);
+  r.long = Math.min(r.whole, (edge ? a.at.distanceTo(edge) + edge.distanceTo(b.at) : a.at.distanceTo(b.at)) + 0.1);
   rope.body!.rb.setEnabled(false);
   rest(rope, a.at, b.at);
 }
@@ -317,7 +310,7 @@ export function loosen(w: World, rope: Entity, which: 'a' | 'b') {
     p = side(w, end)?.at ?? rope.body!.pos.clone();
   if (which === 'a') r.a = r.b;
   r.b = null;
-  r.long = whole(rope);
+  r.long = r.whole;
   if (rope.gear) rope.gear.on = false;
   r.strain = 0;
   if (!strung) return;
@@ -344,9 +337,11 @@ export function knot(w: World, rope: Entity, p: P2): { which: 'a' | 'b'; d: numb
   return best;
 }
 
-/** Tied to the ground there, or to a tree if one is in reach. */
+/** Tied to the ground there, or to whatever stands within reach. */
 export function peg(w: World, p: P2, from = -Infinity): End {
-  const t = w.land.boxesNear(p, 1.1).find(b => b.tree && b.w < 1);
-  if (t) return { id: null, p: { x: t.x, y: w.land.y(t.x, t.z) + 0.35, z: t.z }, tree: t.tree };
-  return { id: null, p: { x: p.x, y: floorAt(w, p.x, p.z, from) + 0.2, z: p.z } };
+  const y = floorAt(w, p.x, p.z, from),
+    b = pieceAt(w, { x: p.x, y: Math.max(y, from - 0.2) + 0.2, z: p.z }, 0.5);
+  if (!b) return { id: null, p: { x: p.x, y: y + 0.2, z: p.z } };
+  if (b.look === 'tree') return { id: null, p: { x: b.x, y: y + 0.35, z: b.z }, piece: b.id };
+  return { id: null, p: { x: p.x, y: Math.max(y, from - 0.2) + 0.2, z: p.z }, piece: b.id };
 }

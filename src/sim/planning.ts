@@ -4,7 +4,6 @@ import { type World, at, flat } from './world';
 import { fireNear } from './fire';
 import { inHands } from './hands';
 import { ACTIONS } from './actions';
-import { promised } from './missions';
 
 export type Me = With<'agent' | 'body' | 'walker'>;
 
@@ -20,10 +19,9 @@ export const place = (me: Me, e: Entity): P2 => me.agent.seen.get(e.id) ?? at(e)
 
 export const known = (me: Me) => [...me.agent.seen.values()].map(s => s.e);
 
-/** Somebody else is at it, or it has been promised to somebody. Those who go along with you do not care about that. */
+/** Somebody else is at it. */
 export const taken = (w: World, e: Entity, me: Entity) =>
-  (!!e.reserved && e.reserved.by !== me && e.reserved.until > w.t && !e.reserved.by.dead) ||
-  (!me.agent?.boss && promised(w, e));
+  !!e.reserved && e.reserved.by !== me && e.reserved.until > w.t && !e.reserved.by.dead;
 
 /** What to do first in order to do this. Works backwards through what the action needs, whatever the objects are. */
 export function first(w: World, me: Me, id: ActionId, target: Entity, point: P2 | null = null, depth = 0): Step | null {
@@ -34,7 +32,7 @@ export function first(w: World, me: Me, id: ActionId, target: Entity, point: P2 
     walk = flat(me.body.pos, point ?? place(me, target)) / 2.3,
     then = (s: Step | null) => s && { ...s, cost: s.cost + walk * 0.7 + 1 };
   // Things that are done to what you hold: get hold of it first.
-  if (a.fits && target.item && ['light', 'eat', 'open', 'putdown'].includes(id) && target !== held)
+  if (a.fits && target.item && ['eat', 'open', 'putdown'].includes(id) && target !== held)
     return then(first(w, me, 'pickup', target, null, depth + 1));
   if (target.dead || !a.offers(target, w, me))
     return !target.dead && a.fix && ACTIONS[a.fix].offers(target, w, me)
@@ -48,7 +46,10 @@ export function first(w: World, me: Me, id: ActionId, target: Entity, point: P2 
       cost: 0.6,
     });
   if (a.need.hands === 'full') {
-    const suits = (h: Entity) => (!a.need.tool || a.need.tool(h)) && (!a.fits || a.fits(target, h));
+    const suits = (h: Entity) =>
+      (!a.need.tool || a.need.tool(h)) &&
+      (!a.fits || a.fits(target, h)) &&
+      (id !== 'douse' || (!!h.pail && (h.liquid!.what === 'water' || h.liquid!.amount < 0.1)));
     const remedy = (tool: Entity) => {
       const fix = a.need.restore!,
         F = ACTIONS[fix];
@@ -59,6 +60,7 @@ export function first(w: World, me: Me, id: ActionId, target: Entity, point: P2 
         e =>
           e !== tool &&
           !e.item?.in &&
+          (fix !== 'scoop' || !e.wet || e.wet.what === 'water') &&
           (F.offers(e, w, me) || (!!F.fix && ACTIONS[F.fix].offers(e, w, me))) &&
           (!F.fits || F.fits(e, tool)),
       );
@@ -98,7 +100,7 @@ export function openFloor(w: World, me: Me, round: P2 = me.body.pos, d = 1.1): P
   for (let i = 0; i < 12; i++) {
     const a = from + i * 0.55,
       q: P2 = { x: round.x + Math.sin(a) * d, z: round.z + Math.cos(a) * d, on };
-    let s = -i * 0.05 - w.water.at(q) * 2 - (fireNear(w, q, 1.8) ? 6 : 0);
+    let s = -i * 0.05 - Math.abs(w.pools.slick(q)) * 2 - (fireNear(w, q, 1.8) ? 6 : 0);
     for (const e of w.near(q, 1.2)) if (e !== me && !e.item?.in) s -= (1.2 - flat(e.body!.pos, q)) * 3;
     if (s > score) {
       score = s;

@@ -3,7 +3,6 @@
 import { Vector3 } from 'three';
 import type { Entity, P2 } from './parts';
 import type { Box, Land } from './land';
-import { RULES } from './rules';
 import { topOf, thick } from './solid';
 import { flat, type World } from './world';
 
@@ -69,7 +68,7 @@ export const decksNear = (w: World, p: P2, r: number, but?: Entity): Deck[] => [
 ];
 
 /** Whoever lives near knows every way there is. */
-export const atHome = (e: Entity) => !!e.agent?.side && flat(e.agent.home, e.body!.pos) < RULES.local;
+export const atHome = (e: Entity) => !!e.side && !e.agent?.boss;
 
 /** All that someone knows of: the structures, which anyone can see from afar, and loose things where they last saw them. */
 export function decksKnown(w: World, me: Entity, p: P2, r: number, but?: Entity): Deck[] {
@@ -139,7 +138,7 @@ export function stand(land: Land, p: P2, high?: number): number | null {
     if (best !== null) return best > ground && room(best) && footAt(land, over, p.x, p.z, best) === best ? best : null;
     if (high > ground + 3) return null; // it was up there
   }
-  return (land.plain || land.firm(p)) && room(ground) && (over.length > 0 || land.bare(p)) ? ground : null;
+  return land.firm(p) && room(ground) && (over.length > 0 || land.bare(p)) ? ground : null;
 }
 
 /** How high something would come to lie there, let go from that height: on a floor, or on the ground. */

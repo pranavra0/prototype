@@ -20,10 +20,11 @@ export async function open() {
   const world = (seed, scene) => {
     const p = new R.World({ x: 0, y: -22, z: 0 });
     p.timestep = 1 / 120;
-    const w = all[scene](p, R, seed);
+    const w = all.scene(scene, p, R, seed);
     return {
       w,
       me: w.me,
+      free: () => p.free(),
       step: (n = 1, f) => {
         for (let i = 0; i < n; i++) {
           all.update(w, 1 / 120, f);

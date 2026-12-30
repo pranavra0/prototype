@@ -5,7 +5,7 @@ import { Vector3 } from 'three';
 import { angleDiff, clamp, approach } from '../math';
 import { RULES, madeAs } from './rules';
 import { type World, driver, flat, local, seat } from './world';
-import { wind } from './heat';
+import { blow } from './air';
 import { wheels } from './wheels';
 import { towed } from './links';
 
@@ -28,7 +28,7 @@ export function driving(w: World, dt: number) {
     }
     const load = e.bed!.items.reduce((n, c) => n + (c?.body!.mass ?? 0), 0);
     e.body!.rb.setAdditionalMass(load, true);
-    if (on) v.fuel = Math.max(0, v.fuel - (dt * (Math.abs(v.throttle) * 0.9 + 0.1)) / madeAs(e.look).tank);
+    if (on) e.liquid!.amount = Math.max(0, e.liquid!.amount - dt * (Math.abs(v.throttle) * 0.9 + 0.1) * BURNS);
     if (on && w.t % 0.5 < dt) w.noise(e.body!.pos, 12 + Math.abs(v.throttle) * 18, by);
     if (v.wheels) {
       wheels(w, e, on, load, dt);
@@ -40,7 +40,7 @@ export function driving(w: World, dt: number) {
     if (col.frictionCombineRule() !== w.R.CoefficientCombineRule.Min)
       col.setFrictionCombineRule(w.R.CoefficientCombineRule.Min);
     const level = lift(w, e, on, dt);
-    if (on) wind(w, e.body!.pos, v.bursting ? 4.5 : 3, v.bursting ? 110 : 45, dt, e); // the lifters blow on whatever is underneath
+    if (on) blow(w, { from: e.body!.pos.clone(), way: null, far: 5, fast: v.bursting ? 15 : 7, by: e }); // on whatever is near
     if (!on) {
       v.throttle = 0;
       v.bursting = false;
@@ -52,6 +52,7 @@ export function driving(w: World, dt: number) {
     steer(e, level, dt);
   }
 }
+const BURNS = 0.06; // litres a second
 const RECHARGE = 2.4; // seconds near the ground until it can burst again
 const forwards = (e: Van) => {
   const f = new Vector3(0, 0, 1).applyQuaternion(e.body!.q);
@@ -86,13 +87,13 @@ function lift(w: World, e: Van, on: boolean, dt: number) {
     if (gap < 1.8) near++;
     ground.add(new Vector3(n.x, n.y, n.z));
     if (!on) return;
-    const high = V.hover + Math.sin(w.t * (2.1 + k * 0.7) + k * 2) * 0.07 - (v.fuel <= 0 ? 0.25 : 0),
-      vy = b.rb.velocityAtPoint(w.inner(p)).y;
+    const high = V.hover + Math.sin(w.t * (2.1 + k * 0.7) + k * 2) * 0.07 - (e.liquid!.amount <= 0 ? 0.25 : 0),
+      vy = b.rb.velocityAtPoint(p).y;
     const a = Math.min(
       (clamp((high - gap) * V.lift - vy * 0.81 * V.lift ** 0.5, 0, V.lift * 1.63) * J) / 4,
       wet ? (RULES.skim * RULES.gravity * dt) / 4 : Infinity, // water gives way
     );
-    b.rb.applyImpulseAtPoint({ x: n.x * a * 0.5, y: a, z: n.z * a * 0.5 }, w.inner(p), true);
+    b.rb.applyImpulseAtPoint({ x: n.x * a * 0.5, y: a, z: n.z * a * 0.5 }, p, true);
   });
   v.near = near >= 2;
   return ground;
@@ -110,7 +111,7 @@ function thrust(w: World, e: Van, dt: number) {
   const power =
     V.thrust *
     v.throttle *
-    (v.fuel <= 0 ? 0.3 : 1) *
+    (e.liquid!.amount <= 0 ? 0.3 : 1) *
     cough *
     (v.throttle < 0 ? 0.6 : 1) *
     (v.near ? 1 : 0.55) *
@@ -132,7 +133,7 @@ function burst(w: World, e: Van, dt: number) {
   const V = madeAs(e.look).lifters!,
     b = e.body!,
     v = e.van,
-    dry = v.fuel <= 0;
+    dry = e.liquid!.amount <= 0;
   if (v.input.up && !v.bursting && v.charge > 0.25 && !dry) {
     v.bursting = true;
     w.noise(b.pos, 42, driver(e));
@@ -141,7 +142,7 @@ function burst(w: World, e: Van, dt: number) {
   if (v.bursting) {
     v.charge = Math.max(0, v.charge - dt / V.burstTime);
     b.rb.applyImpulse({ x: 0, y: (RULES.gravity + V.burst) * b.mass * dt, z: 0 }, true);
-    v.fuel = Math.max(0, v.fuel - (dt * 3) / madeAs(e.look).tank);
+    e.liquid!.amount = Math.max(0, e.liquid!.amount - dt * 3 * BURNS);
   } else if (v.near) v.charge = Math.min(1, v.charge + dt / RECHARGE);
 }
 /** Steering, and a tired wish to stay level with the ground. It leans into turns and noses down as it pulls. */

@@ -3,10 +3,8 @@
 import { Vector3 } from 'three';
 import { clamp } from '../math';
 import type { Entity, P3, What, Wish } from './parts';
-import { type World, at, driver, flat, seat, weak } from './world';
+import { type World, at, flat, seat, weak } from './world';
 import { RULES } from './rules';
-import { fireNear } from './fire';
-import { resting, SOAKED } from './camping';
 import { aloft } from './carrying';
 import type { Me } from './planning';
 
@@ -14,21 +12,12 @@ const angry = (t: Wish) => /^(get|toss|fight|hunt)/.test(t.key),
   afraid = (t: Wish) => /^(flee|fight)/.test(t.key);
 
 /** Something that is meant to burn is a fire once it does, whichever log it is. */
-const seenAs = (what: What): What =>
-  typeof what !== 'string' && what.stuff?.burning && what.stuff.kindling && what.item && !what.walker ? 'fire' : what;
+const seenAs = (what: What): What => (typeof what !== 'string' && what.stuff?.burning && !what.walker ? 'fire' : what);
 
 /** What someone is after in the end, if it is anything to make a model of. */
 export function errand(e: Entity): What | null {
   const what = (seat(e) ? e.agent?.order?.target : e.agent?.task?.about) ?? null;
   return !what || (typeof what !== 'string' && what.dead) ? null : seenAs(what);
-}
-
-/** The same, or else what they are short of. */
-export function purpose(e: Entity): What | null {
-  const now = errand(e),
-    v = seat(e);
-  if (now) return now;
-  return v && driver(v) === e && v.van!.fuel < RULES.low ? 'fuel' : null;
 }
 
 /** They stand still first, looking at it: the careful longer than the rash. Not in deep water. */
@@ -54,7 +43,7 @@ export function shocks(w: World) {
 export function setOff(w: World, me: Me, now: Wish | null) {
   const A = me.agent;
   for (const [name, until] of A.after) if (until < w.t) A.after.delete(name);
-  if (!now?.about || now.key === 'keep away') return;
+  if (!now?.about) return;
   const what = seenAs(now.about),
     thing = typeof what === 'string' ? null : what;
   if (thing && afraid(now)) {
@@ -72,7 +61,7 @@ export function setOff(w: World, me: Me, now: Wish | null) {
   if (thing?.walker || !to || flat(to, me.body.pos) > 3) w.emit('wants', { who: me, what });
 }
 
-export type Mood = 'cold' | 'scared' | 'cross' | 'stuck' | 'idle' | 'strain' | 'weak' | 'rest';
+export type Mood = 'scared' | 'cross' | 'stuck' | 'idle' | 'strain' | 'weak';
 export interface Feeling {
   what: Mood;
   how: number; // 1 is ordinary. It depends on who they are
@@ -85,14 +74,14 @@ export function feeling(w: World, e: Entity): Feeling | null {
     A = e.agent,
     t = A?.task ?? null,
     p = at(e),
-    { care, haste, shy, work } = s.temper;
+    { care, haste, brave } = s.temper;
   if (s.state !== 'up') return null;
   // They pull, and it does not come
   if (s.towing && !s.towing.cart && !aloft(s.towing) && (s.want.x || s.want.z))
     return { what: 'strain', how: 0.8 + haste * 0.4, at: at(s.towing) };
   const about = t?.about && typeof t.about !== 'string' && !t.about.dead ? t.about : null;
-  if (A && t && (t.key === 'keep away' || t.key === 'hang back' || (w.t < A.scared && !angry(t))))
-    return { what: 'scared', how: 0.8 + care * 0.4 + Math.max(0, shy) * 0.2, at: about ? at(about) : null };
+  if (A && t && (t.key === 'hang back' || (w.t < A.scared && !angry(t))))
+    return { what: 'scared', how: 0.8 + care * 0.4, at: about ? at(about) : null };
   if (t && angry(t) && about) return { what: 'cross', how: 0.8 + haste * 0.4, at: at(about) };
   let most = 0.4,
     foe: Entity | null = null; // not doing anything about it, for now
@@ -105,11 +94,8 @@ export function feeling(w: World, e: Entity): Feeling | null {
   if (foe && A) return { what: 'cross', how: 0.6 + haste * 0.4, at: at(foe) };
   const still = !s.want.x && !s.want.z;
   if (A && (w.t < A.lost || (still && s.legs.wait && t?.point))) return { what: 'stuck', how: 1, at: null };
-  if (still && !s.acting && resting(w) && fireNear(w, p, 4.5, e)) return { what: 'rest', how: 1, at: null };
   if (weak(e) && !e.mind) return { what: 'weak', how: clamp(1.5 - (s.strength / s.whole) * 1.5, 1, 1.4), at: null };
-  if (s.chill && (w.night || e.stuff!.wet > SOAKED) && (seat(e) || !fireNear(w, p, 4.5, e)))
-    return { what: 'cold', how: s.shelter?.is ? 0.6 : clamp(1.4 - (s.strength / s.whole) * 0.6, 0.8, 1.3), at: null };
-  if (A && still && !s.acting && !s.load.length && !s.towing && !errand(e) && t?.key !== 'watch')
-    return { what: 'idle', how: clamp(1.4 - work * 0.5, 0.7, 1.3), at: null };
+  if (A && still && !s.acting && !s.load.length && !s.towing && !errand(e))
+    return { what: 'idle', how: clamp(0.8 + brave * 0.5, 0.7, 1.3), at: null };
   return null;
 }

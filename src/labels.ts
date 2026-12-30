@@ -30,8 +30,8 @@ export function thoughts(w: World) {
           ? 'getting up'
           : e.stuff?.burning
             ? 'on fire'
-            : e.mind && ['roar', 'charge', 'dizzy'].includes(e.mind.state)
-              ? e.mind.state
+            : e.mind?.state === 'dizzy'
+              ? 'dizzy'
               : s.acting
                 ? s.acting.id
                 : (e.agent?.task?.say ?? 'thinking');

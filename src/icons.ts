@@ -2,9 +2,7 @@
 import { INK, cube, part } from './blocks';
 import { THREE } from './engine';
 import { MODELS } from './models';
-import { barsOf, THICK } from './signs';
 import type { Entity, Look, What } from './sim/parts';
-import type { Sign } from './sim/valley';
 
 /** Marks as squares of a grid, bottom row last. */
 const SHAPES = {
@@ -14,7 +12,6 @@ const SHAPES = {
   '=': ['###', '   ', '###'],
   there: ['  #  ', '   # ', '#####', '   # ', '  #  '],
   here: ['  #  ', '  #  ', '# # #', ' ### ', '  #  '],
-  moon: [' ## ', '##  ', '#   ', '##  ', ' ## '],
 };
 export type Glyph = keyof typeof SHAPES;
 export const isGlyph = (o: unknown): o is Glyph => typeof o === 'string' && o in SHAPES;
@@ -26,7 +23,7 @@ export interface Icon {
 }
 const paints = new Map<string, THREE.MeshBasicMaterial>();
 /** Plain colour, whatever the light. */
-export function paint(color: string) {
+function paint(color: string) {
   let m = paints.get(color);
   if (!m) paints.set(color, (m = new THREE.MeshBasicMaterial({ color, fog: false })));
   return m;
@@ -50,27 +47,17 @@ export function flat(
 }
 
 /** size: of one square. */
-export function glyph(what: Glyph, size: number, color = INK): Icon {
+export function glyph(what: Glyph, size: number): Icon {
   const g = new THREE.Group(),
     rows = SHAPES[what],
     across = Math.max(...rows.map(r => r.length));
   rows.forEach((row, i) =>
     [...row].forEach((c, k) => {
       if (c === '#')
-        flat(g, color, (k - (across - 1) / 2) * size, ((rows.length - 1) / 2 - i) * size, 0, size * 1.02, size * 1.02);
+        flat(g, INK, (k - (across - 1) / 2) * size, ((rows.length - 1) / 2 - i) * size, 0, size * 1.02, size * 1.02);
     }),
   );
   return { g, wide: across * size, high: rows.length * size };
-}
-
-/** What a camp has on its pole. */
-export function sign({ shape, color }: Sign, size: number): Icon {
-  const g = new THREE.Group();
-  for (const [x, y, long, turn] of barsOf(shape)) {
-    flat(g, INK, x * size, y * size, 0, (long + 0.14) * size, (THICK + 0.14) * size, turn);
-    flat(g, color, x * size, y * size, 0.02, long * size, THICK * size, turn);
-  }
-  return { g, wide: size, high: size };
 }
 
 /** A spanner: to be mended. */
@@ -114,9 +101,8 @@ export type Shape = What | Look | 'way';
 /** Enough of a body to draw one that is nowhere near. */
 const LIKE: Partial<Record<Look, [number, number, number, number]>> = {
   person: [0.28, 0.42, 0.23, 0.26],
-  goblin: [0.2, 0.22, 0.18, 0.16],
+  little: [0.2, 0.22, 0.18, 0.16],
   guard: [0.38, 0.62, 0.32, 0.26],
-  brute: [0.85, 0.85, 0.7, 0.3],
 };
 function standIn(look: Look): Entity {
   const [x, y, z, lift] = LIKE[look] ?? [0.3, 0.3, 0.3, 0];

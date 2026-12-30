@@ -21,45 +21,17 @@ export function wade(me: Entity): Wade {
 }
 
 /** Heads for a point, round walls and away from drops. */
-export function go(w: World, me: Entity, to: P2, hurry: number, near = 0.5, mind?: () => Float32Array | null) {
+export function go(w: World, me: Entity, to: P2, hurry: number, near = 0.5) {
   const m = me.walker!.legs,
     b = me.body!,
     i = me.walker!.want,
     d = flat(b.pos, to),
     feet = b.pos.y - b.half.y - me.walker!.lift,
-    off = w.nav ? 0 : Math.abs(feet - (to.on ?? feet)); // floors between here and there
+    off = Math.abs(feet - (to.on ?? feet)); // floors between here and there
   if (d < near && off < 1.2) {
     m.lost = 0;
     i.x = i.z = 0;
     return true;
-  }
-  if (w.nav) {
-    // indoors: plan the way round the walls
-    if (w.t >= m.pathAt) {
-      m.pathAt = w.t + 0.8;
-      m.path = w.nav.path(b.pos, to, me.walker!.towing ? 1.1 : b.half.x > 0.6 ? 1 : 0.5, mind?.() ?? null);
-    }
-    while (m.path.length > 1 && flat(b.pos, m.path[0]) < (me.walker!.towing ? 0.8 : 0.5)) m.path.shift();
-    const q = m.path[0] ?? to,
-      k = flat(b.pos, q) || 1;
-    let x = (q.x - b.pos.x) / k,
-      z = (q.z - b.pos.z) / k;
-    if (speed(me) < 0.3) m.still += 1 / 120;
-    else m.still = Math.max(0, m.still - 1 / 60);
-    if (m.still > 1.2) {
-      const a = Math.sin(me.id * 7 + Math.floor(w.t)) * 3;
-      x = Math.sin(a);
-      z = Math.cos(a);
-      if (m.still > 1.8) {
-        m.still = 0;
-        m.pathAt = 0;
-      }
-    }
-    i.x = x;
-    i.z = z;
-    i.hurry = hurry;
-    keepRight(w, me);
-    return false;
   }
   if (w.t >= m.next) {
     m.next = w.t + rnd(0.18, 0.28);
@@ -259,6 +231,14 @@ export function thinking(w: World) {
   s.then(value as P2[]);
 }
 
+/** Something big was put down there, so there may be a way over now: whoever is near looks for one once more. */
+export function lookAgain(w: World, e: Entity) {
+  if (Math.max(e.body!.half.x, e.body!.half.z) < 1) return;
+  for (const { body, walker } of w.with('agent'))
+    if (flat(body!.pos, e.body!.pos) < RULES.over)
+      Object.assign(walker!.legs, { path: [], lost: 0, round: 0, since: w.t });
+}
+
 /** No closer for a while: something is in the way. Look for the way round it, and follow that for a time. */
 function wayRound(w: World, me: Entity, to: P2, d: number, floors: boolean): P2 {
   const m = me.walker!.legs,
@@ -297,7 +277,7 @@ function wayRound(w: World, me: Entity, to: P2, d: number, floors: boolean): P2 
     m.close = d;
     m.since = w.t; // when they were last getting somewhere
   }
-  if (d > 9 && atHome(w, me) && !m.path.length && w.t > (m.scout ?? 0)) {
+  if (d > 9 && atHome(me) && !m.path.length && w.t > (m.scout ?? 0)) {
     m.scout = w.t + 12; // they do not have to walk into it first
     m.since = -9;
   }

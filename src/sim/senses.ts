@@ -4,24 +4,20 @@ import { rnd, clamp } from '../math';
 import type { Entity } from './parts';
 import { type World, at, flat, facing, seat } from './world';
 import { fireNear } from './fire';
-import { ASKS, RULES } from './rules';
+import { RULES } from './rules';
 import { lampAt } from './gear';
 
-const VIEW: Record<string, { r: number; cone: number }> = {
-  guard: { r: 22, cone: 0.55 },
-  brute: { r: 9, cone: 0.3 },
-  mimic: { r: 14, cone: -1 },
-};
+const VIEW = { r: 22, cone: 0.55 };
 
 /** 0 not seen, up to 1 in plain sight. Low, careful people and darkness are harder to see. Firelight and a running van are not. */
-export const sees = (w: World, me: Entity, o: Entity) => look(w, me, o, VIEW[me.mind!.kind]);
+export const sees = (w: World, me: Entity, o: Entity) => look(w, me, o, VIEW);
 
 /** The same for those who lie in wait. */
 export const notices = (w: World, me: Entity, o: Entity) => look(w, me, o, { r: RULES.ambush, cone: -0.3 }) > 0;
 
-/** Whether someone could tell what is going on over there, whichever way they are looking. Not from inside a crate. */
+/** Whether someone could tell what is going on over there, whichever way they are looking. */
 export const witness = (w: World, me: Entity, o: Entity) =>
-  me.walker!.out <= 0 && look(w, me, o, { r: ASKS.heard, cone: -2 }) > 0;
+  me.walker!.out <= 0 && look(w, me, o, { r: RULES.witness, cone: -2 }) > 0;
 
 function look(w: World, me: Entity, o: Entity, V: { r: number; cone: number }) {
   if (o.dead) return 0;
@@ -45,7 +41,7 @@ export function hears(w: World, me: Entity) {
   let best: World['noises'][0] | null = null,
     loud = 0;
   for (const n of w.noises) {
-    if (n.by === me || n.by?.mind?.kind === me.mind!.kind || n.t <= me.mind!.heard) continue;
+    if (n.by === me || n.by?.mind || n.t <= me.mind!.heard) continue;
     const k = 1 - flat(n.p, me.body!.pos) / n.r;
     if (k > loud) {
       loud = k;

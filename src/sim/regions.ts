@@ -5,15 +5,11 @@ import type { Entity, P2, P3 } from './parts';
 import { stand } from './decks';
 import { CHUNK, regionOf } from './land';
 import { RULES } from './rules';
-import { type World, at, flat, seat, riders } from './world';
+import { type World, at, seat, riders } from './world';
 import { leave } from './hands';
 import { forEachRec, move, read, type Rec, untouched, write } from './records';
-import { catchUp, file, sinceDawn, unfile } from './life';
-import { light } from './fire';
-import { wood } from './make';
 import { lying, living, standing } from './residents';
 import { shatter } from './harm';
-import { sideOf } from './sides';
 import { part } from './bonds';
 
 /** What is known about a region nobody is in. */
@@ -29,43 +25,30 @@ function away(p: P2, cx: number, cz: number) {
   return Math.hypot(dx, dz);
 }
 
-/** Makes something real where it is now, after what it has been through. */
-export function real(w: World, r: Rec) {
-  if (!catchUp(w, r)) {
-    if (w.seeded(r.id)) w.gone.add(r.id);
-    return;
-  }
-  const fire = r.plan?.fire;
-  delete r.plan;
-  const to = r.agent ? openAt(w, r.at) : null,
-    e = read(w, r);
-  if (to && e.walker) settleAt(w, e, to);
-  if (w.van?.id === e.id) w.van = e;
-  if (fire) campfire(w, e);
+const keyOf = (r: Rec) => regionOf(r.at[0]) + ',' + regionOf(r.at[2]);
+
+/** Puts a record where it belongs. */
+export function file(w: World, r: Rec) {
+  const key = keyOf(r);
+  let n = w.notes.get(key);
+  if (!n) w.notes.set(key, (n = { recs: [], water: null }));
+  n.recs.push(r);
+  w.filed.add(r.id);
+  w.dirty.add(r.id);
+  forEachRec(r, o => w.written.set(o.id, o));
 }
 
-/** Whoever has been sitting by a fire is found by a fire. */
-function campfire(w: World, e: Entity) {
-  const p = e.body!.pos;
-  if (w.burning().some(f => flat(at(f), p) < 4)) return;
-  if (sideOf(w, e.agent) && !e.agent!.trek) {
-    const own = w.near(p, 9).find(o => o.stuff?.kindling && o.item && !o.item.in && !o.grips?.length); // one of theirs, or none
-    if (own) light(w, own);
-    return;
-  }
-  let at_: P2 | null = null;
-  for (let k = 0; !at_ && k < 12; k++) {
-    const q = { x: p.x + Math.sin(k * 0.52) * 1.9, z: p.z + Math.cos(k * 0.52) * 1.9 },
-      on = stand(w.land, q, p.y);
-    if (on !== null && Math.abs(on - p.y) < 1.6) at_ = { ...q, on };
-  }
-  if (!at_) return;
-  const log = wood(w, at_);
-  log.item!.last = e;
-  light(w, log);
+function unfile(w: World, r: Rec) {
+  const key = keyOf(r),
+    n = w.notes.get(key)!;
+  n.recs.splice(n.recs.indexOf(r), 1);
+  w.filed.delete(r.id);
+  w.dirty.add(r.id);
+  forEachRec(r, o => w.written.delete(o.id));
+  if (!n.recs.length && !n.water) w.notes.delete(key);
 }
 
-/** Not inside a wall, in the water or on a cliff, and on the floor they were on if it is still there. */
+/** Somewhere near there to stand: not inside a wall, in the water or on a cliff, and on the floor it is on if that is still there. */
 export function openAt(w: World, [x, y, z]: Rec['at']): P3 {
   for (const high of y > w.land.y(x, z) + 1.5 ? [y, undefined] : [undefined])
     for (let k = 0; k < 60; k++) {
@@ -76,9 +59,6 @@ export function openAt(w: World, [x, y, z]: Rec['at']): P3 {
   return { x, y: w.land.y(x, z), z };
 }
 
-const settleAt = (w: World, e: Entity, p: P3) =>
-  move(w, e, { x: p.x, y: p.y + e.body!.half.y + e.walker!.lift + 0.05, z: p.z });
-
 /** Everything written down there, and everything the seed puts there that has not gone elsewhere. */
 function enter(w: World, cx: number, cz: number) {
   const key = cx + ',' + cz,
@@ -86,49 +66,34 @@ function enter(w: World, cx: number, cz: number) {
   w.live.add(key);
   for (const r of [...(n?.recs ?? [])]) {
     unfile(w, r);
-    if (r.agent && !onTheWay(w, r)) file(w, r);
-    else real(w, r);
+    const e = read(w, r);
+    if (w.van?.id === e.id) w.van = e;
   }
   if (n?.water) {
     for (const [x, z, litres] of n.water) w.water.add({ x, z }, litres, null, key);
     w.water.stir(key);
     w.dirtyWater.add(key);
-    const left = w.notes.get(key); // someone may still be on their way here
-    if (left?.recs.length) left.water = null;
-    else w.notes.delete(key);
+    w.notes.delete(key);
   }
-  if (!w.land.wild) return;
+  if (w.land.plain) return;
   const wet = !!n?.water || w.water.from(key).length > 0;
   seeded(w.land.hash(cx, cz, 900) * 2 ** 32, () => w.sow(cx, cz, () => lying(w, cx, cz, wet)));
   standing(w, cx, cz);
   for (const e of living(w, cx, cz)) {
-    if (!e.agent) continue;
-    const r = write(w, e);
-    sinceDawn(w, r);
-    settleAt(w, e, openAt(w, r.at));
-    e.walker!.strength = Math.min(e.walker!.whole, r.walker!.strength); // what is written down is rounded
-    if (r.plan?.fire) campfire(w, e);
+    const { x, y, z } = at(e),
+      p = openAt(w, [x, y, z]);
+    if (e.walker) move(w, e, { x: p.x, y: p.y + e.body!.half.y + e.walker.lift + 0.05, z: p.z });
   }
-}
-
-/** Brings them up to now. Are they anywhere near yet? */
-function onTheWay(w: World, r: Rec) {
-  catchUp(w, r);
-  return w.live.has(regionOf(r.at[0]) + ',' + regionOf(r.at[2]));
 }
 
 /** Written down, and out of the way. If nobody has touched it, it is soon forgotten. */
 function putAway(w: World, e: Entity) {
-  if (e.mind?.visitor) {
-    w.forget(e);
-    return;
-  }
   for (const r of riders(e)) if (r) leave(w, r); // they get by on their own
-  if (e.agent?.boss) part(w, e, 'lost you');
+  if (e.agent?.boss) part(w, e);
   const same = untouched(w, e),
     r = write(w, e);
   w.forget(e);
-  file(w, r, !same);
+  file(w, r);
   if (same) w.fading.push({ rec: r, until: w.t + RULES.forget });
   else forEachRec(r, o => w.seeded(o.id) && w.gone.add(o.id));
 }
@@ -150,7 +115,7 @@ export function regions(w: World, most = 1) {
     };
   fade(w);
   for (const e of [...w.entities.values()]) {
-    if (e.dead || e === w.me || e === seat(w.me) || e.item?.in || e.wet || e.zone || !gone(at(e))) continue;
+    if (e.dead || e === w.me || e === seat(w.me) || e.item?.in || e.wet || !gone(at(e))) continue;
     if (e.tree) {
       // it burns down while nobody is near
       w.land.gone.add(e.tree[0].tree!);

@@ -8,12 +8,10 @@ import { flat, seat, tilt, type World } from './world';
 
 /** Every step. */
 export function gears(w: World, dt: number) {
-  const second = Math.floor(w.t / GEAR.wail) !== Math.floor((w.t - dt) / GEAR.wail);
   for (const e of w.with('gear')) {
     const g = e.gear;
     if (!g.on) continue;
     if (g.lifts) lifting(w, e, g.lifts, dt);
-    if (g.loud && second) w.noise(e.body!.pos, g.loud, e.item!.last, { id: e.id, of: ['metal'], mass: 300 });
   }
   for (const e of w.with('sail')) falling(e, e.sail, dt);
 }

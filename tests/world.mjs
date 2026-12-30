@@ -1,4 +1,4 @@
-// What goes wrong without anyone noticing. node tests/world.mjs saving, people, same room 1, valleys 1 8, or cost
+// What goes wrong without anyone noticing. node tests/world.mjs saving, people, same yard 1, or cost
 import { createHash } from 'node:crypto';
 import { open } from './load.mjs';
 
@@ -20,10 +20,12 @@ const visit = (s, p, seconds) => s.step(seconds * 120, () => put(s, p));
 
 /** Dry, open ground, too far from the start for what is there to stay real. */
 const faraway = w => {
-  const { his, camps, bridge } = w.land.valley;
+  const { hall, camps, bridge } = w.land.valley;
   for (let k = 0; ; k++) {
-    const p = L.anywhere(w.land, 999, k);
-    if (Math.hypot(p.x, p.z) < 300 || [his, ...camps, ...bridge].some(o => L.flat(o, p) < 130)) continue;
+    const a = k * 2.4,
+      d = 24 * Math.sqrt(k),
+      p = { x: L.VALLEY.middle.x + Math.sin(a) * d, z: L.VALLEY.middle.z + Math.cos(a) * d };
+    if (Math.hypot(p.x, p.z) < 300 || [hall, ...camps, ...bridge].some(o => L.flat(o, p) < 130)) continue;
     if (L.sitesNear(w.land, p, 20).length || w.land.shape(p.x, p.z) < w.land.level(p.x, p.z) + 3) continue;
     if (w.land.firm(p)) return p;
   }
@@ -101,14 +103,14 @@ const parts = {
     s.step(120);
     k.put(w);
     const t = k.open(),
-      now = new Map(everything(t.w).map(r => [r.id, r])),
-      mine = [me, pal, van, truck, can, rope, held, slab].map(e => e.id);
-    // Far off, people live the last day again, so only what they are has to match. A trunk comes back as logs
-    const kept = ({ t, at, plan, walker, ...r }) => (plan ? r : { ...r, walker, at: at.map(n => n / 5) });
-    const wrong = everything(w)
-      .filter(r => r.look !== 'trunk')
-      .map(r => (now.has(r.id) ? difference(kept(r), kept(now.get(r.id)), r.name) : `${r.name} is gone`))
-      .filter(Boolean);
+      now = new Map(everything(t.w).map(r => [r.id, r]));
+    // A trunk comes back as logs
+    const changed = (before, after) =>
+      before
+        .filter(r => r.look !== 'trunk')
+        .map(r => (after.has(r.id) ? difference(r, after.get(r.id), r.name) : `${r.name} is gone`))
+        .filter(Boolean);
+    const wrong = changed(everything(w), now);
     const whole = !wrong.length && !twice(t.w).length;
     ok('everything comes back from a save as it was', whole, wrong.slice(0, 5).join());
     const same = Math.abs(t.w.clock - w.clock) < 1e-6 && Math.abs(t.w.water.total() - w.water.total()) < 0.05;
@@ -116,12 +118,35 @@ const parts = {
     ok('and a felled tree stays down', t.w.land.gone.has(tree));
 
     visit(t, faraway(t.w), 4);
-    const away = [van, truck, slab].every(e => !t.w.entities.has(e.id));
+    const away = [van, truck, slab, pal].every(e => !t.w.entities.has(e.id));
     ok('what you leave is put away', away);
-    visit(t, { x: 0, z: 0 }, 4);
-    const back = new Map(everything(t.w).map(r => [r.id, r]));
-    ok('and there again when you return', mine.every(id => back.has(id)) && !twice(t.w).length);
-    ok('with what was in it', back.get(van.id).fuel === 0.77 && back.get(van.id).bed.some(i => i));
+
+    // Nothing far off may change, not even who is hurt or where they stand
+    const left = new Map([...t.w.filed].map(id => [id, structuredClone(t.w.written.get(id))]));
+    left.get(pal.id).walker.strength = t.w.written.get(pal.id).walker.strength = 0.4;
+    t.w.dirty.add(pal.id);
+    visit(t, L.at(t.me), 4);
+    k.put(t.w);
+    const u = k.open(),
+      later = new Map(everything(u.w).map(r => [r.id, r])),
+      moved = changed([...left.values()], later);
+    ok('people far away are where you left them, as strong as they were', !moved.length, moved.slice(0, 5).join());
+    const back = new Map();
+    u.step(480, () => {
+      put(u, { x: 0, z: 0 });
+      for (const id of left.keys())
+        if (u.w.entities.has(id) && !back.has(id)) back.set(id, L.write(u.w, u.w.entities.get(id)));
+    });
+    const wronged = changed(
+      [...left.values()].filter(r => back.has(r.id)),
+      back,
+    );
+    ok(
+      'and still when you return',
+      [van, truck, slab, pal].every(e => back.has(e.id)) && !wronged.length,
+      wronged.slice(0, 5).join(),
+    );
+    ok('once', !twice(u.w).length);
   },
 
   /** People are somewhere, once, whatever you do: save, come and go, or black out. */
@@ -182,18 +207,6 @@ const parts = {
     ok(`${scene} ${seed} goes the same way twice`, a === b, `${a} ${b}`);
   },
 
-  /** Every camp can be reached from the start without his bridge. */
-  valleys(from, to) {
-    const { phys, R } = L.world(1, 'flatland').w,
-      alone = [];
-    for (let seed = +from; seed <= +to; seed++) {
-      const land = new L.Land(seed, phys, R),
-        start = { home: { x: 0, z: 0 } };
-      if (land.valley.camps.some(home => !L.between({ land, crossings: [] }, start, { home }))) alone.push(seed);
-    }
-    ok(`valleys ${from} to ${to} join up`, !alone.length, alone.join());
-  },
-
   /** A step has 8 ms. */
   cost() {
     const time = ({ w, step }, n, before) =>
@@ -213,13 +226,13 @@ const parts = {
     ok('a hundred people close by', near < 3, `${near.toFixed(2)} ms, at most 3`);
 
     const trip = L.world(1, 'outside'),
-      { his } = trip.w.land.valley,
-      far = Math.hypot(his.x, his.z);
+      { hall } = trip.w.land.valley,
+      far = Math.hypot(hall.x, hall.z);
     trip.step(240);
     let gone = 0;
     const all = time(trip, 3600, () => {
       const k = (gone += 15 / 120) / far;
-      put(trip, { x: his.x * k, z: his.z * k });
+      put(trip, { x: hall.x * k, z: hall.z * k });
     });
     const slow = all[Math.floor(all.length * 0.998)];
     ok('travelling fast', slow < 8, `${slow.toFixed(2)} ms, at most 8. Worst ${all.at(-1).toFixed(1)}`);

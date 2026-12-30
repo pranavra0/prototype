@@ -19,7 +19,7 @@ interface Side {
 }
 
 /** Whoever or whatever takes the strain for this: the one holding it, or the vehicle they sit in. */
-export function bearer(e: Entity): Entity {
+function bearer(e: Entity): Entity {
   for (let o = seat(e) ?? e.item?.in; o; o = seat(e) ?? e.item?.in) e = o;
   return e;
 }
@@ -255,7 +255,7 @@ function trips(w: World, e: With<'rope'>, d: number) {
     knock(o, { x: o.body!.vel.x / v, z: o.body!.vel.z / v }, RULES.trip * clamp(v / 2.5, 0.6, 1.6));
     w.emit('trip', { who: o });
     const by = e.item?.last;
-    if (by && by !== o) grudge(w, o, by, 0.3, 'the rope');
+    if (by && by !== o) grudge(w, o, by, 0.3);
   }
 }
 

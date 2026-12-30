@@ -29,10 +29,8 @@ class Spring {
 /** How each kind overacts. zest: bounce. eye: size. lazy: how slowly it looks about. */
 const MANNER: Record<string, { color: string; white: string; zest: number; eye: number; lazy: number }> = {
   person: { color: '#6079bd', white: '#ffffff', zest: 1, eye: 1, lazy: 1 },
-  goblin: { color: '#6f9a3c', white: '#ffffff', zest: 1.7, eye: 1.25, lazy: 0.45 },
+  little: { color: '#6f9a3c', white: '#ffffff', zest: 1.7, eye: 1.25, lazy: 0.45 },
   guard: { color: '#4b5058', white: '#ffffff', zest: 0.45, eye: 1, lazy: 1.8 },
-  brute: { color: '#a8433a', white: '#ffffff', zest: 0.9, eye: 0.6, lazy: 1.6 },
-  mimic: { color: '#c79a62', white: '#ffffff', zest: 1.6, eye: 1.1, lazy: 0.5 },
 };
 export const colorOf = (e: Entity) => e.color ?? MANNER[e.look]?.color ?? '#ffffff';
 
@@ -75,10 +73,6 @@ export function creature(e: Entity): Model {
     back.castShadow = pupil.castShadow = false;
     return { g, back, pupil };
   });
-  const teeth =
-    e.look === 'mimic'
-      ? [-2, -1, 0, 1, 2].map(i => part(body, '#ffffff', [i * 0.13, high * 0.4, h.z + 0.02], [0.07, 0.12, 0.04]))
-      : [];
   const tall = new Spring(1, 1100, 0.45),
     twist = new Spring(0, 700, 0.45),
     lx = new Spring(0, 900, 0.35),
@@ -145,14 +139,10 @@ export function creature(e: Entity): Model {
         tall.v += 5;
         jump(2.8);
         twist.v += 11;
-      } else if (what === 'agreed') {
-        tall.v -= 7; // you will not after all
-        alarm = 0;
       } else if (what === 'startled') {
         jump(2.2 + hard * 0.7);
         alarm = 0.8;
-      } else if (what === 'woke') react('alarmed');
-      else if (what === 'alarmed' || what === 'frightened') shock = 'alarmed';
+      } else if (what === 'alarmed' || what === 'frightened') shock = 'alarmed';
       else if (what === 'lit') shock = 'lit';
       tall.v = clamp(tall.v, -9, 9);
       twist.v = clamp(twist.v, -16, 16);
@@ -187,12 +177,10 @@ export function creature(e: Entity): Model {
         hopV = 0;
       }
       const low = s.want.careful && up && !seat(e);
-      let goal = low ? 0.76 : m?.state === 'roar' ? 0.74 + Math.sin(w.t * 45) * 0.04 : 1;
+      let goal = low ? 0.76 : 1;
       if (air) goal = 1 + clamp(Math.abs(b.vel.y) * 0.013, 0, 0.11);
       if (pose && !air && !hot) goal *= 1 + (pose.tall - 1) * how;
       if (hot && !stopped) goal += Math.sin(w.t * 38) * 0.07;
-      if (s.acting?.id === 'absorb') goal += Math.sin(s.acting.t * 16) * 0.05;
-      if (s.acting?.id === 'transfer') goal += Math.sin(s.acting.t * 18) * 0.07;
       const y =
           clamp(tall.to(goal - load * 0.012, dt), 0.55, 1.35) *
           (floor ? 1 - step.stamp * 0.1 * k * Math.min(1, v / 1.5) * (1 + load * 0.15) : 1),
@@ -266,29 +254,16 @@ export function creature(e: Entity): Model {
         py = ey.to(gy, dt),
         shut = blinkAt - w.t < 0.1 && !stopped,
         worry = alarm > 0 || stopped || b.sub > 0.95 || l > 0.3 || air || hot,
-        lid = !up
-          ? 0.18
-          : shut
-            ? 0.08
-            : worry
-              ? 1.9
-              : m?.state === 'charge' || m?.state === 'hunt'
-                ? 0.55
-                : pose
-                  ? pose.lid
-                  : low
-                    ? 0.7
-                    : 1;
+        lid = !up ? 0.18 : shut ? 0.08 : worry ? 1.9 : m?.state === 'hunt' ? 0.55 : pose ? pose.lid : low ? 0.7 : 1;
       const tired = weak(e) ? 0.55 : 1,
         small = damp(eyes[0].pupil.scale.x, ew * (worry ? 0.2 : 0.3), 20, dt);
-      const color =
-        m?.kind === 'guard'
-          ? m.state === 'hunt'
-            ? '#ff3b2f'
-            : m.state === 'look' || m.alarm > 0.3
-              ? '#ffc933'
-              : '#ffffff'
-          : null;
+      const color = m
+        ? m.state === 'hunt'
+          ? '#ff3b2f'
+          : m.state === 'look' || m.alarm > 0.3
+            ? '#ffc933'
+            : '#ffffff'
+        : null;
       eyes.forEach(({ g, pupil }, i) => {
         const a = w.t * 9 + i * Math.PI,
           z = up ? Math.min(1, dizzy) * 0.8 : 0;
@@ -299,9 +274,6 @@ export function creature(e: Entity): Model {
         g.position.x = (i ? ex0 : -ex0) + px * wide0 * 0.12;
         g.position.y = ey0 + py * 0.03;
         if (color) pupil.material = mark(color);
-      });
-      teeth.forEach((t, i) => {
-        t.scale.y = 0.12 + Math.abs(Math.sin(w.t * 13 + i)) * 0.07 * Math.min(1, v);
       });
     },
   };

@@ -24,20 +24,17 @@ export interface Body {
 }
 
 export type ItemKind =
-  'wood' | 'fuel' | 'food' | 'crate' | 'bucket' | 'mop' | 'rope' | 'beam' | 'slab' | 'tank' | Toy | Remains | 'living';
+  'wood' | 'fuel' | 'food' | 'crate' | 'bucket' | 'rope' | 'beam' | 'slab' | 'tank' | Toy | 'hull' | 'living';
 
 /** Left over from the buildings and the machines. */
-export type Toy = 'drum' | 'tarp' | 'lifter' | 'lamp' | 'siren' | 'winch' | 'wheel';
-
-/** What is left of a brute and of a guard. */
-export type Remains = 'carcass' | 'hull';
+export type Toy = 'drum' | 'tarp' | 'lifter' | 'lamp' | 'winch' | 'wheel';
 
 /** Which model it is drawn with, and which line of MATTER it follows. */
 export type Look =
   | Exclude<ItemKind, 'living'>
-  | MonsterKind
   | 'person'
-  | 'goblin'
+  | 'little'
+  | 'guard'
   | 'maker'
   | 'van'
   | 'bike'
@@ -45,8 +42,7 @@ export type Look =
   | 'cart'
   | 'blaze'
   | 'trunk'
-  | 'wet'
-  | 'zone';
+  | 'wet';
 
 export type ActionId =
   | 'pickup'
@@ -60,8 +56,6 @@ export type ActionId =
   | 'untie'
   | 'upright'
   | 'topple'
-  | 'absorb'
-  | 'transfer'
   | 'scoop'
   | 'douse'
   | 'light'
@@ -73,8 +67,7 @@ export type ActionId =
   | 'switch'
   | 'climb'
   | 'mount'
-  | 'dismount'
-  | 'agree';
+  | 'dismount';
 
 /** What something does while it is switched on. */
 export interface Gear {
@@ -101,7 +94,7 @@ export interface Acting {
   t: number;
 }
 
-/** What someone is like. Everyone has these, monsters too. */
+/** What someone is like. Everyone has these, guards too. */
 export interface Temper {
   work: number;
   tidy: number;
@@ -157,7 +150,6 @@ export interface Walker {
     next: number;
     still: number;
     path: P2[];
-    pathAt: number;
     close: number;
     since: number;
     round: number;
@@ -171,10 +163,7 @@ export interface Walker {
   whole: number;
   out: number; // out: seconds left of being knocked out
   hitAt: number;
-  hurtBy: Entity | null;
-  hurtAt: number; // and when
   might: number; // how hard they hit for their weight
-  mortal?: boolean; // people are only knocked out, but not whoever is at the head of his place
 }
 
 /** Where a rope is tied. Things by id, for they may be far away. Without one it is a point on the ground, or a tree. */
@@ -292,60 +281,28 @@ export interface Agent {
   freeze: number; // startled, standing still until then
   scared: number; // had a fright, and is not over it until then
   lost: number; // does not know how, until then
-  aside?: { p: P2; until: number }; // they got stuck, and try it from over there
-  trek: Trek | null; // out for whoever they live with
-  drives?: number; // what they are out with, by id, while nobody sees them
   after: Map<string, number>; // what they have shown they want, and until when that is no news
   even: number; // just hit someone who had it coming
   home: P2;
-  side: string; // who they belong with, by id: a camp, or whoever they live with. '' if nobody
-  knows: number[]; // what they have seen or been told, by fact id. Their side has it once they are home (news.ts)
+  side: string; // who they live with, by id. '' if nobody
   dir: P2;
   sight: number; // metres
   bond: Map<number, number>; // how much they like whom, by id. 0 a stranger, 1 a friend
   boss: Entity | null; // who they go along with
   order: Order | null;
-  want: Want | null;
-  trip: Trip | null;
-  shut: Map<number, { at: P3; until: number }>; // ways they have seen to be blocked, and where
   asked?: number; // when they last looked over to where what they ask for is
-  tell: number; // when they stopped to show where they are off to
   turn?: { t: number; to: P2 }; // and when they look up from what is in the way, to where they wanted to be
   likes: ItemKind | null;
   fears: Fear | null;
 }
 
-/** Out to fetch something, or to bring some to another camp and come back with something of theirs. */
-export interface Trek {
-  kind: Goods;
-  to: P2;
-  via: P2[]; // the points on the way there
-  town: string | null; // where it goes. Null: to look for some
-  toll?: boolean; // to take it from there, without asking
-  moves?: boolean; // to stay there
-  back: boolean; // on the way home
-  after?: { id: number; t: number }; // what they are trying to get at, and since when
-  since: number;
-}
-
-/** How someone wants the world to be, however long it takes. Never how to get there: that is worked out again and again. */
-export interface Want {
-  /** reach: to be there. keep: that it stays theirs. bring: to bring something back to it, whoever has it now. */
-  what: 'reach' | 'keep' | 'bring';
-  p: P2;
-  about: What;
-  since: number;
-  rest: number; // they have run out of ideas, and leave it be until then
-  roams?: boolean; // once there, it is on to the next
-}
-
-/** The way they mean to take, for now. */
-export interface Trip {
-  to: P2;
-  legs: { pts: P2[]; way: number }[]; // way: which one of those there are, or -1 across the wild
-  close: number; // how much of this leg was left at best
-  since: number; // and when that was
-  seen: number; // when they last went on with it
+/** The one thing somebody wants of you. See missions.ts. */
+export interface Mission {
+  kind: 'bring' | 'take' | 'rid' | 'wheel' | 'fire' | 'gap';
+  look: Look | 'tower' | 'fire' | 'way'; // what it is about
+  id: number | null; // and which one, if it has to be that one
+  at: P2; // where it was when they thought of it
+  prize: number | null; // what they give, by id. Null: they come along
 }
 
 export type Fear = 'fire' | 'dark' | 'noise';
@@ -401,26 +358,19 @@ export interface Order extends Aim {
   put?: boolean; // and it is to put what they have there
 }
 
-export type MonsterKind = 'guard' | 'brute' | 'mimic';
+/** How a guard is. */
+export type Alert = 'idle' | 'look' | 'hunt' | 'dizzy';
 
-export type MonsterState = 'idle' | 'look' | 'hunt' | 'roar' | 'charge' | 'dizzy' | 'crate';
-
-/** What a monster has besides what everyone has. */
+/** What a guard has besides what everyone has. */
 export interface Mind {
-  kind: MonsterKind;
-  state: MonsterState;
+  state: Alert;
   until: number;
   goal: P2 | null; // what they are having a look at
   foe: Entity | null;
   alarm: number; // 0 calm, 1 certain
   seenAt: number;
   last: P2; // where the foe was last seen
-  next: number;
-  dir: P2;
-  visitor: boolean; // came out at night, gone in the morning
-  kept: number; // seconds a mimic has been carried about
   heard: number;
-  self: Agent | null; // who a mimic is, while it is a crate
 }
 
 export interface Entity {
@@ -445,12 +395,8 @@ export interface Entity {
   rope?: Rope;
   pail?: { rim: number; height: number };
   liquid?: { amount: number; capacity: number; dry: number };
-  tool?: { rate: number; radius: number };
   wet?: Wet;
-  was?: number; // whose body it is, by id
-  goods?: boolean; // wanted at a marking
   home?: P2; // where it belongs
-  zone?: { half: number; wanted: boolean; have: number; total: number; settled: number };
   stuff?: Stuff; // what it is made of, and how hot that is
   at?: Vector3; // where it is, if it has no body
   tree?: Box[]; // a standing tree that is on fire
@@ -458,6 +404,7 @@ export interface Entity {
   trunk?: { h: number; t: number }; // a tree on its way down
   mind?: Mind;
   agent?: Agent;
+  mission?: Mission;
   telling?: Telling; // while they tell others what to do
   jobs?: Job[]; // what there is to do for those who go along with them
   reserved?: { by: Entity; until: number };
@@ -466,11 +413,6 @@ export interface Entity {
 export type With<K extends keyof Entity> = Entity & Required<Pick<Entity, K>>;
 
 export interface Events {
-  town: {
-    what: 'found' | 'nothing' | 'sent' | 'brought' | 'came' | 'left' | 'over' | 'toll' | 'took';
-    town: string;
-    kind?: Goods;
-  }; // how a camp gets on // somebody comes to live in a spot
   sound: Made & { p: P2; r: number }; // r: metres it carries
   step: { who: Entity; rough: number; side: number };
   trip: { who: Entity };
@@ -481,7 +423,6 @@ export interface Events {
   lit: { who: Entity };
   out: { who: Entity };
   ash: { who: Entity };
-  cooked: { item: Entity };
   fitted: { who: Entity; by: Entity | null; at: Vector3 }; // a wheel went on
   switched: { who: Entity; item: Entity };
   fuelled: { who: Entity; by: Entity | null }; // a vehicle or a machine got some, and who had it last
@@ -495,37 +436,26 @@ export interface Events {
   balked: { who: Entity }; // will not go into the water
   spilled: { from: Entity; at: Vector3; amount: number };
   stolen: { item: Entity; by: Entity; from: Entity };
-  order: { zone: Entity };
-  cross: { who: Entity; with: Entity; why: string; over?: Look }; // over: what they show for it
+  cross: { who: Entity; with: Entity };
   hurt: { who: Entity; by: Entity | null; amount: number };
   died: { who: Entity };
   taken: { item: Entity; by: Entity };
   broke: { item: Entity };
-  tied: { who: Entity; to: Entity | null };
   snapped: { rope: Entity };
-  gaveWay: { p: P3; by: Entity | null }; // a bridge
   hoisted: { item: Entity }; // enough hands on it: it is off the ground
   asks: { who: Entity }; // for something, of you
-  agreed: { who: Entity; by: Entity; yes: boolean }; // you will do what they ask, or no longer
-  settled: { side: string; how: 'done' | 'broken' | 'over' }; // what became of what a side asked for
   swung: { who: Entity };
-  woke: { who: Entity };
   alarmed: { who: Entity };
   frightened: { who: Entity; by: Entity };
   wants: { who: Entity; what: What }; // has set off after something of their own accord
   crash: { who: Entity; hard: number };
   lost: { item: Entity };
-  found: { name: string };
   say: { text: string };
   won: { who: Entity; to: Entity }; // they would come along if asked
   joined: { who: Entity; to: Entity };
-  parted: { who: Entity; from: Entity; why: string };
-  called: { who: Entity; all: boolean };
+  called: { who: Entity };
   sent: { who: Entity; by: Entity };
   baffled: { who: Entity };
-  blocked: { who: Entity; at: P3 }; // sees that this way does not go on
-  arrived: { who: Entity }; // where they wanted to be all along
-  gaveUp: { who: Entity }; // on what they want, for a while
   perished: Record<string, never>;
 }
 

@@ -1,6 +1,5 @@
 // The player, the camera and the words. The rules are in sim/, the drawing is in view.ts.
 import { axis, camera, captured, held, hud, pressed, RAPIER, scene, start as launch, takeLook, THREE } from './engine';
-import { hints, learned, used } from './hints';
 import {
   arrow,
   berths,
@@ -50,7 +49,7 @@ import { Press } from './sim/press';
 import { MAKER, RULES } from './sim/rules';
 import { KINDS } from './sim/make';
 import { type Kept, save } from './sim/save';
-import { again, outside, room } from './sim/scenes';
+import { again, outside, yard } from './sim/scenes';
 import { resting } from './sim/camping';
 import { Storage } from './storage';
 import { update } from './sim/update';
@@ -73,7 +72,6 @@ let w: World,
   rest: Rest | null = null, // how what they carry would lie there
   restAt = 0, // and when that is worked out again
   calling = -1,
-  plea: Offer | null = null, // what somebody wants of you, that F says yes to
   asking = false, // R is held, to see what everyone is after
   talk: { t: number; aim: Aim | null; x: number; y: number; open: boolean } | null = null, // while G is down: where the pointer is, and what a tap is for
   drawn = 0, // how far the camera is drawn back to talk
@@ -92,7 +90,7 @@ function control() {
     i = s.want,
     a = axis(),
     look = { x: -Math.sin(cam.yaw), z: -Math.cos(cam.yaw) };
-  first = second = plea = null;
+  first = second = null;
   aim = null;
   next = [];
   asking = false;
@@ -135,8 +133,6 @@ function control() {
   }
   if (talk) return press.spend();
   if (pressed('Mouse')) shove(w, me, look);
-  plea = available(w, me, look, 'nod')[0] ?? null;
-  if (plea && pressed('KeyF')) start(w, me, plea.id, plea.target);
   first = handy(w, me, look);
   second = available(w, me, look, 'hold')[0] ?? null;
   if (struck && !first && !second) {
@@ -202,10 +198,7 @@ function company(me: Entity) {
       ['WheelUp', 1],
       ['WheelDown', -1],
     ] as const)
-      if (pressed(code)) {
-        count(w, me, by);
-        used('fewer');
-      }
+      if (pressed(code)) count(w, me, by);
     attend(w, me);
   }
   if (held('KeyG')) return;
@@ -215,7 +208,6 @@ function company(me: Entity) {
     if (who.length) sounds.button('everyone');
   } else if (talk.aim) {
     told = { t: w.t, aim: talk.aim, who: point(w, me, talk.aim) };
-    if (told.who.length) used('send');
     sounds.button(told.who.length ? 'send' : 'nothing');
   }
   talk = null;
@@ -371,7 +363,7 @@ function prompts(me: Entity) {
     if (who.length) {
       if (bare) spot(where.point, (x, z) => w.land.y(x, z), lit);
       else if (b) corners(b, lit);
-      if (!bare || lit || named || !learned('send'))
+      if (!bare || lit || named)
         row = { key: 'G', who, word: lit ? '' : job(w, who[0], where, inHands(who[0])), down: held('KeyG') };
     } else if (fresh) {
       const r: Row = { key: 'R', word: 'call back', down: held('KeyR') };
@@ -397,20 +389,13 @@ function prompts(me: Entity) {
       key: 'E',
       word: ACTIONS[doing.id].label,
       down: true,
-      ring: doing.id === 'transfer' ? 1 - full : full, // how far along it is
+      ring: full, // how far along it is
     });
   }
   const down = held('KeyE');
   if (first) {
-    const down2 = first.id === 'putdown' || first.id === 'release';
-    add(first.target, { key: 'E', word: down2 && learned('put') ? '' : first.label, down: down && !second });
+    add(first.target, { key: 'E', word: first.label, down: down && !second });
   }
-  if (plea)
-    add(plea.target, {
-      key: 'F',
-      word: w.agreed.has(plea.target.agent!.side) ? 'never mind' : 'agree',
-      down: held('KeyF'),
-    });
   if (second) add(second.target, { key: 'E', word: second.label, down, ring: press.share(w.t) });
 
   if (!ride && !s.acting && s.state === 'up' && !heldUp(me)) nearby(me, add);
@@ -489,15 +474,14 @@ function nearby(me: Entity, add: (e: Entity, row: Row) => void) {
     look = { x: -Math.sin(cam.yaw), z: -Math.cos(cam.yaw) },
     ahead = (e: Entity) => ((at(e).x - p.x) * look.x + (at(e).z - p.z) * look.z) / (flat(at(e), p) || 1);
   if (mine) {
-    if (s.load.length) add(mine, { key: 'left', word: learned('throw') ? '' : 'throw', down: held('Mouse') });
+    if (s.load.length) add(mine, { key: 'left', word: 'throw', down: held('Mouse') });
   } else {
     const hit = w
       .near(p, me.body!.half.x + 2)
       .filter(e => e !== me && e.walker && !seat(e) && !e.item?.in && ahead(e) > 0.5)
       .filter(e => flat(at(e), p) < me.body!.half.x + 0.95 + e.body!.half.x)
       .sort((a, b) => flat(at(a), p) - flat(at(b), p))[0];
-    if (hit && !(hit.agent?.boss === me && learned('shove')))
-      add(hit, { key: 'left', word: 'shove', down: held('Mouse') });
+    if (hit && hit.agent?.boss !== me) add(hit, { key: 'left', word: 'shove', down: held('Mouse') });
   }
   if (first) return;
   const no = thingsNear(me, 4)
@@ -618,24 +602,22 @@ function people(me: Entity) {
 /** While you ask what everyone is after: the time of day, and where you left your vehicle. */
 function around(me: Entity) {
   const c = w.clock,
-    night = c > RULES.night && c < RULES.dawn;
-  if (!w.still) {
-    const k = night
+    night = c > RULES.night && c < RULES.dawn,
+    k = night
       ? (c - RULES.night) / (RULES.dawn - RULES.night)
       : ((c + 1 - RULES.dawn) % 1) / (1 - RULES.dawn + RULES.night);
-    sky(innerWidth - 66, 66, k, night);
-    word(`day ${w.days}`, innerWidth - 66, 88, 'center', 13);
-  }
+  sky(innerWidth - 66, 66, k, night);
+  word(`day ${w.days}`, innerWidth - 66, 88, 'center', 13);
   const { van } = w,
     d = van && !van.dead ? flat(at(van), at(me)) : 0;
   if (d > 12) towards({ ...at(van!), y: at(van!).y + 1.5 }, van!, `${Math.round(d)} m`);
 }
 const ask = new URLSearchParams(location.search),
   seed = Number(ask.get('seed')) || 1,
-  indoors = ask.get('scene') === 'room'; // not kept
+  trying = ask.get('scene') === 'yard'; // not kept
 const link = document.getElementById('scene') as HTMLAnchorElement;
-link.href = indoors ? './' : './?scene=room';
-link.textContent = indoors ? 'Go outside' : 'Go to the room';
+link.href = trying ? './' : './?scene=yard';
+link.textContent = trying ? 'Go to the valley' : 'Go to the yard';
 // The valley is kept in the browser: every half a minute, and when you look away.
 let storage: Storage | null = null,
   savedAt = 0;
@@ -656,7 +638,7 @@ async function keep() {
 document.addEventListener('visibilitychange', () => document.hidden && void keep());
 addEventListener('pagehide', () => void keep());
 const restart = document.getElementById('again') as HTMLAnchorElement;
-restart.hidden = indoors;
+restart.hidden = trying;
 restart.onclick = async e => {
   e.preventDefault();
   if (!confirm('Start this world over? Everything you did in it is lost.')) return;
@@ -667,7 +649,7 @@ restart.onclick = async e => {
 launch({
   async init(phys) {
     let kept: Kept | null = null;
-    if (!indoors)
+    if (!trying)
       try {
         storage = await Storage.open(seed);
         kept = await storage.load();
@@ -675,7 +657,7 @@ launch({
         storage = null;
         say('This browser does not keep worlds, so nothing is saved', 10);
       }
-    w = indoors ? room(phys, RAPIER, seed) : kept ? again(phys, RAPIER, kept) : outside(phys, RAPIER, seed);
+    w = trying ? yard(phys, RAPIER, seed) : kept ? again(phys, RAPIER, kept) : outside(phys, RAPIER, seed);
     savedAt = w.t;
     view = new View(w);
     sounds = new Sounds(w);
@@ -684,7 +666,6 @@ launch({
     w.listeners.push((name, d) => {
       if (name === 'say') say(d.text);
       if (name === 'perished') say('You died', 5);
-      if (name === 'woke') say('That was not a crate');
       if (name === 'lost' && seat(w.me)) say('Cargo fell off', 2);
     });
   },
@@ -713,16 +694,9 @@ launch({
       if (!seat(me) && !talk?.open) dot();
       if (talk?.open && me.telling) talking(me);
       else prompts(me);
-      hints(w);
       if (asking) around(me);
     }
     people(me);
-    const goal = w.with('zone').find(z => z.zone.wanted);
-    if (goal) {
-      const sample = w.with('goods')[0];
-      if (sample) icon(sample, W / 2 - 34, 36);
-      word(`${goal.zone.have} / ${goal.zone.total}`, W / 2 - 16, 36, 'left', 16);
-    }
     if (message.until > w.t) word(message.text, W / 2, 64, 'center', 15);
     if (w.blackout > 0) {
       hud.fillStyle = `rgba(0,0,0,${clamp((2.5 - w.blackout) * 1.2, 0, 1)})`;

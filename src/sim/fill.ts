@@ -1,6 +1,6 @@
-// What stands and lies in the valley: his building and his bridge, the camps, the ruins and the small things on the way, and who
+// What stands and lies in the valley: the big building and the bridge, the camps, the ruins and the small things on the way, and who
 // and what is to be found at each. Where people live was chosen in valley.ts.
-import { BITS, type FormName, formOf, POLE } from './forms';
+import { BITS, type FormName, formOf } from './forms';
 import type { Who } from './keepers';
 import type { Land } from './land';
 import type { Goods, P2, Toy } from './parts';
@@ -9,15 +9,14 @@ import { byRiver } from './rivers';
 import type { Ruin } from './ruin';
 import { type VehicleKind, VALLEY, WORLD } from './rules';
 import { raise, site, type Site } from './sites';
-import { topOf } from './solid';
-import { inGorge, type Place, type Valley } from './valley';
+import { inGorge, type Valley } from './valley';
 
-const HIS: FormName[] = ['hall', 'decks', 'stacks', 'stair', 'shaft'],
+const HALLS: FormName[] = ['hall', 'decks', 'stacks', 'stair', 'shaft'],
   RUINS: FormName[] = ['wall', 'span', 'frame', 'decks', 'stacks', 'shaft', 'stair', 'hall'],
   KINDS: Ruin[] = ['snapped', 'tilted', 'sunk', 'buried'],
   GOODS: Goods[] = ['wood', 'fuel', 'food', 'crate', 'rope', 'beam', 'slab'],
-  FOLK: Who[][] = [['raiders'], ['beast'], ['little'], ['raiders', 'little'], [], []],
-  PRIZES: (Toy | VehicleKind)[] = ['bike', 'hauler', 'winch', 'lifter', 'drum', 'lamp', 'siren'],
+  FOLK: Who[][] = [['raiders'], ['raiders'], [], [], [], []],
+  PRIZES: (Toy | VehicleKind)[] = ['bike', 'hauler', 'winch', 'lifter', 'drum', 'lamp'],
   CARS: VehicleKind[] = ['bike', 'hauler', 'van'],
   LONG = 210, // metres, the most for a ruin
   DARK: [string, string] = ['#50525c', '#2c2d34'],
@@ -42,11 +41,11 @@ export function fill(land: Land, v: Valley) {
         .map(o => o.o),
     between = ([a, b]: [number, number], salt: number) => Math.round(a + h(salt) * (b - a)),
     tones = mixed(TONES, 1),
-    { his, bridge, camps, sites } = v;
+    { hall, bridge, camps, sites } = v;
 
   const lair = site(land, {
-    ...{ id: 'his', form: HIS[Math.floor(h(2) * HIS.length)], i: 0, big: true, x: his.x, z: his.z, y: his.y },
-    ...{ yaw: bearing(v.door, his), long: 88, tones: DARK, plenty: 'crate' },
+    ...{ id: 'hall', form: HALLS[Math.floor(h(2) * HALLS.length)], i: 0, big: true, x: hall.x, z: hall.z, y: hall.y },
+    ...{ yaw: bearing(v.door, hall), long: 88, tones: DARK, plenty: 'crate' },
     folk: ['guards', 'guards'],
     stands: ['maker', 'hauler', 'tank'],
   });
@@ -80,7 +79,7 @@ export function fill(land: Land, v: Valley) {
     sites.push(
       site(land, {
         ...{ id: c.id, form: 'camp', i: 10 + i, big: true, x: c.x, z: c.z, y: c.y, yaw: 0 },
-        ...{ tones: tones[i % tones.length], plenty: c.makes, none: c.none, ways: out(land, c) },
+        ...{ tones: tones[i % tones.length], plenty: c.plenty },
         ...{ stands: car ? [prize] : [], prize: car ? null : prize },
       }),
     );
@@ -102,24 +101,8 @@ export function fill(land: Land, v: Valley) {
   bits(land, v, tones);
 
   for (const s of sites) raise(land, s);
-  posts(
-    land,
-    v,
-    lair,
-    sites.find(s => s.id === 'bridge')!,
-  );
-  for (const p of [his, ...camps])
-    p.mast = mast(
-      p,
-      sites.find(s => s.id === p.id)!,
-    );
+  posts(land, v);
 }
-
-/** Which ways the paths leave a camp. */
-const out = (land: Land, p: Place) =>
-  land.web.ways.flatMap(({ pts }) =>
-    [pts, [...pts].reverse()].filter(l => flat(l[0], p) < 4).map(l => bearing(p, l[Math.min(8, l.length - 1)])),
-  );
 
 /** Big ones, clear of everything people use. */
 function ruins(
@@ -151,10 +134,9 @@ function ruins(
           Math.hypot(p.x, p.z) > 110 + wide &&
           !byRiver(land, p, wide + 4) &&
           land.bed(p.x, p.z) > land.level(p.x, p.z) + 0.5 &&
-          land.offTrail(p.x, p.z) > Math.min(18, wide + 4) &&
           (form === 'span' || !inGorge(land, p, wide)) &&
           v.camps.every(c => flat(c, p) > 60 + wide) &&
-          v.sites.every(s => s.form === 'camp' || flat(s, p) > s.long / 2 + wide + (s.id === 'his' ? 90 : 40)),
+          v.sites.every(s => s.form === 'camp' || flat(s, p) > s.long / 2 + wide + (s.id === 'hall' ? 90 : 40)),
       );
       if (!free) continue;
       v.sites.push(site(land, { ...more({ id: 'ruin' + n, form, i: 20 + n, x, z, yaw }, n), big: true, long }));
@@ -173,8 +155,8 @@ function bits(land: Land, v: Valley, tones: [string, string][]) {
       const h = (s: number) => land.hash(Math.round(x), Math.round(z), 640 + s),
         p = { x: x + (0.15 + h(1) * 0.7) * S, z: z + (0.15 + h(2) * 0.7) * S };
       if (h(3) > WORLD.strewn || flat(p, M) > 610 || Math.hypot(p.x, p.z) < 34 || byRiver(land, p, 8)) continue;
-      if (land.bed(p.x, p.z) < land.level(p.x, p.z) + 1.2 || land.offTrail(p.x, p.z) < 11) continue;
-      if (flat(p, v.his) < 95 || v.camps.some(c => flat(c, p) < 42) || inGorge(land, p, 8)) continue;
+      if (land.bed(p.x, p.z) < land.level(p.x, p.z) + 1.2) continue;
+      if (flat(p, v.hall) < 95 || v.camps.some(c => flat(c, p) < 42) || inGorge(land, p, 8)) continue;
       if (v.sites.some(s => s.big && flat(s, p) < s.long / 2 + 20)) continue;
       const form = BITS[Math.floor(h(4) * BITS.length)];
       v.sites.push(
@@ -186,28 +168,22 @@ function bits(land: Land, v: Valley, tones: [string, string][]) {
     }
 }
 
-/** He is where the way comes in, by his fire, with some of his. And some always stand at the bridge. */
-function posts(land: Land, v: Valley, lair: Site, bridge: Site) {
-  const post = (s: Site, name: string, who: Who, { x, z }: P2) => {
-      const spot = {
-        ...{ x, z, y: land.shape(x, z), covered: 0, high: 0, narrow: 0, closed: 0, deep: 0, wet: 0 },
-        ...{ up: false, reach: true, wide: true },
-      };
-      s.dens.push({ id: s.id + '/' + name, n: s.dens.length, spot, over: spot, who });
+/** Some always stand at the door and at the bridge. And in a camp they live round the fire. */
+function posts(land: Land, { door, hall, bridge, camps, sites }: Valley) {
+  const post = (id: string, name: string, who: Who, { x, z }: P2) => {
+      const s = sites.find(s => s.id === id)!,
+        spot = {
+          ...{ x, z, y: land.shape(x, z), covered: 0, high: 0, narrow: 0, closed: 0, deep: 0, wet: 0 },
+          ...{ up: false, reach: true, wide: true },
+        };
+      s.dens.push({ id: id + '/' + name, n: s.dens.length, spot, who });
     },
     from = (a: P2, b: P2, by: number) => {
       const k = by / flat(a, b);
       return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k };
     },
-    near = [...v.bridge].sort((p, q) => flat(p, v.his) - flat(q, v.his));
-  post(lair, 'him', 'him', from(v.door, v.his, 12));
-  post(lair, 'door', 'guards', from(v.door, v.his, 6));
-  post(bridge, 'end', 'guards', from(near[0], near[1], -5));
-}
-
-/** What the sign is on: their pole, or the tallest thing he has. */
-function mast(p: Place, s: Site) {
-  if (p.id !== 'his') return { x: p.x + POLE.x, y: p.y + POLE.high, z: p.z + POLE.z };
-  const b = s.boxes.reduce((m, b) => (b.y + b.h / 2 > m.y + m.h / 2 ? b : m));
-  return { x: b.x, y: (topOf(b, b.x, b.z) ?? b.y) + 12, z: b.z };
+    [near, far] = [...bridge].sort((p, q) => flat(p, hall) - flat(q, hall));
+  post('hall', 'door', 'guards', from(door, hall, 6));
+  post('bridge', 'end', 'guards', from(near, far, -5));
+  for (const c of camps) post(c.id, 'fire', 'camp', c);
 }

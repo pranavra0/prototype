@@ -67,7 +67,7 @@ export function stretch(land: Land, u: number) {
 }
 
 export function riverAt(land: Land, x: number, z: number): River | null {
-  if (!land.wild) return null;
+  if (land.plain) return null;
   const { u, v } = along(land, { x, z }),
     off = Math.abs(v - middle(land, u));
   if (off > 160 || Math.hypot(u, v) > VALLEY.rim[0] + 50) return null;

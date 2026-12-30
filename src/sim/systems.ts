@@ -1,7 +1,7 @@
-// Rules for wheels, open containers and floor markings. Each reads and writes parts and knows nothing about the others.
+// Rules for wheels and open containers. Each reads and writes parts and knows nothing about the others.
 import { Vector3 } from 'three';
 import { clamp, approach } from '../math';
-import type { Entity, With } from './parts';
+import type { With } from './parts';
 import { RULES, TYRES } from './rules';
 import { traction } from './wheels';
 import { type World, tilt } from './world';
@@ -36,35 +36,19 @@ export function rolling(w: World, dt: number) {
   }
 }
 
-/** What is open and has its rim under water fills, and what soaks up water does. Whoever has it, or nobody. */
+/** What is open and has its rim under water fills. Whoever has it, or nobody. */
 function filling(w: World, e: With<'liquid'>, dt: number) {
-  if (e.kilos) return false; // there is fuel in it
+  if (e.kilos || !e.pail) return false; // or there is fuel in it
   const l = e.liquid,
-    { pos, q, half } = e.body!,
+    { pos, q } = e.body!,
     level = w.land.level(pos.x, pos.z),
     up = new Vector3(0, 1, 0).applyQuaternion(q);
-  const low = e.pail
-    ? pos.y + (up.y * e.pail.height) / 2 - e.pail.rim * Math.hypot(up.x, up.z) // the lowest point of the rim
-    : pos.y - half.y;
-  if (level <= low || w.land.y(pos.x, pos.z) >= level) {
-    if (e.tool && !e.pail) sopping(w, e, up, dt);
-    return false;
-  }
-  const rate = e.pail ? RULES.pours * Math.min(1, (level - low) * 8) : (e.tool?.rate ?? 0);
+  const low = pos.y + (up.y * e.pail.height) / 2 - e.pail.rim * Math.hypot(up.x, up.z); // the lowest point of the rim
+  if (level <= low || w.land.y(pos.x, pos.z) >= level) return false;
+  const rate = RULES.pours * Math.min(1, (level - low) * 8);
   l.amount = Math.min(l.capacity, l.amount + rate * dt);
   if (e.item && !e.item.in) e.touched = true;
   return true;
-}
-
-/** A mop with its head on a wet floor. */
-function sopping(w: World, e: With<'liquid'>, up: Vector3, dt: number) {
-  const { pos, half } = e.body!,
-    head = pos.clone().addScaledVector(up, -half.y),
-    thick = half.x * Math.hypot(up.x, up.z);
-  if (head.y - thick > w.land.y(head.x, head.z) + 0.1) return;
-  const l = e.liquid,
-    most = Math.min(l.capacity - l.amount, e.tool!.rate * dt);
-  if (most > 0) l.amount += w.water.take(head, e.tool!.radius, most);
 }
 
 /** An open container holds only what its angle allows. The rest runs out over the low side of the rim, wherever that is and whoever has it. */
@@ -92,28 +76,3 @@ export function spilling(w: World, dt: number) {
     w.emit('spilled', { from: e, at: lip, amount: out });
   }
 }
-
-/** One floor marking at a time wants the goods. When it has them all, the other one does. */
-export function orders(w: World, dt: number) {
-  const zones = w.with('zone');
-  if (!zones.length) return;
-  const goods = w.with('item').filter(e => e.goods);
-  for (const z of zones) {
-    z.zone.total = goods.length;
-    z.zone.have = goods.filter(g => delivered(z, g)).length;
-  }
-  const now = zones.find(z => z.zone.wanted);
-  if (!now) return;
-  now.zone.settled = goods.length && now.zone.have === goods.length ? now.zone.settled + dt : 0;
-  if (now.zone.settled < 3) return;
-  const next = zones[(zones.indexOf(now) + 1) % zones.length];
-  now.zone.wanted = false;
-  now.zone.settled = 0;
-  next.zone.wanted = true;
-  w.emit('order', { zone: next });
-}
-
-export const inZone = (z: Entity, p: { x: number; z: number }, margin = 0) =>
-  Math.abs(p.x - z.at!.x) < z.zone!.half + margin && Math.abs(p.z - z.at!.z) < z.zone!.half + margin;
-
-export const delivered = (z: Entity, g: Entity) => !g.item!.in && inZone(z, g.body!.pos, 0.15);

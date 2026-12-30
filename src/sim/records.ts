@@ -1,9 +1,8 @@
 // Things on paper. What is far away is kept as a short note of what it is and what happened to it, and made real again from that.
 import { Quaternion } from 'three';
 import { seat, riders } from './world';
-import type { Agent, End, Entity, ItemKind, Look, Mind, P2, P3, Temper, Trek, Want } from './parts';
+import type { Agent, End, Entity, ItemKind, Look, Mission, P2, P3, Temper } from './parts';
 import type { World } from './world';
-import type { Plan } from './life';
 import * as make from './make';
 import { weigh } from './fuelling';
 
@@ -11,13 +10,11 @@ export interface Rec {
   id: number;
   look: Look;
   name: string;
-  t: number; // when it was written
   at: [number, number, number];
   q?: number[];
   yaw?: number;
   color?: string;
   touched?: boolean;
-  goods?: boolean;
   home?: P2;
   owner?: number;
   last?: number;
@@ -38,7 +35,6 @@ export interface Rec {
   seat?: number;
   inside?: number; // the id of what they sit in
   size?: number;
-  was?: number; // whose body it is
   walker?: {
     walk: number;
     run: number;
@@ -48,7 +44,6 @@ export interface Rec {
     out: number;
     chill: number;
     temper: Temper;
-    mortal?: boolean;
     mood: [number, number][];
   };
   agent?: {
@@ -56,15 +51,11 @@ export interface Rec {
     side: string;
     sight: number;
     bond: [number, number][];
-    knows: number[];
     likes: ItemKind | null;
     fears: Agent['fears'];
     yours?: boolean;
-    want?: Want;
-    trek?: Trek;
   };
-  plan?: Plan; // what they are up to, far away
-  mind?: { kind: Mind['kind']; visitor: boolean; kept: number };
+  mission?: Mission;
 }
 
 /** This, and everything it holds. */
@@ -81,11 +72,10 @@ const r2 = (n: number) => Math.round(n * 100) / 100,
 
 const knotted = (e: End): End => ({ ...e, p: { x: r2(e.p.x), y: r2(e.p.y), z: r2(e.p.z) } });
 
-/** The seed can make it again just as it is, so there is nothing to remember. */
+/** The seed can make it again just as it is, so there is nothing to remember. The living go about, and stay where you left them. */
 export function untouched(w: World, e: Entity): boolean {
   if (!w.seeded(e.id) || e.touched || e.stuff?.burning || e.stuff?.done) return false;
-  if (e.bed?.items.some(i => i) || e.walker?.load.length || e.agent?.knows.length || e.agent?.trek) return false;
-  return !e.agent?.bond.size && !e.walker?.mood.size && !e.agent?.boss;
+  return !e.walker && !e.bed?.items.some(i => i);
 }
 
 /** Writes something down, with everything it holds. Changes nothing. */
@@ -93,22 +83,17 @@ export function write(w: World, e: Entity): Rec {
   const { pos, q } = e.body!,
     s = e.stuff,
     k = e.walker,
-    a = e.agent ?? e.mind?.self,
-    m = e.mind;
+    a = e.agent;
   const r: Rec = {
     id: e.id,
-    look: m?.kind === 'mimic' ? 'crate' : e.look,
+    look: e.look,
     name: e.name,
-    t: r2(w.t),
     at: [r2(pos.x), r2(pos.y), r2(pos.z)],
   };
-  if (m?.kind === 'mimic') r.name = 'crate';
   if (k) r.yaw = r2(k.yaw);
   else r.q = [q.x, q.y, q.z, q.w].map(r3);
   if (e.color) r.color = e.color;
   if (e.touched) r.touched = true;
-  if (e.goods) r.goods = true;
-  if (e.was !== undefined) r.was = e.was;
   if (e.home) r.home = spot(e.home);
   if (e.item?.owner) r.owner = e.item.owner.id;
   if (e.item?.last) r.last = e.item.last.id;
@@ -132,7 +117,7 @@ export function write(w: World, e: Entity): Rec {
     r.inside = seat(e)!.id;
     r.seat = riders(seat(e)!).indexOf(e);
   }
-  if (k && m?.kind !== 'mimic') {
+  if (k) {
     if (e.look === 'person') r.size = Math.round((e.body!.half.y / 0.42) * 1e6) / 1e6;
     if (k.load.length) r.load = k.load.map(i => write(w, i));
     r.walker = {
@@ -146,33 +131,30 @@ export function write(w: World, e: Entity): Rec {
       temper: Object.fromEntries(Object.entries(k.temper).map(([n, v]) => [n, r2(v)])) as unknown as Temper,
       mood: pairs(k.mood),
     };
-    if (k.mortal) r.walker.mortal = true;
   }
   if (a)
     r.agent = {
       home: spot(a.home),
       side: a.side,
-      knows: [...a.knows],
       sight: a.sight,
       bond: pairs(a.bond),
       likes: a.likes,
       fears: a.fears,
     };
-  if (a?.want) r.agent!.want = { ...a.want, rest: r2(a.want.rest) };
-  if (a?.trek) r.agent!.trek = { ...a.trek, via: [...a.trek.via] };
+  if (e.mission) r.mission = { ...e.mission };
   if (a?.boss) r.agent!.yours = true;
-  if (m) r.mind = { kind: m.kind, visitor: m.visitor, kept: r2(m.kept) };
   return r;
 }
 
 function body(w: World, r: Rec): Entity {
   const p = { x: r.at[0], z: r.at[2] };
-  if (r.mind) return { mimic: make.mimic, guard: make.guard, brute: make.brute }[r.mind.kind](w, p);
   switch (r.look) {
     case 'person':
       return make.person(w, r.name, p, r.size);
-    case 'goblin':
-      return make.goblin(w, p);
+    case 'little':
+      return make.little(w, p);
+    case 'guard':
+      return make.guard(w, p);
     case 'van':
     case 'bike':
     case 'hauler':
@@ -183,8 +165,6 @@ function body(w: World, r: Rec): Entity {
       return make.cart(w, p);
     case 'bucket':
       return make.bucket(w, p);
-    case 'mop':
-      return make.mop(w, p);
     case 'rope':
       return make.rope(w, p);
     default:
@@ -201,8 +181,6 @@ export function read(w: World, r: Rec): Entity {
   e.name = r.name;
   if (r.color) e.color = r.color;
   if (r.touched) e.touched = true;
-  if (r.goods) e.goods = true;
-  if (r.was !== undefined) e.was = r.was;
   if (r.home) e.home = { ...r.home };
   if (e.item) {
     e.item.owner = (r.owner !== undefined && w.entities.get(r.owner)) || null;
@@ -226,27 +204,15 @@ export function read(w: World, r: Rec): Entity {
   }
   if (r.walker && k) {
     const { mood, temper, ...rest } = r.walker;
-    Object.assign(k, rest, { temper: { ...temper }, mood: new Map(mood), yaw: r.yaw ?? 0, out: 0 });
-    if (r.walker.out > 0) k.strength = Math.max(k.strength, 0.35 * k.whole);
+    Object.assign(k, rest, { temper: { ...temper }, mood: new Map(mood), yaw: r.yaw ?? 0 });
+    if (k.out > 0) k.lean.x = 3; // they go over again
   }
   if (r.agent) {
     const { home, bond, yours, ...rest } = r.agent;
-    const self = make.agent(home, {
-      ...rest,
-      knows: [...rest.knows],
-      bond: new Map(bond),
-      boss: yours ? w.me : null,
-      trek: rest.trek ? structuredClone(rest.trek) : null,
-    });
-    if (r.mind?.kind !== 'mimic') e.agent = self;
-    else {
-      e.mind!.self = self;
-      if (yours) e.mind!.alarm = 1; // no pretending among friends
-    }
+    e.agent = make.agent(home, { ...rest, bond: new Map(bond), boss: yours ? w.me : null });
   }
-  if (r.mind) Object.assign(e.mind!, { visitor: r.mind.visitor, kept: r.mind.kept });
-  const [x, y, z] = r.at;
-  b.pos.set(x, Math.max(y, w.land.y(x, z) + b.half.y + (k?.lift ?? 0)), z);
+  if (r.mission) e.mission = { ...r.mission };
+  b.pos.set(...r.at);
   if (r.q) b.q.copy(new Quaternion(...(r.q as [number, number, number, number])).normalize());
   move(w, e, b.pos);
   if (r.q) b.rb.setRotation(b.q, true);

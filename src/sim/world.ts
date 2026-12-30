@@ -6,12 +6,8 @@ import { RULES } from './rules';
 import { stuff } from './matter';
 import type { Water } from './water';
 import { CHUNK, type Land, regionOf } from './land';
-import type { Nav } from './nav';
 import type { Note } from './regions';
 import type { Rec } from './records';
-import type { Side } from './sides';
-import type { Fact } from './news';
-import type { Worn } from './worn';
 
 /** Fires close together, seen from far away as one. */
 export interface Camp {
@@ -34,15 +30,11 @@ export class World {
   entities = new Map<number, Entity>();
   listeners: ((...event: EventArgs) => void)[] = [];
   land!: Land;
-  nav: Nav | null = null;
   water!: Water;
-  still = false; // nav: only where there are walls to plan round. still: the clock is stopped
   me!: Entity;
   van: Entity | null = null; // the one you last drove
   noises: { p: P2; r: number; by: Entity | null; t: number }[] = [];
   camps: Camp[] = [];
-  din = { p: { x: 0, z: 0 }, t: -99 }; // the last really loud thing
-  found = new Set<string>();
   shaken = new Map<string, number>();
   treeHeat = new Map<string, number>();
   burningTrees = new Set<string>();
@@ -54,21 +46,10 @@ export class World {
   filed = new Set<number>(); // those of them that are not in something else
   dirty = new Set<number>(); // which of those came, went or changed since the last save
   dirtyWater = new Set<string>(); // and in which regions water did
-  due = new Map<number, Rec[]>(); // whose plan ends in which second
-  dueAt = 0; // and how far along that we are
   gone = new Set<number>(); // what the seed makes that has been changed or destroyed, by id
   fading: { rec: Rec; until: number }[] = [];
-  sides = new Map<string, Side>(); // the camps, and how they get on
-  agreed = new Set<string>(); // which of them you have said you would do something for
-  fallen: { id: number; t: number }[] = []; // who has died lately, and when. What a side knows of it is up to the side
-  facts = new Map<number, Fact>(); // what has happened where somebody could see it. See news.ts
-  nextFact = 1;
-  meets = new Map<string, { since: number; seen: number }>(); // who has stood together, and since when. See news.ts
-  worn = new Map<string, Worn>(); // where people have walked, by region
-  crossings: { id: number; x: number; z: number }[] = []; // what lies or hangs over water or a drop, for somebody put it there
   seeks: { who: Entity; way: Generator<void, P2[]>; then: (path: P2[]) => void }[] = []; // who is looking for a way somewhere
   warmth = 0;
-  nextVisitor = 0;
   blackout = 0; // seconds until you wake up
   hearth: P2 = { x: 0, z: 0 }; // where that will be: the last fire you sat by
   sat = 0; // seconds you have been sitting by one
@@ -270,7 +251,6 @@ export class World {
   }
   /** Anyone near enough to hear this may come and look. Sound carries further at night. */
   noise(p: P2, r: number, by: Entity | null, made?: Made) {
-    if (r >= 40) this.din = { p: { x: p.x, z: p.z }, t: this.t };
     this.noises.push({ p: { x: p.x, z: p.z }, r: r * (this.night ? 1.35 : 1), by, t: this.t });
     if (made) this.sound(p, r, made);
   }

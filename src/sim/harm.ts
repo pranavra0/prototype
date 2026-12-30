@@ -1,14 +1,15 @@
 // Pushes, knocks, injuries, and things breaking.
 import { Vector3 } from 'three';
 import { rnd, clamp } from '../math';
-import type { P2, Entity } from './parts';
+import type { P2, P3, Entity } from './parts';
 import { facing, flat, type World, seat } from './world';
 import { light } from './fire';
-import { body, thing, wood, fuel, food, crate, remains } from './make';
+import { body, thing, wood, fuel, slab } from './make';
 import { drop } from './hands';
 import { blame } from './grudges';
 import { RULES } from './rules';
 import { hit } from './sounds';
+import { severed } from './valley';
 
 export function push(e: Entity, d: P2, v: number, up = 0) {
   const b = e.body!;
@@ -27,9 +28,8 @@ export function hurt(w: World, e: Entity, amount: number, by: Entity | null) {
   const s = e.walker;
   if (!s || amount <= 0 || seat(e)) return;
   s.strength -= amount;
-  if (by) Object.assign(s, { hurtBy: by, hurtAt: w.t });
   w.emit('hurt', { who: e, by, amount });
-  if (s.strength <= 0 && e.agent && !e.mind && !s.mortal) {
+  if (s.strength <= 0 && e.agent && !e.mind) {
     s.strength = 0;
     if (s.state === 'up' && s.out <= 0) {
       knock(e, { x: rnd(-1, 1), z: rnd(-1, 1) }, 3);
@@ -38,28 +38,19 @@ export function hurt(w: World, e: Entity, amount: number, by: Entity | null) {
     return;
   } // people are only knocked out
   if (s.strength <= 0 && e !== w.me) {
-    // monsters stay down, and leave something behind
+    // guards stay down, and leave something behind
     for (const i of [...s.load]) drop(w, i);
     const p = e.body!.pos.clone();
     w.emit('died', { who: e });
     w.remove(e);
-    if (e.mind?.kind === 'mimic') return open(w, crate(w, p, p.y - 0.3), by);
-    const guard = e.mind?.kind === 'guard',
-      beside = { x: p.x + 1.1, z: p.z };
-    if (guard) fuel(w, beside, p.y - 0.3);
-    else food(w, beside, p.y - 0.2);
-    remains(w, guard ? 'hull' : 'carcass', p, p.y - 0.3, e.id);
+    fuel(w, { x: p.x + 1.1, z: p.z }, p.y - 0.3);
+    thing(w, 'hull', p, p.y - 0.3).touched = true;
   }
 }
 
-/** A crate gives up what is in it. A mimic does not like it. */
+/** A crate gives up what is in it. */
 export function open(w: World, e: Entity, by: Entity | null) {
   if (e.dead) return;
-  if (e.mind) {
-    e.mind.alarm = 1;
-    e.mind.foe = by;
-    return;
-  }
   const p = e.body!.pos.clone(),
     h = (n: number) => w.land.hash(e.id, n, 77);
   const hot = e.stuff!.burning ? 0.7 : 0;
@@ -99,6 +90,15 @@ export function fell(w: World, key: string, d: P2, alight: boolean) {
   e.body!.rb.setAngvel({ x: (d.z / m) * 1.3, y: 0, z: (-d.x / m) * 1.3 }, true);
   w.noise(e.body!.pos, 14, null, hit(w, e));
   if (alight || burning) light(w, e);
+}
+
+/** Something went off there. If that was on a bridge, or right under it, part of it comes down. */
+export function blast(w: World, p: P3, r: number) {
+  const b = w.land.boxesOver(p, r).find(b => b.falls && flat(b, p) < r + b.d / 2 && Math.abs(b.y - p.y) < r + b.h / 2);
+  if (!b || !w.land.uproot(b.falls!)) return;
+  severed(w.land);
+  for (const s of [-1, 1]) slab(w, { x: b.x + Math.cos(b.yaw) * s, z: b.z - Math.sin(b.yaw) * s }, b.y - 0.5); // it lies in the river
+  w.emit('shaken', { x: b.x, y: b.y, z: b.z });
 }
 
 function falling(w: World) {
@@ -158,12 +158,11 @@ export function impacts(w: World) {
           const m = b.mass * was,
             d = { x: b.out.x / was, z: b.out.z / was };
           knock(o, d, (m / o.body!.mass) * 1.4);
-          if (!t && e.item.last) Object.assign(o.walker, { hurtBy: e.item.last, hurtAt: w.t }); // no blow, but their doing
           hurt(w, o, m / 330, t?.by ?? null);
-          if (!t && m > 40) blame(w, o, e, 'dropping');
+          if (!t && m > 40) blame(w, o, e);
         }
     if (e.walker) continue; // people pick themselves up, in people.ts
-    if ((e.stuff?.holds && !e.goods && hard > 6) || (e.mind && hard > 4)) open(w, e, t?.by ?? null);
+    if (e.stuff?.holds && hard > 6) open(w, e, t?.by ?? null);
     if (t) e.item.thrown = null;
   }
 }
@@ -215,10 +214,6 @@ export function shove(w: World, who: Entity, dir: P2 = facing(who)) {
       flat(e.body.pos, m) < reach * 0.6 + e.body.half.x &&
       Math.abs(e.body.pos.y - b.pos.y) < 1.2
     ) {
-      if (e.mind && !e.walker) {
-        open(w, e, who);
-        continue;
-      }
       push(e, dir, 4 * Math.min(1.6, (b.mass * s.might) / e.body.mass), 1.2);
       if (e.item) e.item.last = who;
       if (e.walker) {

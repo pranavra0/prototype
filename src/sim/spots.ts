@@ -15,7 +15,6 @@ export interface Spot extends P3 {
   wet: number; // near water
   up: boolean; // on something built, and not on the ground
   reach: boolean; // can be walked to, as far as that can be told from its shape
-  wide: boolean; // and out again, for somebody big
 }
 
 export type Trait = 'covered' | 'high' | 'narrow' | 'closed' | 'deep' | 'wet';
@@ -64,7 +63,7 @@ interface Node extends P3 {
 }
 
 /** All there is to stand on, and what of it hangs together. */
-export function footholds(land: Land, built: Built): { nodes: Node[]; root(i: number): number } {
+function footholds(land: Land, built: Built): { nodes: Node[]; root(i: number): number } {
   const nodes: Node[] = [{ x: 0, y: 0, z: 0, g: 0, set: 0 }]; // the first is the ground
   const root = (i: number) => {
     while (nodes[i].set !== i) i = nodes[i].set = nodes[nodes[i].set].set;
@@ -206,12 +205,6 @@ function measure(land: Land, built: Built, p: P3 & { up: boolean; reach: boolean
     }),
     closed = 1 - open / 8,
     covered = roof ? 1 : 0;
-  // a way out for somebody big
-  const wide = DIRS.some(([a, b]) =>
-    [1, 3, 5, 7, 9].every(d =>
-      [-1.2, 0, 1.2].every(s => !built.blocked(x + a * d + b * s, z + b * d - a * s, y + 0.6, y + 2.2)),
-    ),
-  );
   // open one way and shut across it
   const narrow = [0, 1, 2, 3].some(i => free[i] && free[i + 4] && !free[(i + 2) % 8] && !free[(i + 6) % 8]);
   return {
@@ -226,6 +219,5 @@ function measure(land: Land, built: Built, p: P3 & { up: boolean; reach: boolean
     wet: clamp(1 - (land.shape(x, z) - land.level(x, z)) / 4, 0, 1),
     up: p.up,
     reach: p.reach,
-    wide,
   };
 }

@@ -10,7 +10,6 @@ export const MATTER: Partial<Record<Look, Matter>> & { tree: Matter } = {
   maker: { sound: 'metal', catches: 99, lasts: 0, size: 0, slow: 9, dense: 3 },
   food: { sound: 'cloth', catches: 99, lasts: 0, size: 0, slow: 1.5, dense: 0.9, edible: true }, // cooks instead
   bucket: { sound: 'metal', catches: 99, lasts: 0, size: 0, slow: 3, dense: 0.5 },
-  mop: { sound: 'wood', catches: 0.9, lasts: 30, size: 0.8, slow: 3, dense: 0.6 },
   rope: { sound: 'cloth', catches: 0.7, lasts: 9, size: 0.5, slow: 1.5, dense: 0.8 },
   beam: { sound: 'wood', catches: 1.1, lasts: 150, size: 1.9, slow: 8, dense: 0.45 },
   slab: { sound: 'stone', catches: 99, lasts: 0, size: 0, slow: 9, dense: 2.4 },
@@ -18,10 +17,8 @@ export const MATTER: Partial<Record<Look, Matter>> & { tree: Matter } = {
   tarp: { sound: 'cloth', catches: 0.9, lasts: 12, size: 0.9, slow: 3, dense: 0.85 },
   lifter: { sound: 'metal', catches: 99, lasts: 0, size: 0, slow: 5, dense: 1.6 },
   lamp: { sound: 'metal', catches: 99, lasts: 0, size: 0, slow: 3, dense: 1.2 },
-  siren: { sound: 'metal', catches: 99, lasts: 0, size: 0, slow: 3, dense: 1.6 },
   winch: { sound: 'metal', catches: 99, lasts: 0, size: 0, slow: 4, dense: 2 },
   wheel: { sound: 'cloth', catches: 1.2, lasts: 45, size: 1.3, slow: 6, dense: 0.8 },
-  carcass: { sound: 'cloth', catches: 1.5, lasts: 60, size: 1.5, slow: 6, dense: 0.75 },
   hull: { sound: 'metal', catches: 99, lasts: 0, size: 0, slow: 5, dense: 1.6 },
   cart: { sound: 'wood', catches: 1, lasts: 25, size: 1.5, slow: 5, dense: 0.55 },
   van: { sound: 'metal', catches: 1.1, lasts: 12, size: 1.6, slow: 2.5, dense: 0.8 },
@@ -30,9 +27,7 @@ export const MATTER: Partial<Record<Look, Matter>> & { tree: Matter } = {
   tree: { sound: 'wood', catches: 0.8, lasts: 24, size: 2.4, slow: 4, dense: 0.55 },
   trunk: { sound: 'wood', catches: 0.8, lasts: 60, size: 1.8, slow: 4, dense: 0.55 },
   person: { sound: 'cloth', catches: 1.5, lasts: 6, size: 0.8, slow: 1.1 },
-  goblin: { sound: 'cloth', catches: 0.8, lasts: 7, size: 0.7, slow: 1 },
-  brute: { sound: 'cloth', catches: 1.5, lasts: 9, size: 1.5, slow: 2 },
-  mimic: { sound: 'wood', catches: 1, lasts: 8, size: 1.1, slow: 2 },
+  little: { sound: 'cloth', catches: 0.8, lasts: 7, size: 0.7, slow: 1 },
   guard: { sound: 'metal', catches: 99, lasts: 0, size: 0, slow: 3, dense: 2, machine: true },
 };
 

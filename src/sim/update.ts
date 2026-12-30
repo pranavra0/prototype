@@ -6,12 +6,11 @@ import { camps, firedBy, fireNear } from './fire';
 import { part, trusts, warmTo } from './bonds';
 import { gripping, ropes } from './links';
 import { heat } from './heat';
-import { sheltered, sitting, wake } from './camping';
+import { sheltered, sitting, SOAKED, wake, weather } from './camping';
 import { carried, riding } from './carried';
 import { impacts } from './harm';
 import { walking } from './walking';
 import { feelings } from './senses';
-import { crates, visitors } from './monsters';
 import { people } from './people';
 import { fuelling } from './fuelling';
 import { hubs } from './hubs';
@@ -20,14 +19,9 @@ import { climbing } from './climbing';
 import { making } from './maker';
 import { regions } from './regions';
 import { thinking } from './steering';
-import { farLife, SOAKED, weather } from './life';
-import { answers } from './answers';
-import { news } from './news';
-import { sideLife } from './sides';
-import { crossings } from './crossings';
-import { treading } from './worn';
+import { missions } from './missions';
 import { acting } from './actions';
-import { rolling, spilling, orders } from './systems';
+import { rolling, spilling } from './systems';
 import { driving } from './driving';
 import { floating, soaking } from './floating';
 
@@ -61,22 +55,9 @@ function awake(w: World) {
     every = (n: number) => Math.floor(w.t * n) !== Math.floor((w.t - 1 / 120) * n);
   w.land.keep(p);
   if (every(4)) camps(w);
-  farLife(w);
   thinking(w);
   if (every(15)) regions(w);
-  if (every(2)) {
-    news(w);
-    sideLife(w);
-    answers(w);
-  }
-  if (every(6)) treading(w);
-  if (every(1)) crossings(w);
-  if (!every(4)) return;
-  for (const s of w.land.sites(p, 0))
-    if (!w.found.has(s.id) && w.land.boxesOver(p, 6).length) {
-      w.found.add(s.id);
-      w.emit('found', { name: s.form });
-    }
+  if (every(2)) missions(w);
 }
 
 /** What the weather does to someone this step. Gives back the fire they sit by. */
@@ -91,7 +72,7 @@ function outdoors(w: World, e: Entity, dt: number) {
 function living(w: World, dt: number) {
   const s = w.me.walker!,
     before = w.clock;
-  if (!w.still) w.clock += dt / RULES.day;
+  w.clock += dt / RULES.day;
   if (w.clock >= 1) {
     w.clock -= 1;
     w.days++;
@@ -111,7 +92,7 @@ function living(w: World, dt: number) {
       if (by && !trusts(e, by) && o.state === 'up') warmTo(w, e, by, dt * RULES.warmth);
     }
     const { boss } = e.agent;
-    if (boss && (boss.dead || flat(at(e), at(boss)) > RULES.parted)) part(w, e, 'lost you');
+    if (boss && (boss.dead || flat(at(e), at(boss)) > RULES.parted)) part(w, e);
   }
   sitting(w, s.strength > 0 ? outdoors(w, w.me, dt) : undefined, dt);
   if (s.strength <= 0 || s.out > 0) {
@@ -128,11 +109,9 @@ export function update(w: World, dt: number, control?: () => void) {
   w.noises = w.noises.filter(n => w.t - n.t < 0.5);
   read(w);
   awake(w);
-  crates(w, dt);
   fuelling(w);
   hubs(w);
   making(w);
-  if (!w.nav) visitors(w);
   people(w, dt);
   control?.();
   if (w.blackout > 0) Object.assign(w.me.walker!.want, { x: 0, z: 0, hurry: 0, careful: true, jump: false });
@@ -148,7 +127,6 @@ export function update(w: World, dt: number, control?: () => void) {
   rolling(w, dt);
   spilling(w, dt);
   w.water.flow(dt);
-  orders(w, dt);
   heat(w, dt);
   soaking(w, dt);
   feelings(w);

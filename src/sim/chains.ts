@@ -17,7 +17,7 @@ import { at, cargo, flat, type World } from './world';
 export const takes = (t: Entity | null) => !!t?.item && !t.walker && !t.bed && !t.stuff?.burning;
 
 /** What stays in their hands when they have used it. */
-export const kept = (t: Entity | null) => !!(t?.tool || t?.pail || t?.rope);
+export const kept = (t: Entity | null) => !!(t?.pail || t?.rope);
 
 /** A fire to sit by. */
 const alight = (t: Entity | null) => !!t?.stuff?.burning && !!t.stuff.kindling && !t.walker && !t.item?.in;
@@ -65,8 +65,7 @@ export function link({ steps = [], ring, stay }: Said, aim: Aim): Link | null {
   if (ring || (same(last, aim) && !ground(aim))) return null;
   if (steps.length === 1 && ground(aim) && empties(one)) return 'more';
   if (!one.kind || aim.tree) return 'other';
-  if (last.kind)
-    return !takes(t) || (kept(last.target) && !kept(t)) || (last.target?.tool && t?.pail) ? 'more' : 'other';
+  if (last.kind) return !takes(t) || (kept(last.target) && !kept(t)) ? 'more' : 'other';
   if (t && takes(t)) return t === one.target || t.item!.kind === one.kind ? 'ring' : 'more';
   if (ground(aim) && ground(last) && flat(aim.point, last.point) < 1.5) return null;
   if (ground(aim) && flat(aim.point, one.point) < 2) return 'ring';

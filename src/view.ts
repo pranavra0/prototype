@@ -3,8 +3,6 @@ import { burst, centre, daylight, focus, scene, THREE } from './engine';
 import { cube, WATER, type Model } from './blocks';
 import { Flames } from './flames';
 import { Bubbles } from './bubbles';
-import { Flags } from './flags';
-import { Rings } from './rings';
 import { dark, MODELS } from './models';
 import { AROUND, type Box, CHUNK, type Chunk } from './sim/land';
 import type { Site } from './sim/sites';
@@ -12,15 +10,9 @@ import { turned } from './sim/solid';
 import type { Entity, EventArgs, Look, P3 } from './sim/parts';
 import { at, type World, seat } from './sim/world';
 import { riverAt } from './sim/rivers';
-import { wornAt } from './sim/worn';
-import { TRAILS } from './sim/rules';
-import { clamp } from './math';
-import { Signals } from './signals';
-import { Signs } from './signs';
 import { Waves } from './waves';
 
-const GROUND = ['#c3c8cd', '#8b9198', '#d08a48'].map(c => new THREE.Color(c)), // firm, loose, steep
-  WORN = new THREE.Color('#a39d92');
+const GROUND = ['#c3c8cd', '#8b9198', '#d08a48'].map(c => new THREE.Color(c)); // firm, loose, steep
 const grid = await new THREE.TextureLoader().loadAsync(new URL('./textures/light.png', import.meta.url).href);
 grid.wrapS = grid.wrapT = THREE.RepeatWrapping;
 grid.colorSpace = THREE.SRGBColorSpace;
@@ -56,13 +48,9 @@ export class View {
   private models = new Map<number, { look: Look; model: Model }>();
   private pieces = new Map<string, THREE.Mesh>();
   private sites = new Map<Site, THREE.InstancedMesh>();
-  private signals: Signals;
-  private signs: Signs;
   private boxes = new THREE.InstancedMesh(cube, new THREE.MeshStandardMaterial({ roughness: 1 }), MANY);
   private flames = new Flames();
   private over: Bubbles;
-  private flags: Flags;
-  private rings: Rings;
   private wet = new THREE.InstancedMesh(
     new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({
@@ -100,11 +88,7 @@ export class View {
     this.far.frustumCulled = this.lakes.frustumCulled = false;
     scene.add(this.far, this.lakes);
     this.waves = new Waves(w);
-    this.signals = new Signals(w);
-    this.signs = new Signs(w);
-    this.rings = new Rings(w);
     this.over = new Bubbles(w);
-    this.flags = new Flags(w);
   }
   private modelOf(e: Entity, look: Exclude<Look, 'wet'>) {
     const had = this.models.get(e.id);
@@ -128,10 +112,9 @@ export class View {
     switch (name) {
       case 'step': {
         const b = d.who.body!,
-          heavy = d.who.look === 'brute',
           loose = d.rough > 0.3;
-        kick(d.who, heavy ? 1.5 : 1);
-        if (loose || heavy) bits({ x: b.pos.x, y: b.pos.y - b.half.y - 0.15, z: b.pos.z }, loose ? 3 : 2, 1.3, DUST);
+        kick(d.who);
+        if (loose) bits({ x: b.pos.x, y: b.pos.y - b.half.y - 0.15, z: b.pos.z }, 3, 1.3, DUST);
         break;
       }
       case 'landed':
@@ -148,28 +131,16 @@ export class View {
         break;
       case 'cross':
         kick(d.who);
-        if (d.over) this.over.show(d.who, d.over);
         break;
-      case 'woke':
       case 'alarmed':
       case 'frightened':
         kick(d.who);
         this.over.show(d.who, '!');
         break;
-      case 'called':
-        if (d.who === this.w.me && d.all) this.rings.call(at(d.who));
-        break;
       case 'sent':
         this.nod(d.who);
         break;
       case 'asks':
-        this.models.get(d.who.id)?.model.kick?.('pleased', 1);
-        break;
-      case 'agreed':
-        this.nod(d.by);
-        this.back = d.yes ? { who: d.who, t: this.w.t + 0.45 } : null;
-        this.models.get(d.who.id)?.model.kick?.(d.yes ? 'pleased' : 'agreed', 1);
-        break;
       case 'won':
       case 'joined':
         this.models.get(d.who.id)?.model.kick?.('pleased', 1);
@@ -226,7 +197,6 @@ export class View {
       case 'wants':
         this.over.show(d.who, d.what);
         break;
-      case 'blocked':
       case 'baffled':
         this.over.show(d.who, '?');
         break;
@@ -269,7 +239,13 @@ export class View {
     }
     g.setAttribute('position', new THREE.BufferAttribute(c.tris, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    g.setAttribute('color', new THREE.BufferAttribute(this.tints(c), 3));
+    g.setAttribute(
+      'color',
+      new THREE.BufferAttribute(
+        new Float32Array([...c.kind].flatMap(k => Array(3).fill(GROUND[k].toArray()).flat())),
+        3,
+      ),
+    );
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, ground);
     m.receiveShadow = m.castShadow = true;
@@ -277,37 +253,7 @@ export class View {
     scene.add(m);
     return m;
   }
-  /** Where feet have been since it was drawn. One piece at a time, nobody sees it happen. */
-  private wear() {
-    const { w } = this;
-    for (const [key, m] of this.pieces) {
-      const r = w.worn.get(key),
-        c = w.land.chunks.get(key);
-      if (!r || !c || w.t < (m.userData.next ?? 0) || m.userData.news === r.news) continue;
-      m.userData.next = w.t + 6;
-      m.userData.news = r.news;
-      const color = m.geometry.getAttribute('color') as THREE.BufferAttribute;
-      color.copyArray(this.tints(c)).needsUpdate = true;
-      return;
-    }
-  }
-  private tints(c: Chunk) {
-    const n = c.tris.length / 3,
-      col = new Float32Array(n * 3),
-      tint = new THREE.Color();
-    for (let i = 0; i < n; i++) {
-      const x = c.cx * CHUNK + c.tris[i * 3],
-        z = c.cz * CHUNK + c.tris[i * 3 + 2],
-        off = this.w.land.offTrail(x, z);
-      tint
-        .copy(GROUND[c.kind[Math.floor(i / 3)]])
-        .lerp(WORN, Math.max(clamp(1.4 - off / TRAILS.worn, 0, 1) * 0.45, wornAt(this.w, x, z) * 0.9))
-        .toArray(col, i * 3);
-    }
-    return col;
-  }
   private terrain() {
-    this.wear();
     const { land } = this.w,
       m4 = new THREE.Matrix4(),
       color = new THREE.Color();
@@ -479,7 +425,6 @@ export class View {
         scene.add(m);
       }
   }
-  private back: { who: Entity; t: number } | null = null; // who is about to nod back
   private looked = -9;
   draw(dt: number) {
     const { w } = this;
@@ -492,12 +437,6 @@ export class View {
       this.looked = w.t;
       this.landmarks();
     }
-    if (this.back && w.t > this.back.t) {
-      this.nod(this.back.who);
-      this.back = null;
-    }
-    this.signals.draw();
-    this.signs.draw();
     this.waves.draw(dt);
     focus.y = at(w.me).y;
     for (const [id, { look, model }] of this.models)
@@ -512,7 +451,7 @@ export class View {
         const s = 0.38 * Math.min(1, Math.sqrt(e.wet!.amount / 0.1)),
           wob = Math.sin(e.id * 12.9) * 0.05;
         if (n < 1500 && s > 0.04) {
-          const u = w.land.plain ? UP : w.land.surface(e.at!.x, e.at!.z).n;
+          const u = w.land.surface(e.at!.x, e.at!.z).n;
           this.wet.setMatrixAt(
             n++,
             m4.compose(
@@ -534,10 +473,7 @@ export class View {
     this.wet.position.set(w.base.x, 0, w.base.z);
     this.wet.count = n;
     this.wet.instanceMatrix.needsUpdate = true;
-    this.rings.draw(dt);
     this.flames.draw(w, dt, e => this.at(e));
-    const back = this.models.get(w.me.id);
-    if (back) this.flags.draw(dt, back.model.root);
   }
   /** Once the camera is where it will be: what hangs in the air and faces it. */
   above(dt: number) {

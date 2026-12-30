@@ -6,7 +6,7 @@ import { type World, loadOf } from './world';
 /** What the ground sounds like there. */
 const ground = (w: World, e: Entity): Ground => {
   const { pos } = e.body!;
-  return w.land.plain ? 'floor' : w.land.surface(pos.x, pos.z).rough > 0.3 ? 'gravel' : 'dirt';
+  return w.land.surface(pos.x, pos.z).rough > 0.3 ? 'gravel' : 'dirt';
 };
 
 /** Something hit something: what it is made of, and the ground if that is what it hit. */
@@ -14,9 +14,8 @@ export function hit(w: World, e: Entity): Made {
   const b = e.body!,
     up = new Vector3(0, 1, 0).applyQuaternion(b.q.clone().invert()), // as it sees it
     low = Math.abs(up.x) * b.half.x + Math.abs(up.y) * b.half.y + Math.abs(up.z) * b.half.z,
-    of: Material[] = [e.stuff?.sound ?? 'cloth'],
-    floor = w.land.plain ? 'stone' : 'earth';
-  if (floor !== of[0] && !b.sub && b.pos.y - low < w.land.y(b.pos.x, b.pos.z) + 0.25) of.push(floor);
+    of: Material[] = [e.stuff?.sound ?? 'cloth'];
+  if (!b.sub && b.pos.y - low < w.land.y(b.pos.x, b.pos.z) + 0.25) of.push('earth');
   return { id: e.id, of, mass: b.mass };
 }
 

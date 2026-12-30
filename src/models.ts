@@ -195,20 +195,14 @@ function rope(winch = false): Model {
 }
 
 /** Two bars across each other, where an eye was. */
-function shutEye(to: THREE.Object3D, p: [number, number, number], size: number, up = false) {
-  for (const s of [-1, 1]) {
-    const m = part(to, INK, p, up ? [size, 0.02, size * 0.28] : [size, size * 0.28, 0.02]);
-    if (up) m.rotation.y = (s * Math.PI) / 4;
-    else m.rotation.z = (s * Math.PI) / 4;
-  }
+function shutEye(to: THREE.Object3D, p: [number, number, number], size: number) {
+  for (const s of [-1, 1]) part(to, INK, p, [size, 0.02, size * 0.28]).rotation.y = (s * Math.PI) / 4;
 }
 
 export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
   person: creature,
   guard: creature,
-  brute: creature,
-  goblin: creature,
-  mimic: creature,
+  little: creature,
   wood: () => {
     const root = new THREE.Group();
     const m = part(root, '#8a6a48', [0, 0, 0], [0.9, 0.26, 0.26]);
@@ -266,16 +260,10 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
     };
   },
   // Lying down, with nobody looking out of it any more
-  carcass: () => {
-    const root = new THREE.Group();
-    part(root, '#7d3a34', [0, 0, 0], [1.7, 1.2, 1.9]);
-    for (const x of [-0.42, 0.42]) shutEye(root, [x, 0.25, 0.96], 0.42);
-    return { root };
-  },
   hull: () => {
     const root = new THREE.Group();
     part(root, '#4b5058', [0, 0, 0], [0.76, 0.6, 1.5]);
-    for (const x of [-0.17, 0.17]) shutEye(root, [x, 0.31, 0.45], 0.2, true);
+    for (const x of [-0.17, 0.17]) shutEye(root, [x, 0.31, 0.45], 0.2);
     return { root };
   },
   tarp: () => {
@@ -323,23 +311,6 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
       lit = new THREE.MeshBasicMaterial({ color: '#f4fbff' }),
       off = glass.material;
     return { root, tick: e => void (glass.material = e.gear!.on ? lit : off) };
-  },
-  siren: () => {
-    const root = new THREE.Group(),
-      horn = new THREE.Group();
-    root.add(horn);
-    part(root, INK, [0, -0.14, -0.05], [0.3, 0.12, 0.36]);
-    part(horn, '#e3bd37', [0, 0.04, -0.06], [0.18, 0.18, 0.28]);
-    part(horn, '#e3bd37', [0, 0.04, 0.17], [0.38, 0.34, 0.14]);
-    part(horn, INK, [0, 0.04, 0.245], [0.28, 0.24, 0.01]);
-    return {
-      root,
-      tick(e, _dt, w) {
-        const k = e.gear!.on ? Math.abs(Math.sin(w.t * 3.9)) : 0;
-        horn.scale.setScalar(1 + k * 0.18);
-        horn.rotation.z = k ? Math.sin(w.t * 60) * 0.05 : 0;
-      },
-    };
   },
   wheel: () => {
     const root = new THREE.Group();
@@ -399,24 +370,6 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
       },
     };
   },
-  mop: () => {
-    const root = new THREE.Group(),
-      h = 0.62;
-    part(root, '#b98a55', [0, 0.08, 0], [0.055, h * 2 - 0.16, 0.055]);
-    part(root, INK, [0, -h + 0.2, 0], [0.34, 0.07, 0.12]);
-    const s = [-0.14, -0.07, 0, 0.07, 0.14].map(x => part(root, '#efe9da', [x, -h + 0.09, 0], [0.06, 0.18, 0.17]));
-    return {
-      root,
-      tick(e, _dt, w) {
-        const k = e.liquid!.amount / e.liquid!.capacity,
-          busy = e.item!.in?.walker?.acting?.id === 'absorb' ? 1 : 0;
-        s.forEach((m, i) => {
-          m.rotation.x = busy * Math.sin(w.t * 16 + i) * 0.5;
-          m.material = mat(k > 0.5 ? '#7fa7bd' : k > 0.1 ? '#b8c9cc' : '#efe9da');
-        });
-      },
-    };
-  },
   cart: () => {
     const root = new THREE.Group(),
       c = '#7d8a99',
@@ -451,32 +404,6 @@ export const MODELS: Record<Exclude<Look, 'wet'>, (e: Entity) => Model> = {
         bar.position.set(0, (up * long) / 2, long / 2);
         bar.rotation.x = -up;
         grip.position.set(0, up * long, long);
-      },
-    };
-  },
-  zone: e => {
-    const root = new THREE.Group(),
-      s = e.zone!.half,
-      m = mat(e.name === 'Zone A' ? '#e3bd37' : '#58a04c').clone(),
-      fill = part(root, '#ffffff', [0, 0.004, 0], [s * 2, 0.008, s * 2]);
-    m.transparent = true;
-    fill.material = m;
-    fill.castShadow = false;
-    const edges = [
-      [0, -s, s * 2, 0.12],
-      [0, s, s * 2, 0.12],
-      [-s, 0, 0.12, s * 2],
-      [s, 0, 0.12, s * 2],
-    ].map(([x, z, a, b]) => {
-      const p = part(root, e.name === 'Zone A' ? '#e3bd37' : '#58a04c', [x, 0.01, z], [a, 0.012, b]);
-      p.castShadow = false;
-      return p;
-    });
-    return {
-      root,
-      tick(e, dt, w) {
-        m.opacity = damp(m.opacity, e.zone!.wanted ? 0.42 + Math.sin(w.t * 3) * 0.08 : 0.07, 5, dt);
-        for (const p of edges) p.scale.y = damp(p.scale.y, e.zone!.wanted ? 0.05 : 0.012, 5, dt);
       },
     };
   },

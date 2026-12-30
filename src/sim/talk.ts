@@ -108,7 +108,7 @@ export function done(w: World, boss: Entity): Entity[] {
 }
 
 /** Gives a group something to do. Without steps they are with you again. was: what they were at, to go on from there. */
-export function tell(w: World, boss: Entity, who: Entity[], steps: Step[], ring = false, was: Job | null = null) {
+function tell(w: World, boss: Entity, who: Entity[], steps: Step[], ring = false, was: Job | null = null) {
   if (!who.length) return who;
   const { target, tree, point }: Partial<Step> = steps[0] ?? {},
     job: Job = {

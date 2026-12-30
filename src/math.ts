@@ -1,5 +1,5 @@
 // Seeded random and small maths. Use these instead of Math.random so runs can be replayed.
-export const TAU = Math.PI * 2;
+const TAU = Math.PI * 2;
 
 let s = 1;
 export function seedRng(n: number) {

@@ -11,7 +11,6 @@ export const RULES = {
   recover: 2.4, // how fast a lean is corrected, per second
   carefulRecover: 2.2, // times that when careful
   catching: 1.3, // extra correction for walking into the lean, lost by walking away from it
-  hangs: 32, // metres that something may hang out from what holds it
   loose: 0.3, // lean from one step on loose ground at a run
   trip: 0.75, // lean from catching a stone at a run
   carefulGrip: 1.3,
@@ -29,12 +28,11 @@ export const RULES = {
   // Strength
   cold: 0.0047, // lost per second outside at night
   rest: 0.75, // share of their own that daylight alone brings back
-  yours: 0.5, // and of yours. With this for everybody, the cold knocks out twice as many in the camps
+  yours: 0.5, // and of yours.
   hungry: 0.4, // and below which people look for food
-  // Fire is a signal
+  // Fire can be seen from afar
   glow: 27, // metres a fire of size 1 is noticed from at night. Grows with the root of the size
   daylight: 0.5, // share of that by day
-  bright: 3.5, // size of fire that brings trouble too
   weak: 1 / 3, // share of their own strength below which it shows
   limp: 0.7, // how fast they still walk then, and how much they lift
   // Camping
@@ -53,11 +51,12 @@ export const RULES = {
   parted: 70, // metres before a follower loses you
   patience: 40, // seconds the least obedient will stand where they were put
   heard: 24, // metres a call or an order carries
+  witness: 30, // metres from which somebody can tell what is going on
+  mends: 30, // metres from home to a vehicle that is theirs to mend
   thud: 0.2, // how much more noise something makes for its weight, if it is heavier than a crate
   dragged: 0.2, // share of a vehicle that has to be lifted to move it
   grill: 1.15, // metres from the middle of a fire that food is put down at
   fuelAway: 5.5, // and how far off fuel is
-  ahead: 9, // metres somebody who knows the way goes ahead of you
   local: 600, // metres from home that anyone knows their way about
   astray: 22, // metres you go before those with you stop doing as you did
   brawl: 2.5, // seconds after your last blow that they fight on
@@ -94,24 +93,11 @@ export const RULES = {
   near: 72, // metres to a region before it is made
   far: 96, // and before it is written down again
   forget: 120, // seconds something untouched stays written down
-  lives: 4, // plans made each step for people far away
-  // Going far
-  longing: 0.6, // how much what they want in the long run weighs, next to what is pressing now
-  there: 6.5, // metres from it that count as there
-  tell: 1.8, // seconds they stop to look at where they are off to, before they set out
-  wild: 1.5, // how much longer a way with nothing to follow seems. More to the careful
-  ford: 150, // and how many metres of detour a cliff is worth, or deep water to those who will not go in
+  // Getting about
+  over: 40, // metres from which it is noticed that something big was put down
   foothold: 0.62, // how steep anyone will try to walk up
-  shut: 240, // seconds someone remembers that a way was blocked
-  stuck: 20, // seconds without getting anywhere before they try another way
-  later: 90, // and before they try at all again, once they have run out of ways
-  strain: 5.5, // seconds they pull at something that does not move
-  breather: [18, 36] as [number, number], // and until they try again
-  sojourn: [40, 160] as [number, number], // seconds somebody passing through stays before going on
   ambush: 34, // metres from which robbers go for somebody
   raid: 75, // and how far from home
-  prowl: 95, // metres a beast goes from home at night
-  restless: 0.12, // how often someone hasty moves on for good
   forgive: 0.012, // crossness lost per second
 };
 
@@ -149,14 +135,6 @@ export const MAKER = {
   chill: 1.2, // how soon the cold gets them
 };
 
-/** The ways worn into the ground. */
-export const TRAILS = {
-  half: 3, // metres from the middle that are level
-  worn: 1.7, // and that show
-  grade: 0.2, // how steep it may be
-  bend: 6, // points on each side it is evened out over, two metres apart
-};
-
 /** The lie of the valley. You start at 0, 0, on the edge of it. See valley.ts. */
 export const VALLEY = {
   middle: { x: 0, z: 560 },
@@ -164,17 +142,17 @@ export const VALLEY = {
   high: 190, // metres they go up there, and half a metre for every one beyond
   camps: [5, 7] as [number, number],
   apart: 300, // metres between two of them
-  his: 190, // metres from the middle to his place, at most
+  hall: 190, // metres from the middle to the big building, at most
   hill: [12, 18] as [number, number], // metres above the river it lies
   yard: 46, // metres round it that are flat, and round a camp
   camp: 13,
   tries: 20, // at putting the camps and the fords somewhere else, before everything else is made anew as well
 };
 
-/** What stands and lies about in it. See node tests/survey.mjs for what comes of it. */
+/** What stands and lies about in it. */
 export const WORLD = {
   ruins: [4, 6] as [number, number], // big ones
-  vehicles: [2, 3] as [number, number], // in those, besides the ones at camps and his
+  vehicles: [2, 3] as [number, number], // in those, besides the ones at the big building
   makers: [1, 2] as [number, number],
   tanks: [1, 2] as [number, number],
   bits: 125, // metres between the small things
@@ -197,101 +175,38 @@ export const PLACED = {
   most: 112, // in one region
 };
 
-/** How camps get on. What one has is what lies by its fire, so there is nothing here but how far, how often and how many.
- *  See sides.ts. */
-export const TOWNS = {
-  yard: 6, // metres from its fire that count as there
-  few: 2, // of what it uses: fewer, and it lacks that
-  much: 4, // of anything: that many, and some of it can go to others
-  most: 6, // of what it makes, or brings back
-  apart: 1100, // metres carriers will go, along the paths
-  near: 30, // metres to a vehicle or a machine that is theirs to feed
-  eat: 4, // people to one meal a day
-  luck: 0.9, // how often somebody finds what they are not known for
-  scarce: 0.4, // and what there is hardly any of round there
-  full: 7, // people in one, at most
-  stay: 2, // who hold out whatever happens
-  over: 0.5, // how often a day somebody comes over the pass to a camp with hardly anybody left
-  out: [100, 145] as [number, number], // metres they go to look for it
-  bad: 2, // days short of something until people leave, one a day
-  good: 2, // and days of plenty until another moves in
-  stage: 40, // metres they go along a path at a time, far away
-  heavy: 0.5, // how many of them need a beam or a slab as well
-  wears: 0.5, // chance a day that a rope or a crate they need is used up
-};
-
-/** What camps ask for. See asks.ts. */
+/** What people want of you. See missions.ts. */
 export const ASKS = {
-  // How badly each is wanted. The most wanted one wins
-  want: { heavy: 0.75, bring: 0.55, scarce: 0.65, way: 0.75, fire: 0.95, machine: 0.5, take: 0.45 },
-  chance: 0.35, // and that much more or less of it is luck
-  same: 0.2, // less for each other camp that asks for the same kind of thing
-  grudge: -0.5, // how a side has to feel about another one before it wants somebody there gone
-  begin: -0.75, // and how some of them do from the start
-  sore: 3, // how many of those there are
-  relief: 0.6, // how much better they feel about it once it is done
-  heard: 30, // metres from which one of theirs sees somebody die, or something run
-  fire: 6, // and anything else
-  there: 10, // and somebody who wants to be there
-  forever: 5, // days after which nobody will find out any more: by then it is forgotten
-  reach: [50, 420] as [number, number], // metres to something heavy, or to a wreck
-  goods: 3, // of a kind there have to be before some of it is given away
-  prize: 15, // metres from the fire to what they would give
-  spare: 4, // people, before one of them goes along with you for it
+  often: 0.15, // chance each half second that something comes to somebody's mind
+  apart: 40, // metres between two who want something
+  reach: 70, // metres from where they live to what they have in mind
+  fetch: 12, // and to what they think of as already here
+  trip: [60, 260] as [number, number], // metres to where they would like to go
+  gone: 90, // metres off that somebody is no longer a bother
+  fire: 6, // metres from home that count as brought
+  there: 10, // and from where they want to be
+  prize: 16, // metres from home to what they would give
+  joins: 0.5, // how often they would rather come along than give away something ordinary
   start: [14, 21] as [number, number], // metres from where you begin to whoever asks you first
   sees: 26, // metres from which they look at you and hop
   close: 10, // and from which they show what it is
   hop: [2.5, 5] as [number, number], // seconds from one hop to the next
   look: 11, // and from one look over there to the next
-  crowd: 4, // people a side has more of before some of them can go and live in his place
-};
-
-/** What people see, tell and hold against each other. See news.ts. */
-export const NEWS = {
-  mood: { killed: -1, hurt: -0.25, took: -0.25, broke: -0.6, gave: 0.3 }, // how a side feels about whoever did that to it
-  lately: 90, // seconds after hurting somebody that their death is still your doing
-  minor: 0.1, // a blow under this is not worth telling
-  loud: 60, // metres from which everybody knows that something big came down
-  carry: 30, // facts one person can keep in mind
-  days: 5, // until they are forgotten
-  tell: 2, // seconds two have to be together to tell each other
-  near: 4, // and metres
-  sees: 14, // metres at which a side that cannot stand somebody goes for them
-  cross: 0.6, // how cross each of them is then
-};
-
-/** Him, and whoever comes after him. See him.ts. */
-export const HIM = {
-  size: [1.55, 1.9] as [number, number], // 1 is an ordinary person
-  whole: 2, // strength
-  colors: ['#7a1f2b', '#23222a', '#4b2a6b', '#1f4a3a', '#8a4a12'],
-  toll: 0.6, // grab over which somebody at the head of a side takes what it lacks from others
-  next: [0.2, 1] as [number, number], // what having his place does to whoever takes it over
-  each: 2, // people sent out for that a day
-  holds: 26, // metres from a place that count as being there
-  settlers: 2, // who go together to live in it
-  stock: [
-    ['wood', 4],
-    ['food', 4],
-    ['crate', 3],
-  ] as ['wood' | 'food' | 'crate', number][],
 };
 
 /** What can be switched on, and cloth. */
 export const GEAR = {
   lifter: { lifts: 300 },
   lamp: { shines: 15 },
-  siren: { loud: 60 },
   winch: { reels: 0.7 },
   hover: 1.5, // metres off the ground a lifter keeps itself with nothing on it
   give: 0.6, // and how much lower with all it can take
-  wail: 0.8, // seconds from one howl to the next
   air: 15, // how much a square metre of cloth holds on to the air
   cable: 14, // metres of rope on a winch
   stalls: 20_000, // newtons at which it cannot pull any harder
   seen: 45, // metres a lamp is noticed from at night
   store: 60, // kilos of fuel a drum has room for
-  found: { drum: 0.3, tarp: 0.22, lifter: 0.16, lamp: 0.22, siren: 0.14, winch: 0.16, wheel: 0.3 }, // how often there is one at something big
+  found: { drum: 0.3, tarp: 0.22, lifter: 0.16, lamp: 0.22, winch: 0.16, wheel: 0.3 }, // how often there is one at something big
   bits: 0.03, // and any of them at something small
   bare: 0.5, // how often a vehicle on wheels has one missing
 };
@@ -302,15 +217,6 @@ export const CLIMB = {
   pace: 1, // metres a second
   sees: 28, // metres from which someone would go to it
   holds: 900, // kilos of people
-};
-
-/** Paths that feet wear into the ground, from 0 to 255 for every two metres. */
-export const WEAR = {
-  step: 7, // for everyone who comes by
-  shows: 30, // from here on it can be seen
-  plain: 130, // and here it is a path
-  fades: 0.8, // share of it left after a day
-  regions: 240, // the most that are remembered
 };
 
 /** The shape of the water. */

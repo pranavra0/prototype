@@ -22,8 +22,7 @@ await Promise.all([
   part('saving'),
   part('people'),
   ...[1, 2].map(seed => part('same', 'outside', seed)),
-  part('same', 'room', 1),
-  ...[1, 7, 13, 19].map(from => part('valleys', from, from + 5)),
+  part('same', 'yard', 1),
 ]);
 await part('cost');
 console.log(`${failed ? `${failed} failed` : 'all passed'} in ${Math.round((Date.now() - started) / 1000)} s`);

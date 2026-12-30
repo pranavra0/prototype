@@ -6,15 +6,11 @@ import type { Entity, P2 } from './parts';
 import { regionOf } from './land';
 import { at, type World } from './world';
 import { read, type Rec, untouched, write } from './records';
-import { file } from './life';
-import { regions } from './regions';
-import type { Fact } from './news';
-import type { Side } from './sides';
+import { file, regions } from './regions';
 import { severed } from './valley';
-import { packed, unpacked } from './worn';
 
 /** Goes up when the seed starts making something else, or records change shape. Older worlds start over. */
-export const VERSION = 12;
+export const VERSION = 13;
 
 /** Kept as one row. Everything near you is in it, so it is written every time. */
 export interface Head {
@@ -26,18 +22,10 @@ export interface Head {
   next: number;
   me: Rec;
   van: { id: number; look: VehicleKind; at: [number, number, number] } | null;
-  found: string[];
   trees: string[];
   gone: number[];
   near: Rec[];
   hearth: P2;
-  sides: Side[];
-  agreed: string[];
-  fallen: World['fallen'];
-  facts: Fact[];
-  nextFact: number;
-  crossings: World['crossings'];
-  worn: [string, number, string][];
   pools: Record<string, [number, number, number][]>;
 }
 
@@ -61,14 +49,13 @@ export function save(w: World): Save {
   const near: Rec[] = [],
     gone = new Set(w.gone);
   for (const e of w.entities.values()) {
-    if (e === w.me || !e.body || e.item?.in || e.mind?.visitor || untouched(w, e)) continue;
+    if (e === w.me || !e.body || e.item?.in || untouched(w, e)) continue;
     if (e.trunk)
       for (const k of [-1, 0, 1])
         near.push({
           id: w.next++,
           look: 'wood',
           name: 'wood',
-          t: w.t,
           at: [e.body.pos.x + k, e.body.pos.y, e.body.pos.z],
         });
     else {
@@ -96,17 +83,9 @@ export function save(w: World): Save {
       next: w.next,
       me: write(w, w.me),
       van: w.van && { id: w.van.id, look: w.van.look as VehicleKind, at: three(at(w.van)) },
-      found: [...w.found],
       trees: [...w.land.gone],
       gone: [...gone],
       hearth: { ...w.hearth },
-      sides: structuredClone([...w.sides.values()]),
-      agreed: [...w.agreed],
-      fallen: structuredClone(w.fallen),
-      facts: structuredClone([...w.facts.values()]),
-      nextFact: w.nextFact,
-      crossings: structuredClone(w.crossings),
-      worn: packed(w),
       near,
       pools,
     },
@@ -122,19 +101,9 @@ export function restore(w: World, { head, recs, water }: Kept) {
     clock: head.clock,
     days: head.days,
     next: head.next,
-    dueAt: Math.floor(head.t),
-    nextVisitor: head.t + 12,
   });
-  w.found = new Set(head.found);
   w.gone = new Set(head.gone);
   w.hearth = head.hearth;
-  w.sides = new Map(head.sides.map(t => [t.id, t]));
-  w.agreed = new Set(head.agreed);
-  w.fallen = head.fallen;
-  w.facts = new Map(head.facts.map(f => [f.id, f]));
-  w.nextFact = head.nextFact;
-  w.crossings = head.crossings;
-  w.worn = unpacked(head.worn);
   w.land.gone = new Set(head.trees);
   if (w.land.gone.has('bridge')) severed(w.land);
   if (head.van)

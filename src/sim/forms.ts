@@ -8,7 +8,6 @@ export type Piece = Omit<Box, 'color'> & { dark: boolean };
 export interface Kit {
   h(n: number): number; // 0 to 1, always the same for the same number
   long: number; // metres
-  ways?: number[]; // the directions somebody comes from
   out: Piece[];
 }
 
@@ -20,7 +19,7 @@ interface Form {
 }
 
 export const GAP = 2.3, // metres missing from the small bridge
-  MIDDLE = 3.4; // and in the middle of his, that can come down
+  MIDDLE = 3.4; // and in the middle of the big one, that can come down
 const DEEP = 16; // metres it goes on under the ground, for the hills
 
 /** y: of its underside. */
@@ -310,7 +309,7 @@ function frame(k: Kit) {
       }
 }
 
-/** His: a flat deck on two legs, with a post at every corner. */
+/** The big one: a flat deck on two legs, with a post at every corner. */
 function bridge(k: Kit) {
   const { long } = k,
     half = (long - MIDDLE) / 2,
@@ -382,16 +381,13 @@ const corner = (k: Kit) => {
     if (k.h(3) < 0.6) put(k, 0, 3.4 + k.h(4), 0, 10, 0.8, 10, true, k.h(1) * 6);
   };
 
-/** Two or three shelters round a fire, open towards it, and a pole to be seen by. */
+/** Two or three shelters round a fire, open towards it. */
 function camp(k: Kit) {
-  const { h, ways = [] } = k,
-    off = (a: number) => Math.min(9, ...ways.map(b => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))))),
-    taken: number[] = [],
-    order = Array.from({ length: 16 }, (_, i) => i * 0.3927 + h(1)).sort(
-      (a, b) => Math.min(off(b), 1) - Math.min(off(a), 1),
-    );
-  for (const a of order) {
-    if (taken.length === 3 || (taken.length === 2 && (h(2) < 0.4 || off(a) < 0.5))) break;
+  const { h } = k,
+    taken: number[] = [];
+  for (let i = 0; i < 16; i++) {
+    const a = i * 0.3927 + h(1);
+    if (taken.length === 3 || (taken.length === 2 && h(2) < 0.4)) break;
     if (taken.some(b => Math.cos(a - b) > 0.35)) continue;
     const part: Kit = { h: n => h(n + taken.length * 40 + 50), long: 8, out: [] },
       [sin, cos] = [Math.sin(a + Math.PI), Math.cos(a + Math.PI)];
@@ -405,12 +401,9 @@ function camp(k: Kit) {
       });
     taken.push(a);
   }
-  put(k, POLE.x, -3, POLE.z, 0.4, POLE.high + 3, 0.4, true);
 }
-/** Where that pole is, from the fire. */
-export const POLE = { x: 2.6, z: 2.6, high: 14 };
 
-export const FORMS = {
+const FORMS = {
   wall: { long: [420, 1300], wide: 8, build: wall },
   decks: { long: [66, 176], wide: 40, build: decks },
   shaft: { long: [60, 60], wide: 34, build: shaft },

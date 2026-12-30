@@ -5,6 +5,7 @@ import type { Entity } from './parts';
 import { aloft } from './carrying';
 import { surface } from './links';
 import { RULES } from './rules';
+import { lookAgain } from './steering';
 import { cargo, flat, local, riders, seat, weak, type World } from './world';
 
 /** Anyone can pick up what is light enough for them. Whether it is alive does not come into it. */
@@ -42,6 +43,7 @@ export function drop(w: World, item: Entity, p?: Vector3, v?: Vector3) {
   b.vel.copy(vel);
   b.out.copy(vel);
   b.jolt.set(0, 0, 0);
+  lookAgain(w, item);
 }
 
 /** Into the back of something, if there is room. */

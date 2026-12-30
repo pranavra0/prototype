@@ -4,7 +4,7 @@ import { type World, at, flat } from './world';
 import { fireNear } from './fire';
 import { inHands } from './hands';
 import { ACTIONS } from './actions';
-import { isKept } from './asks';
+import { promised } from './missions';
 
 export type Me = With<'agent' | 'body' | 'walker'>;
 
@@ -23,7 +23,7 @@ export const known = (me: Me) => [...me.agent.seen.values()].map(s => s.e);
 /** Somebody else is at it, or it has been promised to somebody. Those who go along with you do not care about that. */
 export const taken = (w: World, e: Entity, me: Entity) =>
   (!!e.reserved && e.reserved.by !== me && e.reserved.until > w.t && !e.reserved.by.dead) ||
-  (!me.agent?.boss && isKept(w, e.id));
+  (!me.agent?.boss && promised(w, e));
 
 /** What to do first in order to do this. Works backwards through what the action needs, whatever the objects are. */
 export function first(w: World, me: Me, id: ActionId, target: Entity, point: P2 | null = null, depth = 0): Step | null {
@@ -98,39 +98,12 @@ export function openFloor(w: World, me: Me, round: P2 = me.body.pos, d = 1.1): P
   for (let i = 0; i < 12; i++) {
     const a = from + i * 0.55,
       q: P2 = { x: round.x + Math.sin(a) * d, z: round.z + Math.cos(a) * d, on };
-    let s = Math.min(1, w.nav?.clearance(q) ?? 1) * 3 - i * 0.05 - w.water.at(q) * 2 - (fireNear(w, q, 1.8) ? 6 : 0);
+    let s = -i * 0.05 - w.water.at(q) * 2 - (fireNear(w, q, 1.8) ? 6 : 0);
     for (const e of w.near(q, 1.2)) if (e !== me && !e.item?.in) s -= (1.2 - flat(e.body!.pos, q)) * 3;
     if (s > score) {
       score = s;
       best = q;
     }
   }
-  return best;
-}
-
-export function berth(w: World, me: Me, z: Entity): P2 | null {
-  const n = 4,
-    c = z.at!,
-    away = Math.sign(c.x) || 1,
-    claims = w
-      .with('agent')
-      .filter(o => o !== me && o.agent.task?.point)
-      .map(o => o.agent.task!.point!);
-  let best: P2 | null = null,
-    score = 1e9;
-  for (let i = 0; i < n; i++)
-    for (let k = 0; k < n; k++) {
-      const q = { x: c.x + (i - (n - 1) / 2) * 1.15, z: c.z + (k - (n - 1) / 2) * 1.15 };
-      if (
-        claims.some(o => flat(o, q) < 0.7) ||
-        w.with('body').some(e => e !== me && !e.item?.in && !e.walker && flat(e.body.pos, q) < (e.bed ? 1.6 : 0.85))
-      )
-        continue;
-      const s = -q.x * away * 1.2 + flat(q, me.body.pos) * 0.5;
-      if (s < score) {
-        score = s;
-        best = q;
-      }
-    }
   return best;
 }

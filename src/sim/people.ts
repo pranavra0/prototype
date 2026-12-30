@@ -2,7 +2,7 @@
 // They never touch the world except through start() and shove(), the same as the player.
 import { shove } from './harm';
 import { rnd } from '../math';
-import type { Acting, ActionId, Entity, P2, Wish, With } from './parts';
+import type { ActionId, Entity, P2, Wish, With } from './parts';
 import { type World, at, flat, footing, speed, local, loadOf, driver, seat } from './world';
 import { byRope } from './climbing';
 import { hub, hubNear } from './hubs';
@@ -18,8 +18,8 @@ import { after, footsteps } from './footsteps';
 import { knot } from './links';
 import { type Me, place, taken } from './planning';
 import { options } from './wants';
-import { habit } from './monsters';
-import { setOff, telling } from './showing';
+import { watching } from './guards';
+import { setOff } from './showing';
 import { driveTo } from './driving';
 import { ACTIONS, doors, reachOf, start, interrupt } from './actions';
 
@@ -51,37 +51,13 @@ function think(w: World, me: Me) {
     else return;
   }
   if (!best || !was || was.key !== best.key || was.id !== best.id || was.target !== best.target) {
-    s.legs.pathAt = s.legs.round = s.legs.next = 0; // or they get away from a fire by the way they were going, through it
+    s.legs.round = s.legs.next = 0; // or they get away from a fire by the way they were going, through it
     s.legs.still = 0;
   }
   A.task = best;
   setOff(w, me, best);
   const t = best?.target;
-  if (t && !taken(w, t, me) && !t.zone && !t.bed && !t.wet && !t.walker) t.reserved = { by: me, until: w.t + 1.5 };
-}
-
-/** What this person believes is in the way. The careless, and people with their arms full, overlook small things. */
-function costs(w: World, me: Me, target: Entity | null) {
-  const nav = w.nav!,
-    extra = new Float32Array(nav.nx * nav.nz),
-    care = me.walker.temper.care * (loadOf(me) > 8 ? 0.35 : 1);
-  for (const { e, x: ex, z: ez } of me.agent.seen.values()) {
-    if (e === target || e.item?.in || e === inHands(me)) continue;
-    if (e.wet) {
-      extra[nav.cell(at(e))] += 7 * care * Math.min(1, e.wet.amount * 8);
-      continue;
-    }
-    const hot = e.stuff?.burning,
-      r = e.van ? 2.4 : e.cart ? 1.3 : hot ? 1.4 : 0.75,
-      c = hot ? 30 : e.bed ? 40 : e.goods ? 9 : 14 * care;
-    for (let x = -r; x <= r; x += 0.5)
-      for (let z = -r; z <= r; z += 0.5)
-        if (x * x + z * z <= r * r + 0.1) {
-          const i = nav.cell({ x: ex + x, z: ez + z });
-          extra[i] = Math.max(extra[i], c);
-        }
-  }
-  return extra;
+  if (t && !taken(w, t, me) && !t.bed && !t.wet && !t.walker) t.reserved = { by: me, until: w.t + 1.5 };
 }
 
 export function people(w: World, dt: number) {
@@ -106,7 +82,7 @@ export function people(w: World, dt: number) {
       continue;
     }
     if (e.item?.thrown && s.grounded && s.t > 0.3) landed(w, me, e.item.thrown.by);
-    if (e.mind && habit(w, me as Me & With<'mind'>, dt)) {
+    if (e.mind && watching(w, me as Me & With<'mind'>, dt)) {
       A.task = null;
       continue;
     }
@@ -121,11 +97,10 @@ export function people(w: World, dt: number) {
     }
     if (me.body.sub > 0.95 && s.load.length) drop(w, s.load.at(-1)!); // it is dragging them down
     if (s.acting) {
-      keepAtIt(me, s.acting);
+      s.want.face = s.acting.point ?? at(s.acting.target);
       continue;
     }
     if (A.freeze > w.t && s.gaze) {
-      telling(w, me);
       if (A.turn && w.t > A.turn.t) {
         const { x, z } = A.turn.to;
         s.gaze = me.body.pos.clone().set(x, w.land.y(x, z) + 6, z); // that is where they wanted to be
@@ -168,7 +143,7 @@ function upThere(w: World, me: Me, by: Entity, dt: number) {
   if (w.t < A.next) return;
   A.next = w.t + rnd(0.5, 1.1);
   if (by.walker && !trusts(me, by)) {
-    grudge(w, me, by, 0.25, 'carrying them off');
+    grudge(w, me, by, 0.25);
     wriggle(w, me);
   } else if (by.bed && speed(by) < 1 && !(seat(A.boss) === by)) drop(w, me, local(by, by.body!.half.x + 0.6, 0.6, 0));
 }
@@ -201,7 +176,7 @@ function landed(w: World, me: Me, by: Entity) {
     p = me.body.pos;
   me.item!.thrown = null;
   if (!trusts(me, by)) {
-    grudge(w, me, by, 0.3 + care * 0.5, 'throwing them');
+    grudge(w, me, by, 0.3 + care * 0.5);
     return;
   }
   if (haste > care) w.emit('pleased', { who: me }); // again!
@@ -243,17 +218,6 @@ function panic(w: World, me: Me) {
   i.z = A.dir.z;
   i.hurry = 1;
 }
-/** In the middle of something: look at it, and follow the mop. */
-function keepAtIt(me: Me, act: Acting) {
-  const i = me.walker.want,
-    p = me.body.pos,
-    spot = act.point;
-  i.face = spot ?? at(act.target);
-  if (act.id !== 'absorb' || !spot || flat(p, spot) <= 0.9) return;
-  const d = flat(p, spot);
-  i.x = (spot.x - p.x) / d;
-  i.z = (spot.z - p.z) / d;
-}
 /** Whoever goes after somebody goes to the floor they are on. */
 const floorOfGoal = (w: World, me: Me, task: Wish, p: P2): P2 => {
   const { boss } = me.agent;
@@ -286,7 +250,7 @@ function pursue(w: World, me: Me, task: Wish) {
     point &&
     task.key !== 'look' &&
     task.key !== 'watch' &&
-    go(w, me, point, task.run ? 1 : 0, task.key === 'stay' ? 0.3 : 0.7, () => costs(w, me, null)) &&
+    go(w, me, point, task.run ? 1 : 0, task.key === 'stay' ? 0.3 : 0.7) &&
     target
   )
     me.walker.want.face = at(target);
@@ -321,7 +285,7 @@ function chop(w: World, me: Me, point: P2) {
   const p = me.body.pos,
     d = flat(p, point);
   if (d > me.body.half.x + 0.75) {
-    go(w, me, point, me.walker.temper.haste, 0.3, () => costs(w, me, null));
+    go(w, me, point, me.walker.temper.haste, 0.3);
     return;
   }
   me.walker.want.face = point;
@@ -343,7 +307,7 @@ function hitBack(w: World, me: Me, target: Entity) {
   }
   const throwing = s.load.length > 0 && d < 5 && !s.load.at(-1)!.pail;
   if (d >= me.body.half.x + (target.body?.half.x ?? 0) + 0.65 && !throwing) {
-    go(w, me, q, 0.8, 0.5, () => costs(w, me, target));
+    go(w, me, q, 0.8, 0.5);
     return;
   }
   s.want.face = q;
@@ -387,7 +351,7 @@ function work(w: World, me: Me, task: Wish, id: ActionId, target: Entity) {
   const mind = s.temper.care * (loadOf(me) > 8 ? 0.6 : 1);
   const wet = w.water.at({ x: p.x + i.x, z: p.z + i.z }) > 0.1 || w.water.at(p) > 0.1;
   const hurry = task.run ? 1 : wet ? s.temper.haste * (1 - mind) : flat(p, goal) > 2.5 ? s.temper.haste : 0;
-  if (go(w, me, goal, hurry, 0.35, () => costs(w, me, target))) {
+  if (go(w, me, goal, hurry, 0.35)) {
     giveUp(2);
     A.next = Math.min(A.next, w.t + 0.1);
   } // here, and still out of reach

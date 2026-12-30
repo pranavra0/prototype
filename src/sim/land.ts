@@ -5,10 +5,9 @@ import { lerp, smooth } from '../math';
 import type { P2 } from './parts';
 import { fill } from './fill';
 import { along, BANK, carve, currentAt, fallen, riverAt } from './rivers';
-import { RIVER, TRAILS, VALLEY } from './rules';
+import { RIVER, VALLEY } from './rules';
 import { heaped, placedNear, type Site, sitesNear } from './sites';
 import { topOf, turned } from './solid';
-import { pressed, type Trail, type Web } from './trails';
 import { type Lie, type Pad, rim, roll, split, type Valley } from './valley';
 
 export const CELL = 2,
@@ -70,9 +69,7 @@ export class Land {
   chunks = new Map<string, Chunk>();
   gone = new Set<string>();
   version = 0; // trees that are no longer standing
-  trails: Trail[] = [];
-  web: Web = { spots: [], ways: [] }; // what is joined to what by those
-  roll = 0; // how often everything was made anew before it joined up
+  roll = 0; // how often everything was made anew before there was room
   lie: Lie = { down: { x: 0, z: 1 }, fords: [], gorge: { u: 0, side: 1, long: 0 } };
   pads: Pad[] = [];
   valley: Valley | null = null;
@@ -84,7 +81,6 @@ export class Land {
     private phys: RAPIER.World,
     private R: typeof RAPIER,
     public plain = false,
-    public walls: Box[] = [],
     private base: P2 = { x: 0, z: 0 }, // see World.base
   ) {
     if (plain) return;
@@ -92,15 +88,6 @@ export class Land {
     fill(this, this.valley);
     this.heights.clear();
   }
-  /** The seed makes the hills, the river, what was built and who lives there. */
-  get wild() {
-    return !this.plain;
-  }
-  /** Metres to the middle of the nearest trail. */
-  offTrail(x: number, z: number) {
-    return this.trails.reduce((d, t) => Math.min(d, t.near(x, z)?.d ?? Infinity), Infinity);
-  }
-
   /** 0..1, always the same for the same numbers. */
   hash(a: number, b: number, salt = 0) {
     let h =
@@ -186,7 +173,7 @@ export class Land {
   shape(x: number, z: number) {
     if (this.plain) return 0;
     const own = this.raw(x, z);
-    const h = this.bed(x, z, pressed(this.trails, x, z, this.bed(x, z, own) + heaped(this, x, z)), true);
+    const h = this.bed(x, z, this.bed(x, z, own) + heaped(this, x, z), true);
     if (h === own) return h;
     const r = riverAt(this, x, z);
     return r ? lerp(own, h, smooth(r.half, r.half + BANK, r.d)) : h; // nothing fills up a river
@@ -210,11 +197,7 @@ export class Land {
     if (this.plain) return 0;
     const river = riverAt(this, x, z);
     if (river && river.d < river.half + 2) return 0.8; // gravel
-    return (
-      smooth(0.52, 0.66, this.noise(x / 21, z / 21, 6)) *
-      smooth(10, 24, Math.hypot(x, z)) *
-      smooth(TRAILS.worn, TRAILS.half + 1, this.offTrail(x, z))
-    );
+    return smooth(0.52, 0.66, this.noise(x / 21, z / 21, 6)) * smooth(10, 24, Math.hypot(x, z));
   }
   surface(x: number, z: number): Surface {
     const i = Math.floor(x / CELL),
@@ -315,7 +298,7 @@ export class Land {
     const high = new Float64Array((N + 1) * (N + 1));
     for (let i = 0; i <= N; i++)
       for (let k = 0; k <= N; k++) high[i * (N + 1) + k] = this.corner(cx * N + i, cz * N + k);
-    const boxes: Box[] = this.walls.filter(b => Math.floor(b.x / CHUNK) === cx && Math.floor(b.z / CHUNK) === cz),
+    const boxes: Box[] = [],
       stones: Stone[] = [],
       { R, phys } = this,
       cols: RAPIER.Collider[] = [];
@@ -327,51 +310,43 @@ export class Land {
         for (let k = -1; k <= 1; k++) about.push(...(s.by.get(cx + i + ',' + (cz + k)) ?? []));
     }
     const stood = [-1, 0, 1].flatMap(i => [-1, 0, 1].flatMap(k => placedNear(this, cx + i, cz + k)));
-    if (!this.plain)
-      for (let i = 0; i < 6; i++) {
-        yield;
-        for (let k = 0; k < 6; k++) {
-          // trees and stones, at most one of each per 8 m
-          const I = cx * 6 + i,
-            K = cz * 6 + k,
-            x = (I + 0.15 + this.hash(I, K, 11) * 0.7) * 8,
-            z = (K + 0.15 + this.hash(I, K, 12) * 0.7) * 8,
-            s = this.surface(x, z);
-          const clear =
-            Math.hypot(x, z) > 9 &&
-            !stood.some(o => Math.hypot(o.x - x, o.z - z) < o.r + 0.6) &&
-            !about.some(b => b.y - b.h / 2 < s.y + 9 && topOf(b, x, z, 1.2) !== null);
-          const t = treeKey(x, z);
-          if (
-            clear &&
-            this.offTrail(x, z) > TRAILS.half + 2 &&
-            !this.walls.some(b => Math.hypot(b.x - x, b.z - z) < Math.hypot(b.w, b.d) / 2 + 1) &&
-            s.y > this.level(x, z) + 0.3 &&
-            !this.gone.has(t) &&
-            s.kind !== 2 &&
-            this.hash(I, K, 13) < smooth(0.45, 0.75, this.noise(x / 60, z / 60, 7)) * 0.5 + 0.02
-          )
-            boxes.push(...tree(x, s.y, z, 3.5 + this.hash(I, K, 14) * 2.5));
-          for (let j = 0; j < 4; j++) {
-            const sx = (I + this.hash(I, K, 20 + j)) * 8,
-              sz = (K + this.hash(I, K, 30 + j)) * 8,
-              g = this.surface(sx, sz);
-            if (
-              inside({ x: sx, z: sz }) &&
-              g.kind !== 2 &&
-              this.offTrail(sx, sz) > TRAILS.half &&
-              this.hash(I, K, 40 + j) < 0.06 + g.rough * 0.45
-            )
-              stones.push({
-                x: sx,
-                y: g.y,
-                z: sz,
-                r: 0.14 + this.hash(I, K, 50 + j) * 0.2,
-                yaw: this.hash(I, K, 60 + j) * 3,
-              });
-          }
+    for (let i = 0; i < 6; i++) {
+      yield;
+      for (let k = 0; k < 6; k++) {
+        // trees and stones, at most one of each per 8 m
+        const I = cx * 6 + i,
+          K = cz * 6 + k,
+          x = (I + 0.15 + this.hash(I, K, 11) * 0.7) * 8,
+          z = (K + 0.15 + this.hash(I, K, 12) * 0.7) * 8,
+          s = this.surface(x, z);
+        const clear =
+          Math.hypot(x, z) > (this.plain ? 22 : 9) &&
+          !stood.some(o => Math.hypot(o.x - x, o.z - z) < o.r + 0.6) &&
+          !about.some(b => b.y - b.h / 2 < s.y + 9 && topOf(b, x, z, 1.2) !== null);
+        const t = treeKey(x, z);
+        if (
+          clear &&
+          s.y > this.level(x, z) + 0.3 &&
+          !this.gone.has(t) &&
+          s.kind !== 2 &&
+          this.hash(I, K, 13) < smooth(0.45, 0.75, this.noise(x / 60, z / 60, 7)) * 0.5 + 0.02
+        )
+          boxes.push(...tree(x, s.y, z, 3.5 + this.hash(I, K, 14) * 2.5));
+        for (let j = 0; j < 4; j++) {
+          const sx = (I + this.hash(I, K, 20 + j)) * 8,
+            sz = (K + this.hash(I, K, 30 + j)) * 8,
+            g = this.surface(sx, sz);
+          if (inside({ x: sx, z: sz }) && g.kind !== 2 && this.hash(I, K, 40 + j) < 0.06 + g.rough * 0.45)
+            stones.push({
+              x: sx,
+              y: g.y,
+              z: sz,
+              r: 0.14 + this.hash(I, K, 50 + j) * 0.2,
+              yaw: this.hash(I, K, 60 + j) * 3,
+            });
         }
       }
+    }
     yield;
     const built = new Uint8Array(N * N),
       mark = (b: Box) => {
@@ -382,7 +357,6 @@ export class Land {
           for (let k = from(b.z, z0); k <= to(b.z, z0); k++) built[i * N + k] = 1;
       };
     for (const b of boxes) mark(b);
-    for (const b of this.walls) mark(b);
     for (const b of about) mark(b);
     const fixed = phys.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(x0 - this.base.x, 0, z0 - this.base.z)),
       index = new Uint32Array(tris.length / 3).map((_, i) => i);

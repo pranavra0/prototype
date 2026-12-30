@@ -33,11 +33,9 @@ export interface Site {
   ruin: Ruin | null;
   tones: [string, string]; // light and dark
   plenty: Goods; // of what lies about there
-  none: Goods | null;
   folk: Who[]; // who gets a spot there, if there is one for them
   stands: Placed['what'][];
   prize: Toy | null; // for all to see
-  ways: number[]; // the directions that have to stay open
   heaps: Heap[];
   boxes: Box[];
   by: Map<string, Box[]>; // the same, by region
@@ -79,11 +77,10 @@ export function site(land: Land, s: Start): Site {
       y: grounds[grounds.length >> 1],
       r: long / 2 + F.wide + 30,
       ruin: null,
-      none: null,
       folk: [],
       stands: [],
     },
-    ...{ prize: null, ways: [], boxes: [], by: new Map(), loose: [], spots: [], dens: [], placed: [] },
+    ...{ prize: null, boxes: [], by: new Map(), loose: [], spots: [], dens: [], placed: [] },
     ...s,
     big,
     long,
@@ -132,7 +129,7 @@ export function heaped(land: Land, x: number, z: number) {
 export function raise(land: Land, s: Site) {
   const sin = Math.sin(s.yaw),
     cos = Math.cos(s.yaw),
-    kit: Kit = { h: n => land.hash(s.i * 7 + n, n >> 8, s.salt + 100), long: s.long, ways: s.ways, out: [] },
+    kit: Kit = { h: n => land.hash(s.i * 7 + n, n >> 8, s.salt + 100), long: s.long, out: [] },
     out = (x: number, z: number): P2 => ({ x: s.x + x * cos + z * sin, z: s.z - x * sin + z * cos });
   formOf(s.form).build(kit);
   const loose = ruin(kit, s.ruin, (x, z) => {
@@ -175,8 +172,7 @@ function strew(land: Land, s: Site) {
     if (s.dens.some(d => Math.hypot(d.spot.x - p.x, d.spot.z - p.z) < 20)) continue; // they have it already
     for (let i = 0; i < heap; i++) {
       const kind = kinds[Math.floor(h(200 + j * 5 + i) * kinds.length)];
-      if (kind !== s.none)
-        s.loose.push({ kind, x: p.x + i * 0.9 - 0.9, y: p.up ? p.y : undefined, z: p.z + h(300 + j * 5 + i) });
+      s.loose.push({ kind, x: p.x + i * 0.9 - 0.9, y: p.up ? p.y : undefined, z: p.z + h(300 + j * 5 + i) });
     }
   }
   // And now and then something out of the ordinary

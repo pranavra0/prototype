@@ -3,9 +3,10 @@
 import { BURNT, COOKED } from './matter';
 import { Vector3, Quaternion } from 'three';
 import type { P2, ActionId, Acting, Entity } from './parts';
-import { type World, at, flat, yawQ, leanQ, local, tilt, seat, cargo, carriedBy, driver, riders } from './world';
+import { type World, at, flat, yawQ, local, tilt, seat, cargo, carriedBy, driver, riders } from './world';
 import { floorAt } from './decks';
 import { light } from './fire';
+import { lookAgain } from './steering';
 import { canLift, inHands, take, drop, sit, stow, nearestHitch, grab, letGo } from './hands';
 import { knot, loosen, peg, surface, tie } from './links';
 import { trusts, warmTo } from './bonds';
@@ -16,10 +17,6 @@ import { intake, stores } from './fuelling';
 import { hanging, holdOf } from './climbing';
 import { hub, hubNear } from './hubs';
 import { KINDS, thing } from './make';
-import { askOf } from './asks';
-import { pleads } from './pleading';
-import { agree } from './prizes';
-import { ate } from './sides';
 import { hit } from './sounds';
 import { splash } from './water';
 
@@ -33,7 +30,7 @@ export interface Need {
 
 export interface Action {
   label: string; // a word or two. What it is done to is marked on screen
-  key: 'tap' | 'hold' | 'nod' | null; // how the player asks for it. A tap takes, or puts what you hold to something. Held: what else there is to do
+  key: 'tap' | 'hold' | null; // how the player asks for it. A tap takes, or puts what you hold to something. Held: what else there is to do
   offers(target: Entity, w: World, who?: Entity): boolean; // does this target allow it at all, now?
   need: Need;
   fits?(target: Entity, held: Entity): boolean;
@@ -94,7 +91,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     done: (w, who, a) => {
       const from = a.target.item!.in;
       take(w, who, a.target);
-      if (from && a.target.item!.owner && a.target.item!.owner !== who && !(a.target.goods && who.agent))
+      if (from && a.target.item!.owner && a.target.item!.owner !== who)
         w.emit('stolen', { item: a.target, by: who, from: a.target.item!.owner });
     },
   },
@@ -126,7 +123,7 @@ export const ACTIONS: Record<ActionId, Action> = {
     dur: 0,
     need: { hands: 'full' },
     offers: t => !!t.bed && cargo(t).includes(null),
-    fits: (_t, h) => !!h.item && !h.tool,
+    fits: (_t, h) => !!h.item,
     done: (w, who, a) => {
       const i = who.walker!.load.at(-1)!;
       drop(w, i);
@@ -146,7 +143,7 @@ export const ACTIONS: Record<ActionId, Action> = {
       while (who.walker!.load.length) {
         const i = who.walker!.load.at(-1)!;
         drop(w, i);
-        if (!i.tool) stow(a.target, i);
+        stow(a.target, i);
       }
       sit(a.target, who);
       if (who === w.me) w.van = a.target;
@@ -179,7 +176,10 @@ export const ACTIONS: Record<ActionId, Action> = {
     need: { hands: 'full' },
     offers: t => !!t.grips?.length,
     fits: (t, h) => t === h,
-    done: (_w, who) => letGo(who),
+    done: (w, who) => {
+      lookAgain(w, who.walker!.towing!);
+      letGo(who);
+    },
   },
   /** One end, then the other. */
   tie: {
@@ -195,8 +195,7 @@ export const ACTIONS: Record<ActionId, Action> = {
         i = who.walker!.load.at(-1)!;
       i.item!.last = who;
       tie(w, i, { id: t.id, p: surface(t, who.body!.pos) });
-      w.emit('tied', { who, to: t });
-      if (t.agent && !trusts(t, who)) grudge(w, t, who, 0.5, 'tying them up');
+      if (t.agent && !trusts(t, who)) grudge(w, t, who, 0.5);
     },
   },
   peg: {
@@ -210,7 +209,6 @@ export const ACTIONS: Record<ActionId, Action> = {
     done: (w, who, a) => {
       a.target.item!.last = who;
       tie(w, a.target, peg(w, front(who, 0.7), who.body!.pos.y));
-      w.emit('tied', { who, to: null });
     },
   },
   /** The rest of it comes away in your hands. */
@@ -260,69 +258,6 @@ export const ACTIONS: Record<ActionId, Action> = {
       a.target.item!.last = who;
       b.rb.setLinvel({ x: x * 1.2, y: 1.5, z: z * 1.2 }, true);
       b.rb.setAngvel({ x: z * 8, y: 0, z: -x * 8 }, true);
-    },
-  },
-  absorb: {
-    label: 'mop up',
-    key: 'tap',
-    range: 1.15,
-    dur: 12,
-    hold: true,
-    freedom: 0.3,
-    offers: t => !!t.wet && !t.dead,
-    need: { hands: 'full', tool: t => !!t.tool && !!t.liquid, ready: t => space(t) > 0.12, restore: 'transfer' },
-    begin: (_w, _who, a) => {
-      a.point = { x: at(a.target).x, z: at(a.target).z };
-    },
-    // it only moves the mop about: see filling() in systems.ts
-    tick: (w, who, a) => {
-      const t = who.walker!.load.at(-1)!;
-      if (space(t) < 0.01) return true;
-      if (a.t < 0.5 || w.water.near(a.point!, t.tool!.radius * 0.7).length) return false;
-      const next = w.water.near(who.body!.pos, 1.5).sort((p, q) => flat(p.at, a.point!) - flat(q.at, a.point!))[0];
-      if (!next) return true;
-      a.point = { x: next.at.x, z: next.at.z };
-      a.target = next;
-      return false; // carry on with whatever wet floor is in reach
-    },
-    pose: (w, who, a, i) => {
-      const y = who.walker!.yaw,
-        s = Math.sin(a.t * 8) * 0.24,
-        p = a.point!;
-      return {
-        at: new Vector3(p.x + Math.cos(y) * s, under(w, who, p) + i.body!.half.y + 0.05, p.z - Math.sin(y) * s),
-        q: leanQ(-Math.sin(y) * 0.3 + Math.cos(y) * s * 0.5, -Math.cos(y) * 0.3 - Math.sin(y) * s * 0.5).multiply(
-          yawQ(y),
-        ),
-      };
-    },
-  },
-  transfer: {
-    label: 'wring out',
-    key: 'tap',
-    range: 0.9,
-    dur: 4,
-    hold: true,
-    fix: 'upright',
-    offers: t => !!t.pail && !!t.liquid && loose(t) && !lying(t) && space(t) > 0.1,
-    need: { hands: 'full', tool: t => !!t.tool && !!t.liquid && t.liquid.amount > 0.02 },
-    fits: (t, h) => t !== h,
-    tick: (_w, who, a, dt) => {
-      const from = who.walker!.load.at(-1)!.liquid!,
-        to = a.target.liquid!,
-        n = Math.min(from.amount, to.capacity * 0.97 - to.amount, 2 * dt);
-      if (a.t > 0.3 && n > 0) {
-        from.amount -= n;
-        to.amount += n;
-      }
-      return a.t > 0.8 && (from.amount < 0.01 || n <= 0);
-    },
-    pose: (_w, _who, a, i) => {
-      const p = a.target.body!;
-      return {
-        at: new Vector3(p.pos.x, p.pos.y + p.half.y + i.body!.half.y + 0.12, p.pos.z),
-        q: yawQ(Math.sin(a.t * 9) * 0.9),
-      };
     },
   },
   scoop: {
@@ -523,23 +458,13 @@ export const ACTIONS: Record<ActionId, Action> = {
       w.noise(p, 12, who, hit(w, e));
     },
   },
-  /** They ask, you nod. Again: you will not after all. It moves nothing: whether it is done is up to the world, see asks.ts. */
-  agree: {
-    label: 'agree',
-    key: 'nod',
-    range: 2.6,
-    dur: 0,
-    need: { hands: 'any' },
-    offers: (t, w, who) => who === w.me && pleads(w, t),
-    done: (w, _who, a) => agree(w, a.target, askOf(w, a.target)!.side),
-  },
   open: {
     label: 'open',
     key: 'hold',
     range: 9,
     dur: 0,
     need: { hands: 'full' },
-    offers: (t, w) => !!t.stuff?.holds && held(t) && !w.nav,
+    offers: t => !!t.stuff?.holds && held(t),
     fits: (t, h) => t === h,
     done: (w, who, a) => {
       drop(w, a.target, local(who, 0, 0, 0.9), new Vector3());
@@ -554,7 +479,6 @@ function eaten(w: World, who: Entity, food: Entity) {
   s.strength = Math.min(s.whole, s.strength + (d > BURNT ? 0.05 : d > COOKED ? 0.6 : 0.25));
   drop(w, food);
   w.remove(food);
-  ate(w, who);
   w.emit('pleased', { who });
 }
 
@@ -668,7 +592,7 @@ export interface Offer {
   point?: P2;
 }
 
-const USES: ActionId[] = ['mount', 'stoke', 'refuel', 'transfer', 'douse', 'tie', 'give', 'load'];
+const USES: ActionId[] = ['mount', 'stoke', 'refuel', 'douse', 'tie', 'give', 'load'];
 /** What comes of putting this to that, for anyone. Nothing: it can only be put down there. */
 export const useOn = (w: World, who: Entity, held: Entity, t: Entity): ActionId | null =>
   USES.find(id => {
@@ -724,11 +648,7 @@ export function available(w: World, who: Entity, look: P2, key?: Action['key']):
       const own = t === top;
       if (!a.key || (key && (own && id === 'douse' ? 'hold' : a.key) !== key) || blocked(w, who, id, t)) continue;
       if (id === 'douse' && !own && !t.stuff?.burning) continue;
-      if (
-        id === 'pickup' &&
-        t.item!.in &&
-        ((top && t.item!.in.bed && !top.tool) || t !== cargo(t.item!.in).filter(Boolean).at(-1))
-      )
+      if (id === 'pickup' && t.item!.in && ((top && t.item!.in.bed) || t !== cargo(t.item!.in).filter(Boolean).at(-1)))
         continue; // off a van or cart: the last one first
       const living = id === 'pickup' && t.walker ? (t.walker.out > 0 ? 0 : 0.6) : 0; // things first, then people
       out.push({

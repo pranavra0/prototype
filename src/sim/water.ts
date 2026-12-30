@@ -1,5 +1,5 @@
 // Water lying about. Each wet patch is an ordinary entity on a loose hex lattice. It runs downhill, puts out fires,
-// makes floors slippery and shorts out robots. It is only ever moved: in a bucket, in a mop, on the floor, or boiled off by a fire.
+// makes floors slippery and shorts out robots. It is only ever moved: in a bucket, on the floor, or boiled off by a fire.
 import { Vector3 } from 'three';
 import type { P2, Entity, With } from './parts';
 import { type World, at } from './world';
@@ -30,7 +30,6 @@ export class Water {
     if (had) return had;
     const x = (q + (r & 1) * 0.5) * DX,
       z = r * DZ;
-    if (this.w.nav && this.w.nav.clearance({ x, z }) < 0.05) return null;
     if (this.w.land.depth(x, z) > 0) return null;
     const e = this.w.add('wet floor', 'wet', {
       at: new Vector3(x, this.w.land.y(x, z), z),
@@ -135,7 +134,6 @@ export class Water {
         s = r & 1,
         over = c.wet.amount - FULL;
       if (over < 0.003 && c.wet.amount < 0.05) continue;
-      if (over < 0.003 && this.w.land.plain) continue;
       const around = [
         [q - 1, r],
         [q + 1, r],
@@ -144,33 +142,31 @@ export class Water {
         [q - 1 + s, r + 1],
         [q + s, r + 1],
       ];
-      if (!this.w.land.plain) {
-        // downhill first, leaving the ground wet behind it
-        let low: [number, number] | null = null,
-          y = c.at.y - 0.04;
-        for (const [a, b] of around) {
-          const x = (a + (b & 1) * 0.5) * DX,
-            h = this.w.land.y(x, b * DZ);
-          if (h < y) {
-            y = h;
-            low = [a, b];
-          }
+      // downhill first, leaving the ground wet behind it
+      let low: [number, number] | null = null,
+        y = c.at.y - 0.04;
+      for (const [a, b] of around) {
+        const x = (a + (b & 1) * 0.5) * DX,
+          h = this.w.land.y(x, b * DZ);
+        if (h < y) {
+          y = h;
+          low = [a, b];
         }
-        if (low && this.w.land.level(c.at.x, c.at.z) > y) {
-          c.wet.amount *= Math.exp(-dt * 2); // back to the river
-          this.quiet = 0;
-          continue;
-        }
-        const n = low && this.patch(...low);
-        if (n) {
-          const m = (c.wet.amount - 0.045) * Math.min(1, dt * (2 + (c.at.y - n.at.y) * 25));
-          c.wet.amount -= m;
-          n.wet.amount += m;
-          n.wet.by ??= c.wet.by;
-          n.wet.pool ??= c.wet.pool;
-          if (m > 0.0005) this.quiet = 0;
-          continue;
-        }
+      }
+      if (low && this.w.land.level(c.at.x, c.at.z) > y) {
+        c.wet.amount *= Math.exp(-dt * 2); // back to the river
+        this.quiet = 0;
+        continue;
+      }
+      const n = low && this.patch(...low);
+      if (n) {
+        const m = (c.wet.amount - 0.045) * Math.min(1, dt * (2 + (c.at.y - n.at.y) * 25));
+        c.wet.amount -= m;
+        n.wet.amount += m;
+        n.wet.by ??= c.wet.by;
+        n.wet.pool ??= c.wet.pool;
+        if (m > 0.0005) this.quiet = 0;
+        continue;
       }
       if (over < 0.003) continue;
       const to = around.map(([a, b]) => this.patch(a, b)).filter((n): n is Patch => !!n && n.wet.amount < c.wet.amount);

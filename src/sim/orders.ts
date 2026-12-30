@@ -3,7 +3,8 @@ import { Quaternion, Vector3 } from 'three';
 import type { Aim, Entity, Job, P2, P3 } from './parts';
 import { RULES } from './rules';
 import { type World, at, flat, seat, driver } from './world';
-import { join, trusts } from './bonds';
+import { join, trusts, warmTo } from './bonds';
+import { pleads } from './missions';
 import { drop, inHands } from './hands';
 import { ACTIONS, interrupt, useOn } from './actions';
 import { canLift } from './hands';
@@ -14,7 +15,7 @@ import { restAt } from './carrying';
 /** Shout for one of them, or for everybody. It is a noise like any other. Gives back who came. */
 export function call(w: World, who: Entity, one: Entity | null = null) {
   w.noise(at(who), one ? 12 : 22, who);
-  w.emit('called', { who, all: !one });
+  w.emit('called', { who });
   who.walker!.named = one?.id;
   if (!one) who.jobs = undefined;
   const came: Entity[] = [];
@@ -23,6 +24,7 @@ export function call(w: World, who: Entity, one: Entity | null = null) {
     e.walker!.gaze = at(who).clone();
     e.walker!.gazeUntil = w.t + 1.5;
     e.agent.asked = undefined; // and look over there again, if they ask for something
+    if (who === w.me && e.mission?.kind === 'take' && pleads(w, e)) warmTo(w, e, who, RULES.trust); // that is what they wanted
     if (!trusts(e, who)) continue;
     if (e.item?.in?.bed && !seat(e)) drop(w, e);
     interrupt(w, e);

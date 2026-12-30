@@ -1,7 +1,7 @@
 // A night out: what keeps the wind off, the last fire you sat by, resting next to it, and waking up there when it went wrong.
 import { crew, part } from './bonds';
 import { drop, leave, letGo } from './hands';
-import type { Entity, P3 } from './parts';
+import type { Entity, P3, Walker } from './parts';
 import { openAt, regions } from './regions';
 import { RULES } from './rules';
 import { at, footing, seat, speed, type World } from './world';
@@ -14,8 +14,32 @@ const UP = { x: 0, y: 1, z: 0 },
   })),
   WIDE = 0.7; // metres from the middle of something to its edge, for it to keep any wind off
 
+/** How wet someone has to be to feel it, and how cold that is, next to a night outside. */
+export const SOAKED = 0.35;
+const chilled = (wet: number) => (wet > SOAKED ? wet * RULES.damp : 0);
+
+/** What some time by a fire, in the cold or neither does to someone. The same for everybody, you included. */
+export function weather(
+  s: Pick<Walker, 'strength' | 'whole' | 'chill' | 'out'>,
+  secs: number,
+  fire: boolean,
+  night: boolean,
+  wet: number,
+  sheltered: boolean, // out of the wind: half as cold
+  rest: number, // share that daylight brings back
+) {
+  if (fire) s.strength = Math.min(s.whole, s.strength + secs * 0.02);
+  else if ((night || wet > SOAKED) && s.chill) {
+    s.strength -= secs * RULES.cold * ((night ? 1 : 0) + chilled(wet)) * (sheltered ? 0.5 : 1) * s.chill;
+    if (s.strength <= 0) {
+      s.strength = 0.01;
+      s.out = 25;
+    }
+  } else s.strength = Math.max(s.strength, Math.min(s.whole * rest, s.strength + secs * 0.004));
+}
+
 /** In a vehicle, under something, or with something solid on two sides. Whatever it is, and whoever put it there. */
-export function outOfWind(w: World, e: Entity) {
+function outOfWind(w: World, e: Entity) {
   if (seat(e)) return true;
   const { over, beside } = RULES.wind,
     { pos, half } = e.body!,
@@ -59,7 +83,7 @@ function uneasy(w: World) {
     return true;
   return w.anyNear(p, hush, e => {
     if (!e.walker || ours.has(e)) return !!e.stuff?.burning && ours.has(e);
-    if (e.mind) return e.mind.kind !== 'mimic' || e.mind.state !== 'idle'; // that one looks like a crate
+    if (e.mind) return true;
     const key = e.agent?.task?.key ?? '';
     return (
       /^(rob|fight|hunt|get)/.test(key) ||
@@ -76,7 +100,7 @@ export function sitting(w: World, fire: Entity | undefined, dt: number) {
   w.sat = still ? w.sat + dt : 0;
   if (w.sat > RULES.hearth && s.grounded) w.hearth = footing(w, me);
   const dark = w.clock > RULES.dusk && w.clock < RULES.dawn;
-  if (!still || !dark || w.still) w.calm = 0;
+  if (!still || !dark) w.calm = 0;
   else if (Math.floor(w.t * 4) !== Math.floor((w.t - dt) * 4)) w.calm = uneasy(w) ? 0 : w.calm + 0.25;
 }
 
@@ -93,7 +117,7 @@ export function wake(w: World) {
   for (const i of [...s.load]) drop(w, i);
   if (me.item!.in) drop(w, me);
   for (const e of crew(w, me)) {
-    part(w, e, 'you were gone');
+    part(w, e);
     e.agent!.home = footing(w, e);
   }
   const { x, z, on } = w.hearth;
@@ -119,6 +143,6 @@ export function wake(w: World) {
   for (const e of w.with('mind')) {
     e.mind.alarm = 0;
     e.mind.foe = null;
-    if (e.walker) e.mind.state = 'idle';
+    e.mind.state = 'idle';
   }
 }

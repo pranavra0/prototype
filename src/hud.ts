@@ -158,7 +158,7 @@ export function spot(p: { x: number; z: number }, y: (x: number, z: number) => n
   hud.stroke();
 }
 
-export const keyWide = (key: string) => {
+const keyWide = (key: string) => {
   if (key === 'left' || key === 'right') return 16;
   font(13);
   return Math.max(KEY, hud.measureText(key).width + 12);
@@ -246,7 +246,6 @@ const SMALL: Partial<Record<Look, [string, number, number]>> = {
   tarp: ['#4a86b8', 18, 4],
   lifter: ['#e8e6df', 14, 6],
   lamp: ['#f4fbff', 8, 11],
-  siren: ['#e3bd37', 13, 10],
   winch: ['#5f7f78', 13, 8],
   wheel: ['#5b6670', 12, 12],
   maker: ['#7d8a8c', 12, 14],
@@ -254,7 +253,6 @@ const SMALL: Partial<Record<Look, [string, number, number]>> = {
   food: ['#e3bd37', 11, 8],
   fuel: ['#d9534a', 8, 11],
   bucket: ['#d9534a', 10, 10],
-  mop: ['#efe9da', 5, 12],
   rope: ['#d0b277', 11, 7],
   cart: ['#c3c8cd', 18, 6],
   van: ['#7f97ab', 18, 9],

@@ -13,7 +13,7 @@ import { hopUp, wade } from './steering';
 import { flat, speed, type World } from './world';
 
 /** Whoever has a hand on it and something under their feet. */
-export const bearers = (t: Entity) =>
+const bearers = (t: Entity) =>
   (t.grips ?? []).filter(e => e.walker!.grounded && e.walker!.state === 'up' && !e.item?.in);
 
 /** How much of its weight they can lift between them. From 1 on they carry it, and over that they have hands to spare. */
@@ -244,8 +244,7 @@ function heading(w: World, me: Me, t: Entity, c: Way, to: P2): P2 {
       feet = Math.max(...bearers(t).map(e => e.body!.pos.y - e.body!.half.y - e.walker!.lift)); // whoever is up on it already
     c.to = { x: to.x, z: to.z };
     c.look = w.t + 4;
-    if (w.nav) c.path = w.nav.path(p, to, 1.1, null);
-    else if (flat(p, to) < 3) c.path = [];
+    if (flat(p, to) < 3) c.path = [];
     else {
       c.path = roomy(w, t, overland(w, me, t, to, feet), p, feet);
       if (!c.path.length) c.path = had; // halfway over something it is hard to see

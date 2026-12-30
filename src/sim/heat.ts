@@ -5,13 +5,12 @@ import { rnd, clamp } from '../math';
 import type { Entity, Stuff, With } from './parts';
 import { BURNT, COOKED, MATTER, stuff } from './matter';
 import { type World, at, flat, speed, seat } from './world';
-import { blast } from './crossings';
 import { light, putOut, burning } from './fire';
-import { push, knock, hurt, open, fell } from './harm';
+import { push, knock, hurt, open, fell, blast } from './harm';
 import { nearestOn } from './links';
 import { RULES } from './rules';
 import type { Box } from './land';
-import { SOAKED } from './life';
+import { SOAKED } from './camping';
 import { smothered } from './gear';
 
 /** Heat that reaches something d metres away from a fire of this size. */
@@ -115,17 +114,15 @@ function warm(w: World, e: With<'stuff'>, fires: readonly With<'stuff'>[], h: nu
     s.by = from?.item?.last ?? from?.stuff.by ?? null;
     light(w, e);
   }
-  if (s.edible && s.heat > 0.45) cook(w, e, h);
-  if (e.item && e.mind && !e.walker && s.heat > 0.6) e.mind.alarm = 1; // no crate would mind
+  if (s.edible && s.heat > 0.45) cook(e, h);
   if (s.machine && s.heat > 1.6) hurt(w, e, h * 0.05, null);
 }
-function cook(w: World, e: With<'stuff'>, h: number) {
+function cook(e: With<'stuff'>, h: number) {
   e.stuff.done += h;
   const { done } = e.stuff,
     now = done > BURNT ? 'burnt food' : done > COOKED ? 'cooked food' : 'food';
   if (e.name === now) return;
   e.name = now;
-  w.emit('cooked', { item: e });
 }
 /** Trees are part of the ground until they catch. Then they are things like any other. */
 function warmTrees(w: World, f: Entity, fires: readonly With<'stuff'>[], h: number) {
@@ -189,11 +186,11 @@ function burn(w: World, e: With<'stuff'>, h: number) {
   if (!e.trunk) w.remove(e); // a trunk breaks up by itself
 }
 
-export function explode(w: World, e: Entity, power: number) {
+function explode(w: World, e: Entity, power: number) {
   const p = at(e).clone(),
     r = 7 * power,
     by = e.stuff?.by ?? e.item?.last ?? null; // whoever lit it, or put it there
-  blast(w, p, 3.5 * power, by);
+  blast(w, p, 3.5 * power);
   w.remove(e);
   w.noise(p, 65, null, { id: e.id, of: ['metal', 'earth'], mass: 400 });
   w.emit('boom', { at: p });

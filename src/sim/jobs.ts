@@ -1,5 +1,5 @@
 // What a crew has to do. Each crew has one list, kept by whoever they go along with. People take jobs from it,
-// so two never go for the same thing. Everything here only puts jobs on the list. How they are done is in wants.ts.
+// so two never go for the same thing. Everything here only puts jobs on the list. How they are done is in tasks.ts.
 import type { Aim, Entity, Job, P2 } from './parts';
 import { type World, at, driver, flat, seat } from './world';
 import { BURNT, COOKED } from './matter';

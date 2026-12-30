@@ -49,13 +49,13 @@ export function carried(w: World) {
         b.q.slerp(yawQ(s.yaw), 0.3);
         return;
       }
-      if ((i.stuff!.burning || i.pail || i.tool || i.gear?.shines) && i === s.load.at(-1) && s.state === 'up') {
-        // held at the side: a tool, or a burning log at arm's length
+      if ((i.stuff!.burning || i.pail || i.gear?.shines) && i === s.load.at(-1) && s.state === 'up') {
+        // held at the side, or a burning log at arm's length
         const torch = i.stuff!.burning && !i.pail,
           goal = local(
             e,
             -(h.x + (torch ? 0.52 : b.half.x + 0.05)),
-            torch ? h.y * 0.5 : b.half.y - h.y + (i.tool ? 0.15 : 0.05),
+            torch ? h.y * 0.5 : b.half.y - h.y + 0.05,
             torch ? 0.34 : 0.1,
           );
         goal.y += s.bob * 1.3;

@@ -1,4 +1,4 @@
-// Footing. Everyone who walks obeys this: the player, people, goblins, robots and brutes.
+// Footing. Everyone who walks obeys this: the player, people, little ones and guards.
 // There is one quantity to manage, lean: how far off balance you are. Bad ground, loads, slopes, sudden turns and knocks add to it.
 // Being careful, or stepping into the way you are falling, takes it off. Past 1 you go over, and so does everything you carry.
 import type RAPIER from '@dimforge/rapier3d-compat';
@@ -486,9 +486,9 @@ export function fall(w: World, e: With<'walker'>, x: number, z: number) {
   w.noise(b.pos, 10, e, hit(w, e));
   w.emit('fell', { who: e });
   const wet = w.water.get(b.pos);
-  if (wet?.wet.by && wet.wet.by !== e) grudge(w, e, wet.wet.by, 0.6, 'the wet floor');
+  if (wet?.wet.by && wet.wet.by !== e) grudge(w, e, wet.wet.by, 0.6);
   const over = w
     .near(b.pos, b.half.x + 1.2)
     .find(o => o.item?.last && !o.walker && !o.item.in && o.item.last !== e && touches(e, o));
-  if (over) blame(w, e, over, 'falling over');
+  if (over) blame(w, e, over);
 }

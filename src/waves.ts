@@ -32,6 +32,7 @@ export class Waves {
   private flecks: { x: number; z: number; age: number; long: number }[] = [];
   constructor(private w: World) {
     this.ribbons.frustumCulled = this.foam.frustumCulled = false;
+    this.foam.count = 0;
     scene.add(this.ribbons, this.foam);
   }
   /** Keeps up with the ground that is there. */
@@ -79,7 +80,7 @@ export class Waves {
   /** All of the river within sight, except where the real one is there to be seen. */
   farOff(x: number, z: number, far: number) {
     const { land } = this.w;
-    if (!land.wild) return;
+    if (land.plain) return;
     const { x: ux, z: uz } = land.lie.down,
       { u } = along(land, { x, z }),
       end = VALLEY.rim[0] + 40,
